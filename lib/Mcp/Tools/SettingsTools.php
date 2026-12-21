@@ -55,7 +55,8 @@ class SettingsTools implements ToolProvider {
 				idempotent: true),
 			new Tool('update_dunning_settings', 'settings', 'Update dunning settings', 'Changes reminder levels, fees and interest.',
 				$settings('Dunning settings (see get_dunning_settings)'),
-				fn (Args $a, string $u) => $this->dunning->updateSettings($u, $a->companyId(), $a->array('settings')),
+				// Automatic sending is switched on in the app only, never by an assistant
+				fn (Args $a, string $u) => $this->dunning->updateSettings($u, $a->companyId(), array_diff_key($a->array('settings'), ['auto' => true])),
 				idempotent: true),
 			new Tool('get_accounting_settings', 'settings', 'Get accounting settings', 'Accounts and export settings for DATEV/RZL.', Schema::company(),
 				fn (Args $a, string $u) => $this->accounting->settings($u, $a->companyId()),

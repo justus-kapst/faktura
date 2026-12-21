@@ -48,8 +48,45 @@ function init() {
 	document.getElementById('faktura-mcp-endpoint')?.addEventListener('focus', (e) => e.target.select())
 }
 
-if (document.readyState === 'loading') {
-	document.addEventListener('DOMContentLoaded', init)
-} else {
+// Reading receipts with AI: saved with the Save button, the API key is never shown again
+function initReceiptAi() {
+	const root = document.getElementById('faktura-admin-receipt-ai')
+	if (!root) {
+		return
+	}
+	const status = document.getElementById('faktura-ai-status')
+	const key = document.getElementById('faktura-ai-key')
+	const model = document.getElementById('faktura-ai-model')
+	const remove = document.getElementById('faktura-ai-key-remove')
+	const send = async (apiKey) => {
+		status.textContent = t('faktura', 'Saving …')
+		status.className = 'msg'
+		try {
+			const mode = root.querySelector('input[name="faktura-ai-mode"]:checked')?.value ?? 'off'
+			const { data } = await axios.put(generateUrl('/apps/faktura/api/admin/receipt-ai'), { mode, model: model.value, apiKey })
+			key.value = ''
+			key.placeholder = data.hasApiKey ? t('faktura', 'Stored. Enter a new key to replace it.') : 'sk-ant-…'
+			remove.hidden = !data.hasApiKey
+			model.value = data.model
+			status.textContent = data.mode === 'anthropic' && !data.hasApiKey
+				? t('faktura', 'Saved, but Claude is only used once an API key is stored.')
+				: t('faktura', 'Saved')
+			status.className = data.mode === 'anthropic' && !data.hasApiKey ? 'msg error' : 'msg success'
+		} catch {
+			status.textContent = t('faktura', 'Could not save the settings')
+			status.className = 'msg error'
+		}
+	}
+	document.getElementById('faktura-ai-save').addEventListener('click', () => send(key.value.trim() === '' ? null : key.value.trim()))
+	remove.addEventListener('click', () => send(''))
+}
+
+function start() {
 	init()
+	initReceiptAi()
+}
+if (document.readyState === 'loading') {
+	document.addEventListener('DOMContentLoaded', start)
+} else {
+	start()
 }

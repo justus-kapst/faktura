@@ -62,6 +62,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setReturnReason(?string $returnReason)
  * @method ?int getFeeExpenseId()
  * @method void setFeeExpenseId(?int $feeExpenseId)
+ * @method ?int getExpenseId() expense (fixed cost) this debit was assigned to
+ * @method void setExpenseId(?int $expenseId)
  */
 class BankEntry extends Entity implements \JsonSerializable {
 	public const STATUS_OPEN = 'open';
@@ -92,9 +94,10 @@ class BankEntry extends Entity implements \JsonSerializable {
 	protected int $createdAt = 0;
 	protected ?string $returnReason = null;
 	protected ?int $feeExpenseId = null;
+	protected ?int $expenseId = null;
 
 	public function __construct() {
-		foreach (['companyId', 'importId', 'bankAccountId', 'amount', 'fee', 'customerId', 'resolvedAt', 'createdAt', 'feeExpenseId'] as $field) {
+		foreach (['companyId', 'importId', 'bankAccountId', 'amount', 'fee', 'customerId', 'resolvedAt', 'createdAt', 'feeExpenseId', 'expenseId'] as $field) {
 			$this->addType($field, 'integer');
 		}
 		foreach (['fingerprint', 'source', 'bookingDate', 'valueDate', 'currency', 'counterpartyName', 'counterpartyIban',
@@ -158,6 +161,7 @@ class BankEntry extends Entity implements \JsonSerializable {
 			'status' => $this->status, 'customerId' => $this->customerId,
 			'resolvedBy' => $this->resolvedBy, 'resolvedAt' => $this->resolvedAt,
 			'returnReason' => $this->returnReason, 'feeExpenseId' => $this->feeExpenseId,
+			'expenseId' => $this->expenseId,
 		];
 	}
 

@@ -69,13 +69,15 @@
 					{{ t('faktura', 'A mail is taken if any rule matches; a rule matches if all its filled fields match. Without rules every mail with a suitable attachment is taken. Texts are found anywhere, upper and lower case do not matter; write /…/ for a regular expression.') }}
 				</p>
 				<div v-for="(rule, i) in form.rules" :key="i" class="source__rule">
-					<NcTextField
-						v-for="field in ruleFields"
-						:key="field.key"
-						v-model="rule[field.key]"
-						:label="field.label"
-						:error="!!ruleErrors[i + '.' + field.key]"
-						:helperText="ruleErrors[i + '.' + field.key] ? t('faktura', ruleErrors[i + '.' + field.key]) : ''" />
+					<div class="source__rule-fields">
+						<NcTextField
+							v-for="field in ruleFields"
+							:key="field.key"
+							v-model="rule[field.key]"
+							:label="field.label"
+							:error="!!ruleErrors[i + '.' + field.key]"
+							:helperText="ruleErrors[i + '.' + field.key] ? t('faktura', ruleErrors[i + '.' + field.key]) : (field.hint ?? '')" />
+					</div>
 					<NcButton variant="tertiary" :aria-label="t('faktura', 'Remove rule')" @click="form.rules.splice(i, 1)">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiDelete" />
@@ -226,7 +228,7 @@ const ruleFields = [
 	{ key: 'to', label: t('faktura', 'Recipient contains') },
 	{ key: 'subject', label: t('faktura', 'Subject contains') },
 	{ key: 'filename', label: t('faktura', 'File name contains') },
-	{ key: 'exclude', label: t('faktura', 'Not if sender or subject contains') },
+	{ key: 'exclude', label: t('faktura', 'Exclude'), hint: t('faktura', 'Skip the mail if sender or subject contains this') },
 ]
 
 const fileTypeFields = [
@@ -470,18 +472,23 @@ async function save() {
 }
 
 .source__rule {
-	display: grid;
-	grid-template-columns: repeat(5, minmax(0, 1fr)) auto;
+	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
-	align-items: start;
+	align-items: flex-start;
 	padding-bottom: 8px;
 	border-bottom: 1px solid var(--color-border);
 }
 
-@media (max-width: 900px) {
-	.source__rule {
-		grid-template-columns: 1fr 1fr auto;
-	}
+/* As many columns as fit with at least 160px each: five in a row on a
+   wide dialog, one field per row at full width on a phone. */
+.source__rule-fields {
+	/* On a phone the delete button wraps below, so the fields get the whole width. */
+	flex: 1 1 260px;
+	min-width: 0;
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+	gap: 8px;
 }
 
 .source__actions {

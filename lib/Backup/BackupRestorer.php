@@ -76,7 +76,7 @@ class BackupRestorer {
 			return $check + [
 				'folder' => $this->chooseRoot($this->rootFolder->getUserFolder($userId), $oldRoot),
 				'missingUsers' => $this->missingUsers($this->rows($data, 'faktura_company_users'), $userId),
-				'recurring' => count(array_filter($this->rows($data, 'faktura_recurring'), static fn (array $r) => (bool)($r['active'] ?? false))),
+				'recurring' => count(array_filter([...$this->rows($data, 'faktura_recurring'), ...$this->rows($data, 'faktura_fixed_costs')], static fn (array $r) => (bool)($r['active'] ?? false))),
 				'inboxSources' => count(array_filter($this->rows($data, 'faktura_inbox_sources'), static fn (array $r) => (bool)($r['enabled'] ?? false))),
 			];
 		} finally {
@@ -208,6 +208,10 @@ class BackupRestorer {
 						}
 						break;
 					case 'faktura_recurring':
+					case 'faktura_fixed_costs':
+						if (!$this->users->userExists((string)($row['run_as'] ?? ''))) {
+							$row['run_as'] = $userId;
+						}
 						if ((bool)($row['active'] ?? false)) {
 							$row['active'] = false;
 							$inactive++;
@@ -250,8 +254,10 @@ class BackupRestorer {
 				}
 				$rows++;
 			}
-			if ($table === 'faktura_recurring' || $table === 'faktura_inbox_sources') {
-				$paused[$table === 'faktura_recurring' ? 'recurring' : 'inboxSources'] = $inactive;
+			if ($table === 'faktura_recurring' || $table === 'faktura_fixed_costs') {
+				$paused['recurring'] += $inactive;
+			} elseif ($table === 'faktura_inbox_sources') {
+				$paused['inboxSources'] = $inactive;
 			}
 		}
 		foreach ($later as [$table, $newId, $column, $target, $old]) {

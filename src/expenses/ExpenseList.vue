@@ -68,6 +68,8 @@
 							<a href="#" @click.prevent="$emit('open', row.id)">{{ row.number ?? expenseStatusLabel(row.status) }}</a>
 							<span v-if="row.reversesId" class="badge">{{ t('faktura', 'Reversal') }}</span>
 							<span v-else-if="reversed.has(row.id)" class="badge">{{ t('faktura', 'Reversed') }}</span>
+							<span v-if="row.status === 'draft' && row.fixedCostId && !row.fileId" class="badge badge--warning">{{ t('faktura', 'Receipt missing') }}</span>
+							<span v-else-if="row.status === 'draft' && row.fixedCostState === 'review'" class="badge badge--warning">{{ t('faktura', 'Please check') }}</span>
 						</td>
 						<td>{{ row.paidOn ? formatDate(row.paidOn) : '–' }}</td>
 						<td>{{ row.supplierName || '–' }}</td>
@@ -307,5 +309,10 @@ onMounted(load)
 	padding: 2px 10px;
 	margin-inline-start: 6px;
 	background-color: var(--color-background-dark);
+}
+
+.badge--warning {
+	background-color: var(--color-warning);
+	color: var(--color-warning-text, black);
 }
 </style>

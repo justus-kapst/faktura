@@ -57,6 +57,50 @@
 				:error="!!errors.interestRate"
 				:helperText="t('faktura', 'Statutory rates depend on the country and change with the base rate. Please check the current rate.')" />
 
+			<div class="dunning-settings__auto">
+				<h4>{{ t('faktura', 'Automatic dunning') }}</h4>
+				<NcCheckboxRadioSwitch
+					v-for="mode in modes"
+					:key="mode.value"
+					v-model="form.auto.mode"
+					type="radio"
+					name="dunning-auto-mode"
+					:value="mode.value">
+					{{ mode.label }}
+				</NcCheckboxRadioSwitch>
+				<template v-if="form.auto.mode !== 'off'">
+					<div class="dunning-settings__auto-row">
+						<NcSelect
+							v-model="form.auto.maxLevel"
+							:inputLabel="t('faktura', 'Automatically up to')"
+							:options="levelOptions"
+							:reduce="(o) => o.value"
+							:clearable="false" />
+						<NcTextField
+							v-model="form.auto.hour"
+							type="number"
+							min="0"
+							max="23"
+							:label="t('faktura', 'From (hour of the day)')"
+							:error="!!errors['auto.hour']" />
+					</div>
+					<NcNoteCard v-if="form.auto.mode === 'send'" type="warning">
+						{{ t('faktura', 'Reminders are sent by e-mail to your customers without asking you first. A copy goes to the company e-mail address.') }}
+					</NcNoteCard>
+					<MailServerNote v-if="form.auto.mode === 'send'" :status="mailServer" />
+					<ul class="dunning-settings__rules">
+						<li>{{ t('faktura', 'Checked once a day. A reminder is only due when the waiting days of its level have passed and the payment deadline of the previous reminder is over.') }}</li>
+						<li>{{ t('faktura', 'Never automatic: invoices paid by direct debit, invoices marked "Do not remind automatically", customers without an e-mail address, and repeating the highest level.') }}</li>
+						<li>{{ t('faktura', 'Fees and interest are only charged to business customers; private customers get the reminder without them.') }}</li>
+						<li>{{ t('faktura', 'With bank sync, nothing is sent while the bank data is older than two days.') }}</li>
+						<li>{{ t('faktura', 'Reminders are issued in the name of the owner who saves these settings.') }}</li>
+					</ul>
+					<p v-if="lastRun" class="dunning-settings__hint">
+						{{ lastRunText }}
+					</p>
+				</template>
+			</div>
+
 			<NcButton
 				v-if="canEdit"
 				variant="primary"
@@ -69,14 +113,18 @@
 </template>
 
 <script setup>
-import { t } from '@nextcloud/l10n'
-import { onMounted, ref } from 'vue'
+import { n, t } from '@nextcloud/l10n'
+import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { formatDate } from '../documents.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -87,12 +135,43 @@ const form = ref(null)
 const errors = ref({})
 const message = ref(null)
 const busy = ref(false)
+const lastRun = ref(null)
+const mailServer = ref(null)
+
+const modes = [
+	{ value: 'off', label: t('faktura', 'Off: reminders only by hand') },
+	{ value: 'approve', label: t('faktura', 'Propose: check daily, send after my approval under Overdue') },
+	{ value: 'send', label: t('faktura', 'Send automatically') },
+]
+
+const levelOptions = computed(() => [
+	{ value: 0, label: t('faktura', 'All levels') },
+	...form.value.levels.slice(0, -1).map((l, i) => ({ value: i + 1, label: t('faktura', 'Level {level} ({name})', { level: i + 1, name: l.name }) })),
+])
+
+const lastRunText = computed(() => {
+	const r = lastRun.value
+	const when = formatDate(new Date(r.at * 1000).toISOString().slice(0, 10))
+	if (r.held) {
+		return t('faktura', 'Last check {date}: on hold, see the notification.', { date: when })
+	}
+	if (r.mode === 'approve') {
+		return t('faktura', 'Last check {date}:', { date: when }) + ' ' + n('faktura', '%n reminder waiting for approval', '%n reminders waiting for approval', r.pending.length)
+	}
+	return t('faktura', 'Last check {date}:', { date: when }) + ' ' + n('faktura', '%n reminder sent', '%n reminders sent', r.sent.length)
+		+ (r.failed.length ? ', ' + n('faktura', '%n could not be sent', '%n could not be sent', r.failed.length) : '')
+})
 
 /** @param {object} settings settings from the server */
 function toForm(settings) {
 	return {
 		interestRate: settings.interestRate ?? '',
 		levels: settings.levels.map((l) => ({ ...l, days: String(l.days), deadlineDays: String(l.deadlineDays), text: l.text ?? '' })),
+		auto: {
+			mode: settings.auto?.mode ?? 'off',
+			maxLevel: settings.auto?.maxLevel ?? 0,
+			hour: String(settings.auto?.hour ?? 9),
+		},
 	}
 }
 
@@ -109,6 +188,7 @@ async function save() {
 		const data = {
 			interestRate: form.value.interestRate === '' ? null : form.value.interestRate,
 			levels: form.value.levels.map((l) => ({ ...l, text: l.text === '' ? null : l.text })),
+			auto: { ...form.value.auto, maxLevel: form.value.auto.maxLevel >= form.value.levels.length ? 0 : form.value.auto.maxLevel },
 		}
 		form.value = toForm(await api.dunning.updateSettings(props.companyId, data))
 		message.value = { type: 'success', text: t('faktura', 'Saved') }
@@ -125,6 +205,13 @@ onMounted(async () => {
 		form.value = toForm(await api.dunning.settings(props.companyId))
 	} catch (e) {
 		message.value = { type: 'error', text: errorText(e) }
+	}
+	try {
+		const [state, server] = await Promise.all([api.dunning.autoState(props.companyId), api.documents.mailServer(props.companyId)])
+		lastRun.value = state.lastRun
+		mailServer.value = server
+	} catch {
+		// only extra information
 	}
 })
 </script>
@@ -171,6 +258,39 @@ onMounted(async () => {
 
 .dunning-settings__rate {
 	max-width: 420px;
+}
+
+.dunning-settings__auto {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding-top: 12px;
+	border-top: 1px solid var(--color-border);
+}
+
+.dunning-settings__auto h4 {
+	margin: 0;
+	font-weight: bold;
+}
+
+.dunning-settings__auto-row {
+	display: grid;
+	grid-template-columns: minmax(min(260px, 100%), 2fr) minmax(min(160px, 100%), 1fr);
+	gap: 8px;
+	align-items: end;
+	max-width: 620px;
+}
+
+.dunning-settings__rules {
+	list-style: disc;
+	padding-inline-start: 20px;
+	color: var(--color-text-maxcontrast);
+}
+
+@media (max-width: 700px) {
+	.dunning-settings__auto-row {
+		grid-template-columns: 1fr;
+	}
 }
 
 @media (max-width: 700px) {

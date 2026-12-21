@@ -64,6 +64,9 @@ export function itemStatus(item) {
 	if (item.status === 'imported') {
 		return item.expenseId ? t('faktura', 'Draft created') : t('faktura', 'Already a receipt')
 	}
+	if (item.status === 'reminded') {
+		return t('faktura', 'Reminder to fetch the invoice')
+	}
 	if (item.status === 'duplicate') {
 		return t('faktura', 'Duplicate, skipped')
 	}

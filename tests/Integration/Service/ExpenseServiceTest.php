@@ -8,8 +8,10 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Db\AuditLogEntryMapper;
+use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Listener\ReceiptAiListener;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\ExpenseImportService;
@@ -20,6 +22,8 @@ use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
+use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
+use OCP\TaskProcessing\Task;
 use PHPUnit\Framework\TestCase;
 
 final class ExpenseServiceTest extends TestCase {
@@ -50,7 +54,7 @@ final class ExpenseServiceTest extends TestCase {
 		$qb = $db->getQueryBuilder();
 		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
 		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
-		foreach (['Faktura', 'receipt-test.pdf', 'einvoice-test.xml', 'Belege-Import'] as $name) {
+		foreach (['Faktura', 'receipt-test.pdf', 'receipt-learn.pdf', 'einvoice-test.xml', 'Belege-Import'] as $name) {
 			if ($folder->nodeExists($name)) {
 				$folder->get($name)->delete();
 			}
@@ -122,6 +126,52 @@ final class ExpenseServiceTest extends TestCase {
 
 		$this->expectException(ValidationException::class);
 		$scans->scan(self::USER, $this->companyId, '/missing.xml');
+	}
+
+	public function testScanLearnsFromTheSuppliersLastExpense(): void {
+		$checked = $this->expenses->create(self::USER, $this->companyId, $this->input([
+			'supplierName' => 'Elektro Huber Handels GmbH', 'supplierVatId' => 'ATU87654321', 'receiptNumber' => '2026/0700',
+		]));
+		$this->expenses->book(self::USER, $this->companyId, $checked->getId());
+
+		$dompdf = new Dompdf();
+		$dompdf->loadHtml('<p>Herr</p><p>Max Muster</p><p>Ring 1</p><p>1010 Wien</p><p>Rechnung Nr. 2026/0815 vom 03.11.2026</p><p>Gesamtbetrag EUR 90,00</p><p>Elektro Huber GmbH, UID ATU87654321</p>');
+		$dompdf->render();
+		Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFile('receipt-learn.pdf', (string)$dompdf->output());
+		$s = Server::get(ReceiptScanService::class)->scan(self::USER, $this->companyId, '/receipt-learn.pdf')['suggestion'];
+
+		$this->assertSame('Elektro Huber Handels GmbH', $s['supplierName']);
+		$this->assertContains('learned', $s['warnings']);
+		// 120 € office + 60 € telecom (50 % private) last time: 90 € split 2:1
+		$this->assertSame(['60.00', '30.00'], array_column($s['lines'], 'amount'));
+		$this->assertSame(['office', 'telecom'], array_column($s['lines'], 'category'));
+		$this->assertSame(['0', '50'], array_column($s['lines'], 'privatePercent'));
+	}
+
+	public function testAssistantAnswerFillsAnUntouchedDraftOnly(): void {
+		$draft = $this->expenses->create(self::USER, $this->companyId, ['supplierName' => 'Herr', 'receiptNumber' => '11.12.2026Rechnungsdatum', 'note' => 'From the inbox', 'lines' => []]);
+		$answer = '{"supplierName": "Hutchison Drei Austria GmbH", "supplierVatId": "ATU41029105", "invoiceNumber": "81654058", "issueDate": "2026-12-11", "total": "4.99", "lines": [{"description": "Hörbi 60", "amount": "4.99", "vatRate": "20"}]}';
+		$event = function (int $expenseId) use ($answer): TaskSuccessfulEvent {
+			$task = new Task('core:text2text', ['input' => "x\n<document>\nHerr\n</document>"], 'faktura', self::USER, ReceiptScanService::DRAFT_TASK . $this->companyId . ':' . $expenseId);
+			$task->setStatus(Task::STATUS_SUCCESSFUL);
+			$task->setOutput(['output' => $answer]);
+			return new TaskSuccessfulEvent($task);
+		};
+		Server::get(ReceiptAiListener::class)->handle($event((int)$draft->getId()));
+
+		$filled = $this->expenses->get(self::USER, $this->companyId, (int)$draft->getId());
+		$this->assertSame('Hutchison Drei Austria GmbH', $filled['expense']->getSupplierName());
+		$this->assertSame('81654058', $filled['expense']->getReceiptNumber());
+		$this->assertSame('From the inbox', $filled['expense']->getNote());
+		$this->assertSame(499, $filled['expense']->getGrossTotal());
+		$this->assertSame($filled['expense']->getCreatedAt(), $filled['expense']->getUpdatedAt(), 'still unchecked');
+
+		// Saved by a person later: the answer no longer applies
+		$touched = $this->expenses->create(self::USER, $this->companyId, ['supplierName' => 'Eigener Name', 'lines' => []]);
+		$touched->setUpdatedAt($touched->getCreatedAt() + 60);
+		Server::get(ExpenseMapper::class)->update($touched);
+		Server::get(ReceiptAiListener::class)->handle($event((int)$touched->getId()));
+		$this->assertSame('Eigener Name', $this->expenses->get(self::USER, $this->companyId, (int)$touched->getId())['expense']->getSupplierName());
 	}
 
 	public function testImportFolderAndUpload(): void {

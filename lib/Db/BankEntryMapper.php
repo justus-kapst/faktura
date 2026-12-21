@@ -91,4 +91,43 @@ class BankEntryMapper extends CompanyScopedMapper {
 		$result->closeCursor();
 		return $map;
 	}
+
+	/**
+	 * Which of the given expenses a bank entry is linked to.
+	 *
+	 * @param list<int> $expenseIds
+	 * @return list<int>
+	 */
+	public function linkedExpenseIds(int $companyId, array $expenseIds): array {
+		if ($expenseIds === []) {
+			return [];
+		}
+		$out = [];
+		foreach (array_chunk($expenseIds, 500) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('expense_id')
+				->from($this->getTableName())
+				->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->in('expense_id', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY)));
+			$result = $qb->executeQuery();
+			while (($row = $result->fetch()) !== false) {
+				$out[] = (int)$row['expense_id'];
+			}
+			$result->closeCursor();
+		}
+		return $out;
+	}
+
+	/** @return list<BankEntry> money out booked on or after the day, oldest first */
+	public function findOutgoingSince(int $companyId, string $since, int $limit = 2000): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lt('amount', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gte('booking_date', $qb->createNamedParameter($since)))
+			->orderBy('booking_date', 'ASC')
+			->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
 }

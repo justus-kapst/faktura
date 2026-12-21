@@ -151,6 +151,11 @@
 										</NcButton>
 									</div>
 								</div>
+								<div v-if="entry.expense">
+									{{ t('faktura', 'Expense') }}
+									<a href="#" @click.prevent="$emit('openExpense', entry.expense.id)">{{ entry.expense.number ?? entry.expense.supplierName }}</a>
+									<span v-if="entry.expense.status === 'draft'" class="bank__muted"> · {{ t('faktura', 'Draft') }}</span>
+								</div>
 								<div v-for="p in entry.payments" :key="p.id">
 									<a href="#" @click.prevent="$emit('openDocument', p.documentId)">{{ p.documentNumber }}</a>
 									<span class="bank__muted"> {{ formatMoney(p.amount, entry.currency) }}</span>
@@ -248,7 +253,7 @@ const props = defineProps({
 	/** owners manage the bank accounts */
 	owner: { type: Boolean, default: false },
 })
-defineEmits(['openDocument'])
+defineEmits(['openDocument', 'openExpense'])
 
 const tabs = [
 	{ value: 'open', label: t('faktura', 'To assign') },

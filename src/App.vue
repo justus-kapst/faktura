@@ -109,7 +109,8 @@
 				:smallBusiness="!!currentCompany.smallBusiness"
 				:currency="currentCompany.currency || 'EUR'"
 				@close="go('expenses')"
-				@open="(id) => go('expenses', id)" />
+				@open="(id) => go('expenses', id)"
+				@fixedCost="go('fixed-costs')" />
 			<ExpenseList
 				v-else-if="view === 'expenses'"
 				:key="'expenses-' + state.companyId"
@@ -136,6 +137,15 @@
 				v-else-if="view === 'cash-basis'"
 				:key="'cash-basis-' + state.companyId"
 				:companyId="state.companyId" />
+			<FixedCostList
+				v-else-if="view === 'fixed-costs'"
+				:key="'fixed-costs-' + state.companyId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				:smallBusiness="!!currentCompany.smallBusiness"
+				:currency="currentCompany.currency || 'EUR'"
+				@openExpense="(id) => go('expenses', id)"
+				@changed="loadCounters" />
 			<DocumentEditor
 				v-else-if="documentId"
 				:id="documentId"
@@ -162,7 +172,8 @@
 				:companyId="state.companyId"
 				:viewer="!canEdit"
 				:owner="currentCompany.role === 'owner'"
-				@openDocument="(id) => go('invoices', id)" />
+				@openDocument="(id) => go('invoices', id)"
+				@openExpense="(id) => go('expenses', id)" />
 			<DirectDebits
 				v-else-if="view === 'sepa'"
 				:key="'sepa-' + state.companyId"
@@ -186,6 +197,7 @@ import {
 	mdiAutorenew,
 	mdiBankOutline,
 	mdiBankTransferIn,
+	mdiCalendarSyncOutline,
 	mdiChartBoxOutline,
 	mdiCogOutline,
 	mdiExport,
@@ -221,6 +233,7 @@ import AccountingExport from './expenses/AccountingExport.vue'
 import CashBasisReport from './expenses/CashBasisReport.vue'
 import ExpenseEditor from './expenses/ExpenseEditor.vue'
 import ExpenseList from './expenses/ExpenseList.vue'
+import FixedCostList from './expenses/FixedCostList.vue'
 import VatReturnReport from './expenses/VatReturnReport.vue'
 import RecurringList from './recurring/RecurringList.vue'
 import DirectDebits from './sepa/DirectDebits.vue'
@@ -254,6 +267,7 @@ const allNavigation = [
 		caption: t('faktura', 'Bookkeeping'),
 		items: [
 			{ view: 'expenses', name: t('faktura', 'Expenses'), icon: mdiReceiptTextOutline },
+			{ view: 'fixed-costs', name: t('faktura', 'Fixed costs'), icon: mdiCalendarSyncOutline },
 			{ view: 'assets', name: t('faktura', 'Fixed assets'), icon: mdiLaptop },
 			{ view: 'cash-basis', name: t('faktura', 'Cash-basis summary'), icon: mdiChartBoxOutline },
 			{ view: 'vat-return', name: t('faktura', 'VAT return'), icon: mdiPercentBoxOutline },
@@ -283,7 +297,7 @@ const navigation = computed(() => {
 })
 
 /** Badges in the navigation: things waiting for the user */
-const counters = reactive({ dunning: 0, bank: 0 })
+const counters = reactive({ dunning: 0, bank: 0, 'fixed-costs': 0 })
 
 /**
  * Refreshes the navigation badges; failures only hide them
@@ -293,9 +307,10 @@ async function loadCounters() {
 	if (!id) {
 		return
 	}
-	const [overdue, open] = await Promise.allSettled([api.dunning.overdue(id), api.bank.entries(id, 'open')])
+	const [overdue, open, missing] = await Promise.allSettled([api.dunning.overdue(id), api.bank.entries(id, 'open'), api.fixedCosts.missing(id)])
 	counters.dunning = overdue.status === 'fulfilled' ? overdue.value.length : 0
 	counters.bank = open.status === 'fulfilled' ? open.value.length : 0
+	counters['fixed-costs'] = missing.status === 'fulfilled' ? missing.value.length : 0
 }
 
 const view = ref('overview')

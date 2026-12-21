@@ -1,0 +1,376 @@
+<!--
+  - SPDX-FileCopyrightText: 2026 Klaus Fischer
+  - SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<template>
+	<AppDialog
+		:name="fixedCost?.id ? t('faktura', 'Edit fixed cost') : t('faktura', 'New fixed cost')"
+		size="large"
+		:buttons="buttons"
+		@update:open="(open) => { if (!open) $emit('close') }">
+		<form class="fc-dialog" @submit.prevent="save">
+			<NcNoteCard v-if="error" type="error" :text="error" />
+
+			<section>
+				<h3>{{ t('faktura', 'Supplier') }}</h3>
+				<div class="fc-dialog__grid">
+					<NcTextField
+						v-model="form.supplierName"
+						:label="t('faktura', 'Supplier') + ' *'"
+						:error="!!fields.supplierName"
+						:helperText="fields.supplierName ? t('faktura', fields.supplierName) : ''" />
+					<NcTextField
+						v-model="form.name"
+						:label="t('faktura', 'Name of the contract')"
+						:helperText="t('faktura', 'For example “Mobile phone”; empty = supplier')" />
+					<NcTextField v-model="form.supplierVatId" :label="t('faktura', 'VAT ID')" />
+					<NcTextField
+						v-model="form.counterpartyIban"
+						:label="t('faktura', 'IBAN of the supplier')"
+						:helperText="t('faktura', 'Recognises the debit in the bank sync')" />
+				</div>
+				<NcTextArea
+					v-model="form.matchText"
+					:label="t('faktura', 'Recognise receipts, mails and debits by')"
+					:error="!!fields.matchText"
+					:helperText="fields.matchText ? t('faktura', fields.matchText) : t('faktura', 'One text per line, e.g. the sender address or the name on the invoice. Upper and lower case do not matter; /…/ is a regular expression. Empty: the supplier name.')"
+					resize="vertical" />
+			</section>
+
+			<section>
+				<h3>{{ t('faktura', 'Amount') }}</h3>
+				<div class="fc-dialog__switches">
+					<NcCheckboxRadioSwitch v-model="form.amountsAreGross" type="switch">
+						{{ t('faktura', 'Amounts include VAT (gross)') }}
+					</NcCheckboxRadioSwitch>
+					<NcCheckboxRadioSwitch v-model="form.variableAmount" type="switch" :disabled="form.lines.length > 1">
+						{{ t('faktura', 'The amount varies (take it from the invoice)') }}
+					</NcCheckboxRadioSwitch>
+				</div>
+				<NcNoteCard v-if="fields.variableAmount" type="error" :text="t('faktura', fields.variableAmount)" />
+				<div v-for="(line, i) in form.lines" :key="i" class="fc-line">
+					<NcSelect
+						v-model="line.category"
+						class="fc-line__category"
+						:inputLabel="t('faktura', 'Category')"
+						:options="categories"
+						:reduce="(o) => o.key"
+						:clearable="false"
+						label="text" />
+					<NcTextField
+						v-model="line.description"
+						class="fc-line__description"
+						:label="t('faktura', 'Description')"
+						:helperText="i === 0 ? t('faktura', '{month}, {quarter}, {year} and {period} are filled in', {}, undefined, { escape: false }) : ''" />
+					<NcTextField
+						v-model="line.amount"
+						class="fc-line__small"
+						:label="(form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net')) + ' *'"
+						inputmode="decimal"
+						:error="!!fields['lines.' + i + '.amount']" />
+					<NcTextField
+						v-model="line.vatRate"
+						class="fc-line__small"
+						:label="t('faktura', 'VAT %')"
+						inputmode="decimal" />
+					<NcTextField
+						v-model="line.privatePercent"
+						class="fc-line__small"
+						:label="t('faktura', 'Private %')"
+						inputmode="decimal"
+						:helperText="i === 0 ? t('faktura', 'e.g. 20 for a phone also used privately') : ''" />
+					<NcCheckboxRadioSwitch v-model="line.deductible" :disabled="smallBusiness">
+						{{ t('faktura', 'Input tax deductible') }}
+					</NcCheckboxRadioSwitch>
+					<NcButton
+						v-if="form.lines.length > 1"
+						variant="tertiary"
+						:aria-label="t('faktura', 'Remove line')"
+						@click="form.lines.splice(i, 1)">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiClose" />
+						</template>
+					</NcButton>
+				</div>
+				<div class="fc-dialog__total">
+					<NcButton variant="secondary" :disabled="form.variableAmount" @click="form.lines.push(emptyExpenseLine())">
+						{{ t('faktura', 'Add line') }}
+					</NcButton>
+					<span>{{ t('faktura', 'Gross per period') }}: <strong>{{ formatMoney(gross, currency) }}</strong></span>
+				</div>
+			</section>
+
+			<section>
+				<h3>{{ t('faktura', 'Schedule and payment') }}</h3>
+				<div class="fc-dialog__grid">
+					<NcSelect
+						v-model="frequency"
+						:inputLabel="t('faktura', 'Frequency')"
+						:options="frequencies"
+						label="label"
+						:clearable="false" />
+					<NcTextField
+						v-model="form.startDate"
+						type="date"
+						:label="t('faktura', 'First due date') + ' *'"
+						:error="!!fields.startDate"
+						:helperText="fields.startDate ? t('faktura', fields.startDate) : t('faktura', 'The day the amount is debited; the first draft is created for it')" />
+					<NcTextField
+						v-model="form.endDate"
+						type="date"
+						:label="t('faktura', 'Last due date')"
+						:error="!!fields.endDate"
+						:helperText="fields.endDate ? t('faktura', fields.endDate) : t('faktura', 'Leave empty to continue until stopped')" />
+					<NcSelect
+						v-model="paymentMethod"
+						:inputLabel="t('faktura', 'Payment method')"
+						:options="paymentMethods"
+						label="label" />
+				</div>
+			</section>
+
+			<section>
+				<h3>{{ t('faktura', 'Receipt') }}</h3>
+				<NcCheckboxRadioSwitch
+					v-for="option in receiptOptions"
+					:key="option.value"
+					v-model="form.receiptVia"
+					type="radio"
+					name="receiptVia"
+					:value="option.value">
+					{{ option.label }}
+				</NcCheckboxRadioSwitch>
+				<NcTextField
+					v-if="form.receiptVia === 'portal'"
+					v-model="form.portalUrl"
+					:label="t('faktura', 'Address of the portal')"
+					:error="!!fields.portalUrl"
+					:helperText="t('faktura', 'An info mail of the supplier in the receipt inbox becomes a reminder with this link')" />
+			</section>
+
+			<section>
+				<h3>{{ t('faktura', 'Contract') }}</h3>
+				<div class="fc-dialog__grid">
+					<NcTextField
+						v-model="form.contractEnd"
+						type="date"
+						:label="t('faktura', 'End of the current term')"
+						:error="!!fields.contractEnd" />
+					<div class="fc-dialog__notice">
+						<NcTextField
+							v-model="form.noticeValue"
+							:label="t('faktura', 'Notice period')"
+							inputmode="numeric"
+							:error="!!fields.noticeValue" />
+						<NcSelect
+							v-model="noticeUnit"
+							:inputLabel="t('faktura', 'Unit')"
+							:options="noticeUnits"
+							label="label"
+							:clearable="false" />
+					</div>
+					<NcTextField
+						v-model="form.renewalMonths"
+						:label="t('faktura', 'Extends automatically by (months)')"
+						inputmode="numeric"
+						:error="!!fields.renewalMonths"
+						:helperText="t('faktura', 'e.g. 12; empty = no automatic renewal')" />
+				</div>
+				<p v-if="cancelBy" class="fc-dialog__hint">
+					{{ t('faktura', 'Cancel by {date} at the latest. Faktura reminds you 30 and 7 days before.', { date: formatDate(cancelBy) }) }}
+				</p>
+				<NcTextArea v-model="form.note" :label="t('faktura', 'Notes')" resize="vertical" />
+			</section>
+
+			<NcCheckboxRadioSwitch v-if="fixedCost?.id" v-model="form.active" type="switch">
+				{{ t('faktura', 'Active') }}
+			</NcCheckboxRadioSwitch>
+		</form>
+	</AppDialog>
+</template>
+
+<script setup>
+import { mdiClose } from '@mdi/js'
+import { t } from '@nextcloud/l10n'
+import { computed, onMounted, ref } from 'vue'
+import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
+import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextArea from '@nextcloud/vue/components/NcTextArea'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AppDialog from '../components/AppDialog.vue'
+import { api, errorText } from '../api.js'
+import { formatDate } from '../documents.js'
+import { formatMoney, paymentMethodOptions } from '../dunning.js'
+import { emptyExpenseLine, splitLine } from '../expenses.js'
+import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
+import { parseE6 } from '../money.js'
+import { frequencyOptions } from '../recurring.js'
+
+const props = defineProps({
+	companyId: { type: Number, required: true },
+	/** existing fixed cost, or a prefilled one without id */
+	fixedCost: { type: Object, default: null },
+	smallBusiness: { type: Boolean, default: false },
+	currency: { type: String, default: 'EUR' },
+})
+const emit = defineEmits(['close', 'saved'])
+
+const frequencies = frequencyOptions().filter((f) => f.value !== 'weekly')
+const noticeUnits = noticeUnitOptions()
+const receiptOptions = receiptViaOptions()
+const paymentMethods = paymentMethodOptions()
+
+const form = ref(fixedCostInput(props.fixedCost))
+const categories = ref([])
+const busy = ref(false)
+const error = ref('')
+const fields = ref({})
+
+/**
+ * Two-way binding of an NcSelect showing an option object to a plain value.
+ *
+ * @param {string} key form field
+ * @param {Array<{value: string}>} options choices
+ */
+function optionModel(key, options) {
+	return computed({
+		get: () => options.find((o) => o.value === form.value[key]) ?? null,
+		set: (option) => { form.value[key] = option?.value ?? null },
+	})
+}
+const frequency = optionModel('frequency', frequencies)
+const noticeUnit = optionModel('noticeUnit', noticeUnits)
+const paymentMethod = optionModel('paymentMethod', paymentMethods)
+
+const gross = computed(() => form.value.lines.reduce((sum, line) => {
+	const split = splitLine(parseE6(line.amount), parseE6(line.vatRate || '0'), form.value.amountsAreGross)
+	return sum + (split ? Number(split.gross) : 0)
+}, 0))
+const cancelBy = computed(() => cancelByDate(form.value.contractEnd, form.value.noticeValue, form.value.noticeUnit))
+
+onMounted(async () => {
+	try {
+		const list = await api.expenses.categories(props.companyId)
+		categories.value = list.map((c) => ({ ...c, text: c.formField ? `${c.label} (${c.formField.split(' ')[0]})` : c.label }))
+	} catch (e) {
+		error.value = errorText(e)
+	}
+})
+
+const buttons = computed(() => [
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => emit('close') },
+	{
+		label: t('faktura', 'Save'),
+		variant: 'primary',
+		disabled: busy.value,
+		callback: () => {
+			save()
+			// keep the dialog open until the server has answered
+			return false
+		},
+	},
+])
+
+/** Creates or updates the fixed cost. */
+async function save() {
+	busy.value = true
+	error.value = ''
+	fields.value = {}
+	const f = form.value
+	const data = {
+		...f,
+		variableAmount: f.variableAmount && f.lines.length === 1,
+		noticeValue: f.noticeValue === '' || f.noticeValue === null ? null : Number(f.noticeValue),
+		renewalMonths: f.renewalMonths === '' || f.renewalMonths === null ? null : Number(f.renewalMonths),
+		lines: f.lines.map((l) => ({
+			...l,
+			amount: String(l.amount ?? '').replace(',', '.'),
+			vatRate: String(l.vatRate || '0').replace(',', '.'),
+			privatePercent: String(l.privatePercent || '0').replace(',', '.'),
+		})),
+	}
+	for (const key of ['name', 'supplierVatId', 'counterpartyIban', 'matchText', 'portalUrl', 'endDate', 'contractEnd', 'note']) {
+		if (data[key] === '') {
+			data[key] = null
+		}
+	}
+	try {
+		const saved = props.fixedCost?.id
+			? await api.fixedCosts.update(props.companyId, props.fixedCost.id, data)
+			: await api.fixedCosts.create(props.companyId, data)
+		emit('saved', saved)
+	} catch (e) {
+		fields.value = e.fields ?? {}
+		error.value = Object.keys(fields.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
+	} finally {
+		busy.value = false
+	}
+}
+</script>
+
+<style scoped>
+.fc-dialog {
+	padding-top: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+	padding-bottom: 8px;
+}
+
+.fc-dialog h3 {
+	margin: 0 0 8px;
+	font-size: 1.05em;
+}
+
+.fc-dialog__grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.fc-dialog__notice {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+
+.fc-dialog__switches {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 24px;
+	margin-bottom: 8px;
+}
+
+.fc-line {
+	display: grid;
+	grid-template-columns: minmax(min(200px, 100%), 1.5fr) minmax(min(180px, 100%), 2fr) repeat(3, minmax(90px, 0.6fr)) auto auto;
+	gap: 8px;
+	align-items: start;
+	padding: 8px 0;
+	border-bottom: 1px solid var(--color-border);
+}
+
+@media (max-width: 900px) {
+	.fc-line {
+		grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+	}
+}
+
+.fc-dialog__total {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.fc-dialog__hint {
+	color: var(--color-text-maxcontrast);
+}
+</style>

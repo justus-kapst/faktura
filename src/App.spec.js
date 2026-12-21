@@ -15,6 +15,7 @@ vi.mock('./api.js', () => ({
 		documents: { list: vi.fn(), pdfUrl: () => '/pdf' },
 		dunning: { overdue: vi.fn(() => Promise.resolve([])) },
 		bank: { entries: vi.fn(() => Promise.resolve([])) },
+		fixedCosts: { missing: vi.fn(() => Promise.resolve([])) },
 	},
 }))
 

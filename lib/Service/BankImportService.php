@@ -17,6 +17,7 @@ use OCA\Faktura\Db\BankImportMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Db\SepaMandateMapper;
 use OCA\Faktura\Db\SepaRunItem;
@@ -44,6 +45,7 @@ use OCA\Faktura\Payment\Matching\PaymentMatcher;
 use OCA\Faktura\Payment\Sepa\Iban;
 use OCA\Faktura\Payment\Sepa\MandateState;
 use OCA\Faktura\Validation\Validator;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
@@ -78,6 +80,9 @@ class BankImportService {
 		private SepaRunItemMapper $runItems,
 		private BankAccountService $bankAccounts,
 		private ExpenseService $expenses,
+		private FixedCostService $fixedCosts,
+		private ExpenseMapper $expenseMapper,
+		private AuditLogService $audit,
 	) {
 	}
 
@@ -216,6 +221,13 @@ class BankImportService {
 				$openItems = $this->openItems($companyId);
 				continue;
 			}
+			// A debit of a fixed cost (phone contract, rent): linked to its expense
+			if ($entry->getAmount() < 0 && $this->fixedCosts->matchDebit($entry)) {
+				$booked++;
+				$row['booked'] = true;
+				$rows[] = $row;
+				continue;
+			}
 			$result = $matcher->match($tx, array_values($openItems));
 			$best = null;
 			if ($autoBook === 'policy') {
@@ -345,6 +357,9 @@ class BankImportService {
 						'revokeMandates' => $this->mandatesToRevoke($companyId, $returned),
 					];
 				}
+				if ($entry->getExpenseId() !== null) {
+					$row['expense'] = $this->expenseSummary($companyId, $entry->getExpenseId());
+				}
 				$row['payments'] = array_map(fn ($p) => $p->jsonSerialize() + ['documentNumber' => $this->documentNumber($companyId, $p->getDocumentId())],
 					$this->payments->findByFingerprint($companyId, $entry->getFingerprint()));
 			}
@@ -467,6 +482,10 @@ class BankImportService {
 					throw new FinalizationException('fee_expense_booked', 'The return fee of this transaction was already booked as an expense. Reverse the expense first.');
 				}
 				$entry->setFeeExpenseId(null);
+			}
+			if ($entry->getExpenseId() !== null) {
+				$this->audit->record($companyId, $userId, 'expense', $entry->getExpenseId(), 'bank_unlink', ['bank_entry_id' => $entryId]);
+				$entry->setExpenseId(null);
 			}
 			$entry->setStatus(BankEntry::STATUS_OPEN);
 			$entry->setCustomerId(null);
@@ -939,6 +958,16 @@ class BankImportService {
 				'openAmount' => $a->item->openAmount->getMinor(),
 			], $p->allocations),
 		];
+	}
+
+	/** @return ?array{id: int, number: ?string, supplierName: string, status: string} */
+	private function expenseSummary(int $companyId, int $expenseId): ?array {
+		try {
+			$e = $this->expenseMapper->findInCompany($companyId, $expenseId);
+		} catch (DoesNotExistException) {
+			return null;
+		}
+		return ['id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'status' => $e->getStatus()];
 	}
 
 	private function documentNumber(int $companyId, int $documentId): ?string {

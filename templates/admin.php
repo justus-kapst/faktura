@@ -75,3 +75,69 @@
 	</fieldset>
 	<p><span id="faktura-mcp-status" class="msg" aria-live="polite"></span></p>
 </div>
+
+<?php $ai = $_['receiptAi']; ?>
+<div id="faktura-admin-receipt-ai" class="section">
+	<h2><?php p($l->t('Read receipts with AI')); ?></h2>
+	<p class="settings-hint">
+		<?php p($l->t('Receipts that are no e-invoice (plain PDFs, scans, photos) are read by rules, which often miss the supplier or the receipt number. An AI reads them much like a person would. Off by default; every result stays a draft that a person checks before booking.')); ?>
+	</p>
+	<ul class="faktura-ai-modes">
+		<li>
+			<input type="radio" name="faktura-ai-mode" id="faktura-ai-mode-off" class="radio" value="off" <?php if ($ai['mode'] === 'off') {
+				print_unescaped('checked');
+			} ?>>
+			<label for="faktura-ai-mode-off"><?php p($l->t('Off: read by rules only')); ?></label>
+		</li>
+		<li>
+			<input type="radio" name="faktura-ai-mode" id="faktura-ai-mode-assistant" class="radio" value="assistant" <?php if ($ai['mode'] === 'assistant') {
+				print_unescaped('checked');
+			} ?>>
+			<label for="faktura-ai-mode-assistant"><?php p($l->t('Nextcloud Assistant')); ?></label>
+			<p class="settings-hint faktura-ai-hint">
+				<?php p($l->t('The text of the receipt goes to the AI provider set up for the Nextcloud Assistant ("Free text to text prompt"): a local model on your own server, or a service such as OpenAI through its integration app. The result arrives in the background after a short while.')); ?>
+				<?php if (!$_['assistantAvailable']) { ?>
+					<br><strong><?php p($l->t('No provider for "Free text to text prompt" is installed yet: set one up under Administration settings → Artificial intelligence.')); ?></strong>
+				<?php } ?>
+			</p>
+		</li>
+		<li>
+			<input type="radio" name="faktura-ai-mode" id="faktura-ai-mode-anthropic" class="radio" value="anthropic" <?php if ($ai['mode'] === 'anthropic') {
+				print_unescaped('checked');
+			} ?>>
+			<label for="faktura-ai-mode-anthropic"><?php p($l->t('Claude (Anthropic API)')); ?></label>
+			<p class="settings-hint faktura-ai-hint">
+				<?php p($l->t('The receipt file itself (PDF or image) is sent to Anthropic and read right away, scans and photos too. Needs an API key from console.anthropic.com; each receipt costs about one cent.')); ?>
+			</p>
+			<p class="faktura-ai-warning">
+				<?php p($l->t('Receipts leave this server: they are processed by Anthropic PBC (USA) under its commercial terms. Receipts can contain personal data. Check that this is allowed for your business (GDPR: data processing agreement, transfer to a third country) before switching it on.')); ?>
+			</p>
+			<p class="faktura-ai-hint">
+				<label for="faktura-ai-key"><?php p($l->t('API key')); ?></label><br>
+				<input type="password" id="faktura-ai-key" autocomplete="off" style="width: min(100%, 420px);"
+					placeholder="<?php p($ai['hasApiKey'] ? $l->t('Stored. Enter a new key to replace it.') : 'sk-ant-…'); ?>">
+				<button type="button" id="faktura-ai-key-remove" class="button" <?php if (!$ai['hasApiKey']) {
+					print_unescaped('hidden');
+				} ?>><?php p($l->t('Remove key')); ?></button>
+			</p>
+			<p class="faktura-ai-hint">
+				<label for="faktura-ai-model"><?php p($l->t('Model')); ?></label><br>
+				<input type="text" id="faktura-ai-model" value="<?php p($ai['model']); ?>" placeholder="<?php p($_['receiptAiDefaultModel']); ?>" style="width: min(100%, 420px);">
+				<br><span class="settings-hint"><?php p($l->t('Default: %s. A smaller model such as claude-haiku-5-5 is cheaper.', [$_['receiptAiDefaultModel']])); ?></span>
+			</p>
+		</li>
+	</ul>
+	<p><button type="button" id="faktura-ai-save" class="button primary"><?php p($l->t('Save')); ?></button>
+		<span id="faktura-ai-status" class="msg" aria-live="polite"></span></p>
+</div>
+<style>
+	#faktura-admin-receipt-ai .faktura-ai-modes li { margin-bottom: 14px; }
+	#faktura-admin-receipt-ai .faktura-ai-modes label { font-weight: bold; }
+	#faktura-admin-receipt-ai .faktura-ai-hint { margin: 6px 0 0 30px !important; }
+	#faktura-admin-receipt-ai .faktura-ai-hint label { font-weight: normal; }
+	#faktura-admin-receipt-ai .faktura-ai-warning {
+		max-width: 720px; margin: 8px 0 0 30px; padding: 10px 14px;
+		border-left: 4px solid var(--color-warning); background: var(--color-background-hover);
+		border-radius: var(--border-radius);
+	}
+</style>

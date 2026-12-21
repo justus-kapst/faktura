@@ -52,6 +52,12 @@ use OCP\AppFramework\Db\Entity;
  * @method void setNote(?string $note)
  * @method ?string getContentHash()
  * @method void setContentHash(?string $contentHash)
+ * @method ?int getFixedCostId() fixed cost this expense was created from
+ * @method void setFixedCostId(?int $fixedCostId)
+ * @method ?string getFixedCostDue() "Y-m-d", the period's due day
+ * @method void setFixedCostDue(?string $fixedCostDue)
+ * @method ?string getFixedCostState() missing | ready | review
+ * @method void setFixedCostState(?string $fixedCostState)
  * @method ?int getBookedAt()
  * @method void setBookedAt(?int $bookedAt)
  * @method ?string getBookedBy()
@@ -84,6 +90,9 @@ class Expense extends Entity implements \JsonSerializable {
 	protected ?int $reversesId = null;
 	protected ?string $note = null;
 	protected ?string $contentHash = null;
+	protected ?int $fixedCostId = null;
+	protected ?string $fixedCostDue = null;
+	protected ?string $fixedCostState = null;
 	protected ?int $bookedAt = null;
 	protected ?string $bookedBy = null;
 	protected ?string $createdBy = null;
@@ -111,6 +120,9 @@ class Expense extends Entity implements \JsonSerializable {
 		$this->addType('reversesId', 'integer');
 		$this->addType('note', 'string');
 		$this->addType('contentHash', 'string');
+		$this->addType('fixedCostId', 'integer');
+		$this->addType('fixedCostDue', 'string');
+		$this->addType('fixedCostState', 'string');
 		$this->addType('bookedAt', 'integer');
 		$this->addType('bookedBy', 'string');
 		$this->addType('createdBy', 'string');
@@ -125,7 +137,7 @@ class Expense extends Entity implements \JsonSerializable {
 				$data[$field] = $this->$field;
 			}
 		}
-		foreach (['receiptDate', 'paidOn'] as $date) {
+		foreach (['receiptDate', 'paidOn', 'fixedCostDue'] as $date) {
 			if (isset($data[$date]) && is_string($data[$date])) {
 				$data[$date] = substr($data[$date], 0, 10);
 			}

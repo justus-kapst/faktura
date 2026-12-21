@@ -15,6 +15,7 @@ use OCA\Faktura\Inbox\Mime\Attachment;
 use OCA\Faktura\Inbox\Mime\MailHeaders;
 use OCA\Faktura\Inbox\Mime\MimeParser;
 use OCA\Faktura\Service\ExpenseImportService;
+use OCA\Faktura\Service\FixedCostService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 
@@ -26,7 +27,10 @@ use Psr\Log\LoggerInterface;
  * 2. fetch only the headers and apply the rules,
  * 3. download matching mails, store their PDF / e-invoice / image
  *    attachments in the owner's files and create expense drafts,
- * 4. mark, flag or move the mails as configured.
+ * 4. info mails of fixed costs whose receipts come from a portal (no
+ *    attachment, possibly matching no rule) become a reminder to fetch
+ *    the invoice,
+ * 5. mark, flag or move the mails as configured.
  *
  * Mails are fetched with BODY.PEEK, so checking never marks a mail as read
  * by itself.
@@ -36,6 +40,7 @@ class MailboxImporter {
 		private ImapConnector $connector,
 		private ExpenseImportService $imports,
 		private ItemRecorder $items,
+		private FixedCostService $fixedCosts,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 	) {
@@ -87,17 +92,21 @@ class MailboxImporter {
 		foreach ($client->fetchHeaders($uids) as $uid => $meta) {
 			$result->checked++;
 			$mail = MailHeaders::fromRaw($meta['headers'] . "\r\n\r\n");
+			$taken = false;
 			if ($rules->matchesMail($mail)) {
 				$tooLarge = $meta['size'] > (int)$s['maxMessageMb'] * 1024 * 1024;
 				$taken = $tooLarge
 					? $this->recordTooLarge($source, $box['uidValidity'], $uid, $mail, $result)
 					: $this->importMail($client, $source, $s, $rules, $box['uidValidity'], $uid, $mail, $note, $result);
-				// A mail whose import failed stays where it is, to be looked at
-				if ($taken === true) {
-					$seen[] = $uid;
-					$flagged[] = $uid;
-					$move[] = $uid;
-				}
+			}
+			if ($taken === false) {
+				$taken = $this->remind($source, $box['uidValidity'], $uid, $mail);
+			}
+			// A mail whose import failed stays where it is, to be looked at
+			if ($taken === true) {
+				$seen[] = $uid;
+				$flagged[] = $uid;
+				$move[] = $uid;
 			}
 			$state['lastUid'] = max((int)($state['lastUid'] ?? 0), $uid);
 		}
@@ -147,7 +156,7 @@ class MailboxImporter {
 			}
 			try {
 				$file = $this->imports->store($source->getUserId(), $source->getCompanyId(), $name, $attachment->content, (string)$s['targetFolder']);
-				$created = $this->imports->importFile($source->getUserId(), $source->getCompanyId(), $file, $s['addNote'] ? $note($mail) : null);
+				$created = $this->imports->importFile($source->getUserId(), $source->getCompanyId(), $file, $s['addNote'] ? $note($mail) : null, [$mail->from, $mail->subject]);
 				$expenseId = $created['created'][0]['id'] ?? null;
 				$this->items->imported($item, $expenseId !== null ? (int)$expenseId : null);
 				if ($expenseId !== null) {
@@ -168,6 +177,22 @@ class MailboxImporter {
 			}
 		}
 		return $failed ? null : $taken;
+	}
+
+	/** Info mail of a portal fixed cost: a reminder, once per mail. */
+	private function remind(InboxSource $source, int $uidValidity, int $uid, MailHeaders $mail): bool {
+		$key = sha1('remind|' . ($mail->messageId !== '' ? $mail->messageId : $uidValidity . ':' . $uid));
+		if ($this->items->seen($source, $key)) {
+			return false;
+		}
+		if (!$this->fixedCosts->remindFromMail($source->getCompanyId(), $source->getUserId(), $mail->from, $mail->subject, true)) {
+			return false;
+		}
+		$item = $this->items->claim($source, $key, null, $mail->subject !== '' ? $mail->subject : '-', InboxItem::REMINDED, ['sender' => $mail->from, 'subject' => $mail->subject]);
+		if ($item !== null) {
+			$this->fixedCosts->remindFromMail($source->getCompanyId(), $source->getUserId(), $mail->from, $mail->subject);
+		}
+		return true;
 	}
 
 	private function recordTooLarge(InboxSource $source, int $uidValidity, int $uid, MailHeaders $mail, RunResult $result): ?bool {

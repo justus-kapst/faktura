@@ -33,6 +33,8 @@ final class BackupTables {
 		'faktura_sepa_mandates' => Db\SepaMandate::class,
 		'faktura_sepa_runs' => Db\SepaRun::class,
 		'faktura_sepa_run_items' => Db\SepaRunItem::class,
+		// before the expenses: fixed_cost_id
+		'faktura_fixed_costs' => Db\FixedCost::class,
 		'faktura_expenses' => Db\Expense::class,
 		'faktura_expense_lines' => Db\ExpenseLine::class,
 		// after the expenses: fee_expense_id of return debits
@@ -83,8 +85,8 @@ final class BackupTables {
 		'faktura_sepa_runs' => ['bank_account_id' => 'faktura_bank_accounts'],
 		'faktura_sepa_run_items' => ['run_id' => 'faktura_sepa_runs', 'document_id' => 'faktura_documents', 'mandate_id' => 'faktura_sepa_mandates'],
 		'faktura_bank_imports' => ['bank_account_id' => 'faktura_bank_accounts'],
-		'faktura_bank_entries' => ['import_id' => 'faktura_bank_imports', 'bank_account_id' => 'faktura_bank_accounts', 'customer_id' => 'faktura_customers', 'fee_expense_id' => 'faktura_expenses'],
-		'faktura_expenses' => ['reverses_id' => 'faktura_expenses'],
+		'faktura_bank_entries' => ['import_id' => 'faktura_bank_imports', 'bank_account_id' => 'faktura_bank_accounts', 'customer_id' => 'faktura_customers', 'fee_expense_id' => 'faktura_expenses', 'expense_id' => 'faktura_expenses'],
+		'faktura_expenses' => ['reverses_id' => 'faktura_expenses', 'fixed_cost_id' => 'faktura_fixed_costs'],
 		'faktura_expense_lines' => ['expense_id' => 'faktura_expenses'],
 		'faktura_inbox_items' => ['source_id' => 'faktura_inbox_sources', 'expense_id' => 'faktura_expenses'],
 		'faktura_assets' => ['expense_id' => 'faktura_expenses', 'expense_line_id' => 'faktura_expense_lines'],
@@ -109,6 +111,7 @@ final class BackupTables {
 		'expense' => 'faktura_expenses',
 		'payment' => 'faktura_payments',
 		'recurring' => 'faktura_recurring',
+		'fixed_cost' => 'faktura_fixed_costs',
 		'sepa_mandate' => 'faktura_sepa_mandates',
 		'sepa_run' => 'faktura_sepa_runs',
 		'inbox_source' => 'faktura_inbox_sources',

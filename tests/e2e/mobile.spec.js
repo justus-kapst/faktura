@@ -21,6 +21,7 @@ const views = [
 	'sepa',
 	'accounting',
 	'assets',
+	'fixed-costs',
 	'cash-basis',
 	'settings/company',
 	'settings/design',

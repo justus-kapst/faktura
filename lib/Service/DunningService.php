@@ -15,6 +15,7 @@ use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\Dunning;
 use OCA\Faktura\Db\DunningMapper;
+use OCA\Faktura\Dunning\AutoPolicy;
 use OCA\Faktura\Dunning\DunningTexts;
 use OCA\Faktura\Dunning\Interest;
 use OCA\Faktura\EInvoice\Formatter;
@@ -37,6 +38,9 @@ use OCP\IDBConnection;
  * invoice: fees and interest are damages and carry no VAT (AT and DE).
  * Every reminder is stored with a snapshot of what it says, archived as PDF
  * in the user's files and recorded in the audit log.
+ *
+ * Automatic dunning (settings "auto", off by default) is run by
+ * DunningAutoService; the rules for a single invoice are in AutoPolicy.
  */
 class DunningService {
 	use TTransactional;
@@ -59,16 +63,24 @@ class DunningService {
 	) {
 	}
 
-	/** @return array{levels: list<array<string, mixed>>, interestRate: ?string} */
+	/** @return array{levels: list<array<string, mixed>>, interestRate: ?string, auto: array<string, mixed>} */
 	public function settings(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
 		return self::settingsOf($this->companies->find($companyId));
 	}
 
-	/** @param array<string, mixed> $input levels, interestRate */
+	/**
+	 * @param array<string, mixed> $input levels, interestRate, auto (mode, maxLevel, hour);
+	 *                                    without auto the automatic settings stay as they are
+	 */
 	public function updateSettings(string $userId, int $companyId, array $input): array {
 		$this->access->requireOwner($userId, $companyId);
-		$settings = self::validateSettings($input);
+		$current = self::settingsOf($this->companies->find($companyId));
+		$settings = self::validateSettings($input, $current['auto']);
+		if ($settings['auto']['mode'] !== 'off' && ($current['auto']['mode'] === 'off' || $settings['auto']['runAs'] === null || array_key_exists('auto', $input))) {
+			// The automatic run acts in the name of the owner who switched it on or last changed it
+			$settings['auto']['runAs'] = $userId;
+		}
 		$this->atomic(function () use ($userId, $companyId, $settings): void {
 			$company = $this->companies->find($companyId);
 			$company->setDunningSettings(json_encode($settings, JSON_THROW_ON_ERROR));
@@ -86,8 +98,18 @@ class DunningService {
 	 */
 	public function overdue(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
+		return $this->overdueRows($companyId);
+	}
+
+	/**
+	 * overdue() without the access check (also used by the automatic run).
+	 *
+	 * @return list<array<string, mixed>>
+	 */
+	public function overdueRows(int $companyId): array {
 		$today = $this->today();
 		$settings = self::settingsOf($this->companies->find($companyId));
+		$maxLevel = self::autoMaxLevel($settings);
 		$rows = [];
 		foreach ($this->documents->findOverdue($companyId, $today->format('Y-m-d')) as $document) {
 			$history = $this->dunnings->findByDocument($companyId, (int)$document->getId());
@@ -98,6 +120,9 @@ class DunningService {
 			$since = $last !== null ? substr($last->getIssueDate(), 0, 10) : substr((string)$document->getDueDate(), 0, 10);
 			$dueOn = (new DateTimeImmutable($since))->modify(sprintf('+%d days', $level['days']));
 			$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+			$reminderDue = $dueOn <= $today && ($last === null || $last->getLevel() < count($settings['levels']));
+			$blocked = (bool)$document->getDunningBlocked();
+			$directDebit = is_array($snapshot['sepa_direct_debit'] ?? null);
 			$rows[] = [
 				'documentId' => $document->getId(),
 				'number' => $document->getNumber(),
@@ -113,7 +138,15 @@ class DunningService {
 				'nextLevel' => $nextLevel,
 				'nextLevelName' => $level['name'],
 				'nextDueOn' => $dueOn->format('Y-m-d'),
-				'reminderDue' => $dueOn <= $today && ($last === null || $last->getLevel() < count($settings['levels'])),
+				'reminderDue' => $reminderDue,
+				'blocked' => $blocked,
+				'directDebit' => $directDebit,
+				// null: the automatic run would issue the next reminder now
+				'autoReason' => AutoPolicy::reason(
+					$blocked, $directDebit, $last?->getLevel() ?? 0, $last?->getSentAt() !== null,
+					$last !== null ? substr($last->getDeadline(), 0, 10) : null, $reminderDue,
+					trim((string)($snapshot['email'] ?? '')) !== '', $maxLevel, $today,
+				),
 				'history' => array_map(static fn (Dunning $d): array => $d->jsonSerialize(), $history),
 			];
 		}
@@ -128,14 +161,18 @@ class DunningService {
 
 	/**
 	 * Issues the next reminder for an invoice and archives its PDF.
+	 *
+	 * @param bool $automatic issued by the automatic run or its approval: fees
+	 *                        and interest only for business customers (AT § 1333 ABGB,
+	 *                        DE § 286 Abs. 3 / § 288 BGB, see ROADMAP.md)
 	 */
-	public function create(string $userId, int $companyId, int $documentId): Dunning {
+	public function create(string $userId, int $companyId, int $documentId, bool $automatic = false): Dunning {
 		$this->access->requireEditor($userId, $companyId);
 		$company = $this->companies->find($companyId);
 		$settings = self::settingsOf($company);
 		$today = $this->today();
 
-		$dunning = $this->atomic(function () use ($userId, $companyId, $documentId, $company, $settings, $today): Dunning {
+		$dunning = $this->atomic(function () use ($userId, $companyId, $documentId, $company, $settings, $today, $automatic): Dunning {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getType() !== 'invoice' || $document->getStatus() !== 'final') {
@@ -151,9 +188,10 @@ class DunningService {
 
 			$currency = $document->getCurrency();
 			$open = Money::ofMinor($openCents, $currency);
-			$fee = Money::of($config['fee'], $currency);
+			$charges = !$automatic || self::isBusiness($document);
+			$fee = $charges ? Money::of($config['fee'], $currency) : Money::zero($currency);
 			$previousFees = array_sum(array_map(static fn (Dunning $d): int => $d->getFee(), $history));
-			$rateE6 = $settings['interestRate'] !== null ? ScaledDecimal::toInt($settings['interestRate']) : 0;
+			$rateE6 = $charges && $settings['interestRate'] !== null ? ScaledDecimal::toInt($settings['interestRate']) : 0;
 			$due = new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10));
 			$days = Interest::days($due, $today);
 			$interest = Interest::amount($open, $rateE6, $days);
@@ -181,7 +219,7 @@ class DunningService {
 			$this->audit->record($companyId, $userId, 'document', $documentId, 'dunning', [
 				'dunning_id' => $dunning->getId(), 'level' => $level, 'open' => $openCents,
 				'fee' => $fee->getMinor(), 'interest' => $interest->getMinor(), 'deadline' => $deadline->format('Y-m-d'),
-			]);
+			] + ($automatic ? ['automatic' => true] : []));
 			return $dunning;
 		}, $this->db);
 
@@ -221,7 +259,7 @@ class DunningService {
 	}
 
 	/** Sends the reminder with the invoice attached. */
-	public function send(string $userId, int $companyId, int $dunningId, array $input): Dunning {
+	public function send(string $userId, int $companyId, int $dunningId, array $input, bool $automatic = false): Dunning {
 		$this->access->requireEditor($userId, $companyId);
 		[$to, $cc] = $this->mail->recipients($input['to'] ?? null, $input['cc'] ?? null);
 		$v = new Validator($input);
@@ -240,7 +278,7 @@ class DunningService {
 		];
 		$this->mail->deliver($this->companies->find($companyId), $to, $cc, $subject, $body, $copy, $attachments, $dunning->getDocumentId());
 
-		return $this->atomic(function () use ($userId, $companyId, $dunningId, $to, $attachments): Dunning {
+		return $this->atomic(function () use ($userId, $companyId, $dunningId, $to, $attachments, $automatic): Dunning {
 			/** @var Dunning $dunning */
 			$dunning = $this->dunnings->findInCompany($companyId, $dunningId);
 			$dunning->setSentAt($this->time->getTime());
@@ -248,8 +286,83 @@ class DunningService {
 			$this->audit->record($companyId, $userId, 'document', $dunning->getDocumentId(), 'dunning_send', [
 				'dunning_id' => $dunningId, 'to' => $to,
 				'attachments' => array_map(static fn (array $a): array => ['name' => $a['name'], 'sha256' => hash('sha256', $a['content'])], $attachments),
-			]);
+			] + ($automatic ? ['automatic' => true] : []));
 			return $dunning;
+		}, $this->db);
+	}
+
+	/**
+	 * Issues the next reminder and sends it with the suggested text to the
+	 * customer's address (copy to the company address, if there is one).
+	 * When sending fails, the issued reminder stays and is reported unsent.
+	 *
+	 * @return array{dunning: Dunning, sent: bool, error: ?string}
+	 */
+	public function remindAndSend(string $userId, int $companyId, int $documentId, bool $automatic = false): array {
+		$dunning = $this->create($userId, $companyId, $documentId, $automatic);
+		try {
+			$suggestion = $this->mailSuggestion($userId, $companyId, (int)$dunning->getId());
+			$company = $this->companies->find($companyId);
+			$sent = $this->send($userId, $companyId, (int)$dunning->getId(), [
+				'to' => $suggestion['to'], 'cc' => '', 'subject' => $suggestion['subject'], 'body' => $suggestion['body'],
+				'copyToCompany' => ($company->getEmail() ?? '') !== '',
+			], $automatic);
+			return ['dunning' => $sent, 'sent' => true, 'error' => null];
+		} catch (FinalizationException|ValidationException $e) {
+			return ['dunning' => $dunning, 'sent' => false, 'error' => $e->getMessage()];
+		}
+	}
+
+	/** The customer of the invoice is a business (snapshot kind), not a consumer or unknown. */
+	public static function isBusiness(Document $document): bool {
+		$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+		return ($snapshot['kind'] ?? null) === 'business';
+	}
+
+	/**
+	 * Approval of the automatic run: issues and sends the next reminder of
+	 * each invoice that the automatic rules would remind now.
+	 *
+	 * @param list<int> $documentIds
+	 * @return list<array{documentId: int, number: ?string, dunningId: ?int, sent: bool, error: ?string}>
+	 */
+	public function approve(string $userId, int $companyId, array $documentIds): array {
+		$this->access->requireEditor($userId, $companyId);
+		$rows = array_column($this->overdueRows($companyId), null, 'documentId');
+		$results = [];
+		foreach (array_values(array_unique(array_map('intval', $documentIds))) as $id) {
+			$row = $rows[$id] ?? null;
+			if ($row === null || $row['autoReason'] !== null) {
+				$results[] = ['documentId' => $id, 'number' => $row['number'] ?? null, 'dunningId' => null, 'sent' => false,
+					'error' => 'This invoice is not waiting for an automatic reminder (any more).'];
+				continue;
+			}
+			try {
+				$r = $this->remindAndSend($userId, $companyId, $id, true);
+				$results[] = ['documentId' => $id, 'number' => $row['number'], 'dunningId' => (int)$r['dunning']->getId(), 'sent' => $r['sent'], 'error' => $r['error']];
+			} catch (FinalizationException $e) {
+				$results[] = ['documentId' => $id, 'number' => $row['number'], 'dunningId' => null, 'sent' => false, 'error' => $e->getMessage()];
+			}
+		}
+		return $results;
+	}
+
+	/** Keeps an invoice out of the automatic run (manual reminders stay possible). */
+	public function setBlocked(string $userId, int $companyId, int $documentId, bool $blocked): array {
+		$this->access->requireEditor($userId, $companyId);
+		return $this->atomic(function () use ($userId, $companyId, $documentId, $blocked): array {
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			if ($document->getType() !== 'invoice') {
+				throw new FinalizationException('dunning', 'Only invoices are reminded.');
+			}
+			if ((bool)$document->getDunningBlocked() !== $blocked) {
+				$document->setDunningBlocked($blocked);
+				$document->setUpdatedAt($this->time->getTime());
+				$this->documents->update($document);
+				$this->audit->record($companyId, $userId, 'document', $documentId, 'dunning_block', ['blocked' => $blocked]);
+			}
+			return ['documentId' => $documentId, 'blocked' => $blocked];
 		}, $this->db);
 	}
 
@@ -339,17 +452,44 @@ class DunningService {
 		return $index === false ? $name : $english[$index];
 	}
 
-	/** @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string} */
+	/**
+	 * @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string,
+	 *               auto: array{mode: string, maxLevel: int, hour: int, runAs: ?string}}
+	 */
 	public static function settingsOf(Company $company): array {
 		$stored = json_decode((string)$company->getDunningSettings(), true);
+		$auto = self::autoOf(is_array($stored) && is_array($stored['auto'] ?? null) ? $stored['auto'] : []);
 		if (!is_array($stored) || !is_array($stored['levels'] ?? null) || $stored['levels'] === []) {
-			return ['levels' => DunningTexts::defaultLevels(), 'interestRate' => null];
+			return ['levels' => DunningTexts::defaultLevels(), 'interestRate' => null, 'auto' => $auto];
 		}
-		return ['levels' => $stored['levels'], 'interestRate' => $stored['interestRate'] ?? null];
+		return ['levels' => $stored['levels'], 'interestRate' => $stored['interestRate'] ?? null, 'auto' => $auto];
 	}
 
-	/** @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string} */
-	private static function validateSettings(array $input): array {
+	/** Highest level the automatic run issues: the configured one, at most the number of levels. */
+	public static function autoMaxLevel(array $settings): int {
+		$count = count($settings['levels']);
+		$max = (int)($settings['auto']['maxLevel'] ?? 0);
+		return $max < 1 ? $count : min($max, $count);
+	}
+
+	/** @return array{mode: string, maxLevel: int, hour: int, runAs: ?string} */
+	private static function autoOf(array $auto): array {
+		$mode = in_array($auto['mode'] ?? null, AutoPolicy::MODES, true) ? $auto['mode'] : 'off';
+		return [
+			'mode' => $mode,
+			// 0 = up to the last level
+			'maxLevel' => max(0, min(self::MAX_LEVELS, (int)($auto['maxLevel'] ?? 0))),
+			'hour' => max(0, min(23, (int)($auto['hour'] ?? 9))),
+			'runAs' => is_string($auto['runAs'] ?? null) && $auto['runAs'] !== '' ? $auto['runAs'] : null,
+		];
+	}
+
+	/**
+	 * @param array{mode: string, maxLevel: int, hour: int, runAs: ?string} $currentAuto
+	 * @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string,
+	 *               auto: array{mode: string, maxLevel: int, hour: int, runAs: ?string}}
+	 */
+	private static function validateSettings(array $input, array $currentAuto): array {
 		$errors = [];
 		$levels = [];
 		$rawLevels = is_array($input['levels'] ?? null) ? array_values($input['levels']) : [];
@@ -380,10 +520,28 @@ class DunningService {
 			$v->addError('interestRate', 'Out of range');
 		}
 		$errors += $v->errors();
+
+		$auto = $currentAuto;
+		if (is_array($input['auto'] ?? null)) {
+			$a = new Validator($input['auto']);
+			$mode = $a->string('mode', true, 16);
+			if ($mode !== null && !in_array($mode, AutoPolicy::MODES, true)) {
+				$a->addError('mode', 'Unknown mode');
+			}
+			$maxLevel = $a->int('maxLevel', 0, self::MAX_LEVELS);
+			$hour = $a->int('hour', 0, 23);
+			foreach ($a->errors() as $field => $message) {
+				$errors['auto.' . $field] = $message;
+			}
+			$auto = self::autoOf(['mode' => $mode, 'maxLevel' => $maxLevel ?? 0, 'hour' => $hour ?? 9, 'runAs' => $currentAuto['runAs']]);
+		}
 		if ($errors !== []) {
 			throw new ValidationException($errors);
 		}
-		return ['levels' => $levels, 'interestRate' => $rate === null || $rate === 0 ? null : ScaledDecimal::toString($rate)];
+		if ($auto['mode'] === 'off') {
+			$auto['runAs'] = null;
+		}
+		return ['levels' => $levels, 'interestRate' => $rate === null || $rate === 0 ? null : ScaledDecimal::toString($rate), 'auto' => $auto];
 	}
 
 	private function today(): DateTimeImmutable {

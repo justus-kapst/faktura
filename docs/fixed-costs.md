@@ -1,0 +1,104 @@
+# Fixed costs
+
+Fixed costs are expenses that come back on a schedule: a phone contract, a
+mailbox service, rent, software subscriptions, insurance. Instead of
+entering them every month, a fixed cost is set up once under
+**Bookkeeping → Fixed costs**; Faktura then creates, completes and books
+the expense of each period.
+
+## What a fixed cost holds
+
+- **Supplier** (name, VAT ID, IBAN) and a name for the contract.
+- **Texts to recognise it by**, one per line: the sender address of its
+  mails, the name on its invoices, a word from the debit text. Matching works
+  like the receipt inbox rules (case-insensitive "contains", `/…/` is a
+  regular expression). Without texts the supplier name is used.
+- **Lines** like an expense: category, description, amount, VAT rate,
+  private share (e.g. 20 % for a phone that is also used privately),
+  input tax deductible. `{month}`, `{quarter}`, `{year}` and `{period}` in a
+  description are filled in with the period.
+- **Amount varies** (one line only): the invoice's amount is taken as it is,
+  e.g. for phone bills with extra usage.
+- **Schedule**: monthly, quarterly, half-yearly or yearly from the first due
+  date (the day the amount is debited), optionally a last due date.
+- **How the receipt comes**: by mail (receipt inbox), from a portal (an info
+  mail announces it), or on paper / otherwise.
+- **Contract**: end of the current term, notice period, automatic renewal.
+
+## What happens
+
+1. **Due date** – the background job (`FixedCostJob`, hourly) creates an
+   expense draft for the period, with the template's lines and the due date
+   as payment date, marked **"Receipt missing"**. It is never booked without
+   a receipt. For "paper" fixed costs a notification reminds of the receipt.
+2. **Receipt arrives** – through the receipt inbox (mail or watched folder),
+   an upload or drag and drop. Before an ordinary draft is created, Faktura
+   checks whether the receipt belongs to a fixed cost (VAT ID, then the texts
+   in supplier name, file name, mail sender and subject and the PDF text;
+   when two fixed costs fit, the amount decides, and when that does not
+   settle it, none is taken). It is attached to the waiting draft of the
+   period closest to the invoice date; if there is none yet, the draft of
+   the coming period is created early (up to 45 days ahead).
+   - **Amount fits** (and the invoice date could be read): the expense is
+     booked at once – or on its due date, if that is still ahead.
+   - **Amount differs, or amount or date unreadable, or a possible
+     duplicate**: it stays a draft marked "Please check", and a
+     notification says why. If the price has changed for good, change the
+     fixed cost too.
+   - **Amount varies**: the invoice's amount is taken; a notification
+     reports when it differs from the previous period.
+3. **Bank debit** – a new debit from the bank sync or a bank import is
+   linked to the expense of its fixed cost: by IBAN (when both sides have
+   one), otherwise by the texts in name and purpose, with the same amount
+   (any amount for "amount varies"), within 25 days of the due date. A draft
+   takes the debit's booking day as payment date. The link is shown in the
+   bank view under "Booked" and undone with "Reopen".
+4. **Portal receipts** – the supplier's info mail ("a new invoice is
+   ready") in a receipt inbox mailbox becomes a notification with a link to
+   the portal, also when no inbox rule takes the mail. The downloaded PDF is
+   then dropped on the expenses or into a watched folder (step 2).
+5. **Reminders**
+   - Once a month, a few days before the VAT return is due (AT: 8th for the
+     15th, DE: 3rd for the 10th), the users hear how many fixed-cost receipts
+     of past months are still missing.
+   - 30 and 7 days before the last day to cancel a contract. A term that
+     ends without cancellation is extended by the renewal period.
+
+The overview shows each contract with its amount, cost per year, next due
+date, last day to cancel, missing receipts and drafts to check, and the
+total per year and month.
+
+## Suggestions
+
+Payments of the last 13 months that look like a contract – the same
+supplier (VAT ID, IBAN or name) at least twice in different months, amounts
+within 10 % and a regular gap of about a month, quarter, half year or year –
+are suggested as fixed costs: from expenses not created by a fixed cost and
+from bank debits not assigned to anything. "Set up" opens the dialog
+prefilled; "Hide" removes a suggestion for good. In the expense editor,
+"Set up as fixed cost" takes over an existing expense.
+
+## Tax notes
+
+- The payment date of a booked expense is the due date from the template,
+  or the debit's booking day when the debit arrived before the receipt. A
+  debit that comes a few days after the expense was booked does not change
+  it any more (booked expenses are immutable). Around the turn of the year
+  this decides the year in the cash-basis accounts; for regularly recurring
+  expenses both countries attribute payments shortly before or after the
+  turn of the year to the year they belong to (AT § 19 Abs. 2 with Abs. 1 EStG: 15 days,
+  DE § 11 Abs. 2 EStG: "a short time", 10 days by case law), which Faktura does not apply on its own.
+- Input tax needs an invoice with the required details; Faktura books only
+  with a receipt.
+
+## Technical notes
+
+- Table `faktura_fixed_costs`; expenses carry `fixed_cost_id`,
+  `fixed_cost_due` (the period) and `fixed_cost_state` (`missing` | `ready` |
+  `review`); bank entries carry `expense_id`.
+- Fixed costs are part of backups; a restore pauses them like recurring
+  invoices.
+- The user who last saved a fixed cost creates and books its expenses; if
+  they leave the company, the fixed cost is paused.
+- REST: `/api/companies/{id}/fixed-costs` (CRUD), `…/missing-receipts`,
+  `…/suggestions`, `…/suggestions/dismiss`.

@@ -282,6 +282,7 @@ async function remove(s) {
 .inbox__source {
 	display: flex;
 	gap: 12px;
+	flex-wrap: wrap;
 	align-items: flex-start;
 	padding: 12px;
 	border: 1px solid var(--color-border);
@@ -298,7 +299,9 @@ async function remove(s) {
 }
 
 .inbox__body {
-	flex: 1 1 auto;
+	/* Below ~240px of text width the actions wrap onto their own row
+	   instead of squeezing the button (phones, large font sizes). */
+	flex: 1 1 240px;
 	min-width: 0;
 }
 
@@ -321,8 +324,11 @@ async function remove(s) {
 
 .inbox__actions {
 	display: flex;
+	flex: 0 0 auto;
 	gap: 4px;
 	align-items: center;
+	margin-left: auto;
+	white-space: nowrap;
 }
 
 .inbox__history {

@@ -218,6 +218,9 @@ export const api = {
 		pdfUrl: (companyId, id) => url(`/companies/${companyId}/dunnings/${id}/pdf`),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/dunnings/${id}/mail`),
 		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/dunnings/${id}/mail`, data),
+		autoState: (companyId) => request('get', `/companies/${companyId}/dunning/auto`),
+		approve: (companyId, documentIds) => request('post', `/companies/${companyId}/dunning/approve`, { documentIds }),
+		block: (companyId, documentId, blocked) => request('put', `/companies/${companyId}/documents/${documentId}/dunning-block`, { blocked }),
 	},
 	bank: {
 		/**
@@ -277,6 +280,15 @@ export const api = {
 		create: (companyId, data) => request('post', `/companies/${companyId}/recurring`, data),
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/recurring/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/recurring/${id}`),
+	},
+	fixedCosts: {
+		list: (companyId) => request('get', `/companies/${companyId}/fixed-costs`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/fixed-costs`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/fixed-costs/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/fixed-costs/${id}`),
+		missing: (companyId) => request('get', `/companies/${companyId}/fixed-costs/missing-receipts`),
+		suggestions: (companyId) => request('get', `/companies/${companyId}/fixed-costs/suggestions`),
+		dismiss: (companyId, key) => request('post', `/companies/${companyId}/fixed-costs/suggestions/dismiss`, { key }),
 	},
 	articles: {
 		list: (companyId, q, archived = false) => request('get', `/companies/${companyId}/articles`, undefined, { q, archived }),

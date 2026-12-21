@@ -11,6 +11,7 @@ use OCA\Faktura\Country\At\AtCountryModule;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Country\De\DeCountryModule;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
+use OCA\Faktura\Listener\ReceiptAiListener;
 use OCA\Faktura\Listener\UserDeletedListener;
 use OCA\Faktura\Notification\Notifier;
 use OCP\AppFramework\App;
@@ -18,6 +19,7 @@ use OCP\AppFramework\Bootstrap\IBootContext;
 use OCP\AppFramework\Bootstrap\IBootstrap;
 use OCP\AppFramework\Bootstrap\IRegistrationContext;
 use OCP\ITempManager;
+use OCP\TaskProcessing\Events\TaskSuccessfulEvent;
 use OCP\User\Events\UserDeletedEvent;
 use Psr\Container\ContainerInterface;
 
@@ -47,6 +49,7 @@ class Application extends App implements IBootstrap {
 		]));
 		$context->registerNotifierService(Notifier::class);
 		$context->registerEventListener(UserDeletedEvent::class, UserDeletedListener::class);
+		$context->registerEventListener(TaskSuccessfulEvent::class, ReceiptAiListener::class);
 		// dompdf needs a writable local directory for font metrics
 		$context->registerService(InvoicePdfRenderer::class, static fn (ContainerInterface $c) => new InvoicePdfRenderer(
 			$c->get(ITempManager::class)->getTempBaseDir() . '/faktura-dompdf',

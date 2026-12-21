@@ -9,6 +9,12 @@
 		<p class="dunning-list__hint">
 			{{ t('faktura', 'Levels, fees and interest are set in the company settings. Record payments in the invoice.') }}
 		</p>
+		<div v-if="mode === 'approve' && pending.length && !isViewer" class="dunning-list__approve">
+			<span>{{ n('faktura', '%n reminder is waiting for your approval.', '%n reminders are waiting for your approval.', pending.length) }}</span>
+			<NcButton variant="primary" :disabled="approving" @click="confirm = pending">
+				{{ t('faktura', 'Approve and send all') }}
+			</NcButton>
+		</div>
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<NcEmptyContent v-else-if="rows.length === 0" :name="t('faktura', 'No overdue invoices')" />
@@ -60,17 +66,33 @@
 							<div class="dunning-list__muted">
 								{{ row.reminderDue ? t('faktura', 'due now') : t('faktura', 'from {date}', { date: formatDate(row.nextDueOn) }) }}
 							</div>
+							<div v-if="autoText(row)" class="dunning-list__auto" :class="{ 'dunning-list__auto--ready': row.autoReason === null }">
+								{{ autoText(row) }}
+							</div>
 						</td>
 						<td>
 							<div class="dunning-list__actions">
 								<NcButton
-									v-if="!isViewer"
+									v-if="!isViewer && mode === 'approve' && row.autoReason === null"
+									variant="primary"
+									:disabled="approving"
+									@click="confirm = [row]">
+									{{ t('faktura', 'Approve and send') }}
+								</NcButton>
+								<NcButton
+									v-else-if="!isViewer"
 									:variant="row.reminderDue ? 'primary' : 'secondary'"
 									:disabled="busy === row.documentId"
 									@click="remind(row)">
 									{{ t('faktura', 'Create reminder') }}
 								</NcButton>
 								<NcActions>
+									<NcActionButton v-if="!isViewer && mode === 'approve' && row.autoReason === null" @click="remind(row)">
+										{{ t('faktura', 'Create reminder without sending') }}
+									</NcActionButton>
+									<NcActionButton v-if="!isViewer && (mode !== 'off' || row.blocked)" @click="toggleBlock(row)">
+										{{ row.blocked ? t('faktura', 'Remind automatically again') : t('faktura', 'Do not remind automatically') }}
+									</NcActionButton>
 									<NcActionButton v-if="!isViewer && row.lastReminder && !row.lastReminder.sentAt" @click="mailing = row.lastReminder.id">
 										{{ t('faktura', 'Send last reminder by e-mail') }}
 									</NcActionButton>
@@ -85,6 +107,22 @@
 			</table>
 		</div>
 
+		<ConfirmDialog
+			v-if="confirm"
+			:name="n('faktura', 'Send %n reminder?', 'Send %n reminders?', confirm.length)"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirm = null } },
+				{ label: t('faktura', 'Approve and send'), variant: 'primary', callback: approve },
+			]"
+			@update:open="(open) => { if (!open) confirm = null }">
+			<ul class="fk-dialog__facts">
+				<li v-for="row in confirm" :key="row.documentId">
+					{{ t('faktura', '{level} for invoice {number} to {email}', { level: row.nextLevelName, number: row.number, email: row.customerEmail }) }}
+				</li>
+				<li>{{ t('faktura', 'Each letter is stored as PDF in your files and sent with the invoice attached.') }}</li>
+			</ul>
+		</ConfirmDialog>
+
 		<SendMailDialog
 			v-if="mailing"
 			:companyId="companyId"
@@ -97,13 +135,14 @@
 <script setup>
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from '../documents/SendMailDialog.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
@@ -120,10 +159,43 @@ const loading = ref(true)
 const error = ref('')
 const busy = ref(null)
 const mailing = ref(null)
+const mode = ref('off')
+const confirm = ref(null)
+const approving = ref(false)
+
+const pending = computed(() => rows.value.filter((r) => r.autoReason === null))
+
+/** @param {object} row overdue invoice */
+function autoText(row) {
+	if (row.blocked) {
+		return t('faktura', 'Not reminded automatically')
+	}
+	if (mode.value === 'off') {
+		return ''
+	}
+	switch (row.autoReason) {
+		case null:
+			return mode.value === 'approve' ? t('faktura', 'Waiting for approval') : t('faktura', 'Sent automatically at the next run')
+		case 'direct_debit':
+			return t('faktura', 'Direct debit: not reminded automatically')
+		case 'no_email':
+			return t('faktura', 'No e-mail address: please send by hand')
+		case 'last_unsent':
+			return t('faktura', 'Last reminder not sent yet')
+		case 'deadline_open':
+			return t('faktura', 'Payment deadline of the last reminder still running')
+		case 'max_level':
+			return t('faktura', 'Highest automatic level reached')
+		default:
+			return ''
+	}
+}
 
 async function load() {
 	try {
-		rows.value = await api.dunning.overdue(props.companyId)
+		const [overdue, settings] = await Promise.all([api.dunning.overdue(props.companyId), api.dunning.settings(props.companyId)])
+		rows.value = overdue
+		mode.value = settings.auto?.mode ?? 'off'
 	} catch (e) {
 		error.value = errorText(e)
 	} finally {
@@ -151,6 +223,38 @@ async function remind(row) {
 	}
 }
 
+async function approve() {
+	const ids = confirm.value.map((r) => r.documentId)
+	confirm.value = null
+	approving.value = true
+	try {
+		const results = await api.dunning.approve(props.companyId, ids)
+		const sent = results.filter((r) => r.sent).length
+		const failed = results.filter((r) => !r.sent)
+		if (sent) {
+			showSuccess(n('faktura', '%n reminder sent', '%n reminders sent', sent))
+		}
+		for (const f of failed) {
+			showError((f.number ? f.number + ': ' : '') + t('faktura', f.error ?? ''))
+		}
+	} catch (e) {
+		showError(errorText(e))
+	} finally {
+		approving.value = false
+		await load()
+	}
+}
+
+/** @param {object} row overdue invoice */
+async function toggleBlock(row) {
+	try {
+		await api.dunning.block(props.companyId, row.documentId, !row.blocked)
+		await load()
+	} catch (e) {
+		showError(errorText(e))
+	}
+}
+
 function onSent() {
 	mailing.value = null
 	showSuccess(t('faktura', 'E-mail sent'))
@@ -173,6 +277,28 @@ onMounted(load)
 .dunning-list__hint,
 .dunning-list__muted {
 	color: var(--color-text-maxcontrast);
+}
+
+.dunning-list__approve {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 16px;
+	margin: 12px 0;
+	padding: 12px 16px;
+	border-radius: var(--border-radius-large);
+	background-color: var(--color-primary-element-light);
+}
+
+.dunning-list__auto {
+	margin-top: 4px;
+	font-size: 0.9em;
+	color: var(--color-text-maxcontrast);
+}
+
+.dunning-list__auto--ready {
+	color: var(--color-main-text);
+	font-weight: bold;
 }
 
 .dunning-list__scroll {

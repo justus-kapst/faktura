@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Controller;
 
 use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Service\DunningAutoService;
 use OCA\Faktura\Service\DunningService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -29,6 +30,7 @@ class DunningController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private DunningService $dunning,
+		private DunningAutoService $auto,
 		private IUserSession $session,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -44,6 +46,28 @@ class DunningController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/dunning/settings')]
 	public function settings(int $companyId): Response {
 		return $this->handle(fn () => $this->dunning->settings($this->userId(), $companyId));
+	}
+
+	/** Last automatic run (null if it never ran). */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/dunning/auto')]
+	public function autoState(int $companyId): Response {
+		return $this->handle(fn () => ['lastRun' => $this->auto->lastRun($this->userId(), $companyId)]);
+	}
+
+	/** Approval: issues and sends the reminders the automatic run proposes. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/dunning/approve')]
+	public function approve(int $companyId): Response {
+		$ids = $this->request->getParam('documentIds');
+		return $this->handle(fn () => $this->dunning->approve($this->userId(), $companyId, is_array($ids) ? array_values($ids) : []));
+	}
+
+	/** Keeps an invoice out of the automatic run, or lets it in again. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/documents/{id}/dunning-block')]
+	public function block(int $companyId, int $id): Response {
+		return $this->handle(fn () => $this->dunning->setBlocked($this->userId(), $companyId, $id, (bool)$this->request->getParam('blocked', false)));
 	}
 
 	#[NoAdminRequired]

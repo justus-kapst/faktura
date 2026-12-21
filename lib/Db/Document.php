@@ -52,6 +52,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setPaymentStatus(string $paymentStatus)
  * @method int getDunningLevel() highest reminder level issued
  * @method void setDunningLevel(int $dunningLevel)
+ * @method ?bool getDunningBlocked() kept out of the automatic reminder run
+ * @method void setDunningBlocked(?bool $dunningBlocked)
  * @method ?int getSentAt() unix seconds of the last e-mail
  * @method void setSentAt(?int $sentAt)
  * @method ?string getSentTo() recipients of the last e-mail, comma separated
@@ -120,6 +122,7 @@ class Document extends Entity implements \JsonSerializable {
 	protected int $paidTotal = 0;
 	protected string $paymentStatus = 'open';
 	protected int $dunningLevel = 0;
+	protected ?bool $dunningBlocked = false;
 	protected ?int $sentAt = null;
 	protected ?string $sentTo = null;
 	protected ?string $createdBy = null;
@@ -159,6 +162,7 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('paidTotal', 'integer');
 		$this->addType('paymentStatus', 'string');
 		$this->addType('dunningLevel', 'integer');
+		$this->addType('dunningBlocked', 'boolean');
 		$this->addType('sentAt', 'integer');
 		$this->addType('sentTo', 'string');
 		$this->addType('createdBy', 'string');

@@ -108,9 +108,10 @@ export function scanText(invoice, linesTaken) {
 			? t('faktura', 'E-invoice ({format}) read. Please check the suggested values before saving.', { format })
 			: t('faktura', 'E-invoice ({format}) read. Existing amounts were kept; only empty fields were filled.', { format })
 	} else {
-		lead = invoice.format === 'ocr'
-			? t('faktura', 'Text recognised in the image. The values are guesses: please check every field.')
-			: t('faktura', 'Values taken from the text of the PDF. They are guesses: please check every field.')
+		lead = {
+			ocr: t('faktura', 'Text recognised in the image. The values are guesses: please check every field.'),
+			ai: t('faktura', 'Receipt read by AI. Please check every field before booking.'),
+		}[invoice.format] ?? t('faktura', 'Values taken from the text of the PDF. They are guesses: please check every field.')
 		if (!linesTaken && invoice.lines.length > 0) {
 			lead += ' ' + t('faktura', 'Existing amounts were kept.')
 		}
@@ -126,6 +127,7 @@ export function scanText(invoice, linesTaken) {
 		several_rates: t('faktura', 'The receipt has several VAT rates; split the amount into one line per rate.'),
 		no_total: t('faktura', 'No total found; please enter the amounts.'),
 		duplicate: t('faktura', 'An expense with this supplier and receipt number already exists.'),
+		learned: t('faktura', 'Supplier name, categories and split were taken from the last checked expense of this supplier.'),
 	}
 	for (const w of invoice.warnings) {
 		if (texts[w]) {

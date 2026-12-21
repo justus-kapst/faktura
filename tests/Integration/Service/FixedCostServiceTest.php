@@ -1,0 +1,282 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use DateTimeImmutable;
+use OCA\Faktura\Db\BankEntry;
+use OCA\Faktura\Db\BankEntryMapper;
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\FixedCostMapper;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\FixedCostService;
+use OCP\Files\File;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+final class FixedCostServiceTest extends TestCase {
+	private const TABLES = ['faktura_expense_lines', 'faktura_expenses', 'faktura_fixed_costs', 'faktura_bank_entries',
+		'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+	private const USER = 'faktura-fixedcost-test';
+
+	private FixedCostService $fixedCosts;
+	private ExpenseMapper $expenses;
+	private int $companyId;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::USER)) {
+			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		$this->fixedCosts = Server::get(FixedCostService::class);
+		$this->expenses = Server::get(ExpenseMapper::class);
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'iban' => 'AT611904300234573201',
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+		])->getId();
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach (self::TABLES as $table) {
+			$qb = $db->getQueryBuilder();
+			$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		}
+		$qb = $db->getQueryBuilder();
+		$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		foreach (['Faktura', 'fc-receipt.pdf', 'fc-receipt-2.pdf'] as $name) {
+			if ($folder->nodeExists($name)) {
+				$folder->get($name)->delete();
+			}
+		}
+	}
+
+	private static function day(string $modify): string {
+		return (new DateTimeImmutable('now', new \DateTimeZone('UTC')))->modify($modify)->format('Y-m-d');
+	}
+
+	/** Due day of the latest past period: about 10 days ago, never after the 28th. */
+	private static function second(int $plusDays = 0): string {
+		$d = new DateTimeImmutable(self::day('-10 days'));
+		if ((int)$d->format('j') > 28) {
+			$d = $d->setDate((int)$d->format('Y'), (int)$d->format('n'), 28);
+		}
+		return $d->modify(sprintf('%+d days', $plusDays))->format('Y-m-d');
+	}
+
+	/** The period before second(): same day one month earlier (the day is at most 28). */
+	private static function first(): string {
+		return (new DateTimeImmutable(self::second()))->modify('-1 month')->format('Y-m-d');
+	}
+
+	/** @return array<string, mixed> */
+	private function phone(array $override = []): array {
+		return $this->fixedCosts->create(self::USER, $this->companyId, $override + [
+			'name' => 'Handy', 'supplierName' => 'A1 Telekom Austria AG', 'supplierVatId' => 'ATU62895905',
+			'matchText' => "a1.net\nA1 Telekom", 'counterpartyIban' => 'AT48 3200 0000 1234 5864',
+			'frequency' => 'monthly', 'startDate' => self::first(), 'paymentMethod' => 'direct_debit',
+			'amountsAreGross' => true,
+			'lines' => [['category' => 'telecom', 'description' => 'Handy {month}', 'amount' => '29.90', 'vatRate' => '20', 'privatePercent' => '20']],
+		]);
+	}
+
+	private function file(string $name = 'fc-receipt.pdf'): File {
+		return Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFile($name, "%PDF-1.4\n% receipt " . bin2hex(random_bytes(4)) . "\n");
+	}
+
+	/** @return list<Expense> */
+	private function drafts(int $fixedCostId): array {
+		return $this->expenses->findByFixedCost($this->companyId, $fixedCostId);
+	}
+
+	public function testValidatesTheTemplate(): void {
+		try {
+			$this->fixedCosts->create(self::USER, $this->companyId, ['supplierName' => '', 'startDate' => 'x', 'lines' => []]);
+			self::fail('expected a validation error');
+		} catch (ValidationException $e) {
+			self::assertArrayHasKey('supplierName', $e->errors);
+			self::assertArrayHasKey('startDate', $e->errors);
+			self::assertArrayHasKey('lines', $e->errors);
+		}
+		$fc = $this->phone();
+		self::assertSame(2990, $fc['grossTotal']);
+		self::assertSame(2990 * 12, $fc['annualGross']);
+		self::assertSame('AT483200000012345864', $fc['counterpartyIban']);
+	}
+
+	public function testCreatesADraftPerDuePeriodWithoutReceipt(): void {
+		$fc = $this->phone();
+		$result = $this->fixedCosts->runDue(null, $this->companyId);
+		// about 40 days ago and about 10 days ago
+		self::assertSame(2, $result['created']);
+		self::assertSame(0, $result['booked']);
+		$drafts = $this->drafts($fc['id']);
+		self::assertCount(2, $drafts);
+		foreach ($drafts as $draft) {
+			self::assertSame('draft', $draft->getStatus());
+			self::assertSame(FixedCostService::STATE_MISSING, $draft->getFixedCostState());
+			self::assertSame(2990, $draft->getGrossTotal());
+			self::assertNull($draft->getFileId());
+		}
+		self::assertSame(substr((string)$drafts[0]->getFixedCostDue(), 0, 10), substr((string)$drafts[0]->getPaidOn(), 0, 10));
+		$lines = Server::get(ExpenseService::class)->get(self::USER, $this->companyId, (int)$drafts[0]->getId())['lines'];
+		self::assertStringNotContainsString('{month}', (string)$lines[0]->getDescription());
+		self::assertSame(20_000_000, $lines[0]->getPrivatePercentE6());
+		self::assertCount(2, $this->fixedCosts->missingReceipts(self::USER, $this->companyId));
+
+		// A second run creates nothing new
+		self::assertSame(0, $this->fixedCosts->runDue(null, $this->companyId)['created']);
+	}
+
+	public function testAMatchingReceiptIsAttachedAndBookedAtOnce(): void {
+		$fc = $this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierName' => 'A1 Telekom Austria AG', 'supplierVatId' => 'ATU62895905', 'invoiceNumber' => 'A1-4711',
+			'issueDate' => self::second(-2), 'total' => '29.90', 'warnings' => [],
+		]);
+		self::assertNotNull($result);
+		self::assertTrue($result['booked']);
+		$expense = $result['expense'];
+		self::assertSame('booked', $expense->getStatus());
+		self::assertSame('A1-4711', $expense->getReceiptNumber());
+		self::assertNotNull($expense->getNumber());
+		// Attached to the period closest to the invoice date, not the older one
+		self::assertSame(self::second(), substr((string)$expense->getFixedCostDue(), 0, 10));
+		self::assertCount(1, $this->fixedCosts->missingReceipts(self::USER, $this->companyId));
+	}
+
+	public function testADifferentAmountStaysADraftToCheck(): void {
+		$this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierName' => 'A1 Telekom', 'issueDate' => self::second(), 'total' => '34.90', 'invoiceNumber' => 'A1-1',
+		], ['rechnung@a1.net', 'Ihre Rechnung']);
+		self::assertNotNull($result);
+		self::assertFalse($result['booked']);
+		self::assertSame(FixedCostService::STATE_REVIEW, $result['state']);
+		self::assertSame(['amount_differs'], $result['reasons']);
+		self::assertNotNull($result['expense']->getFileId());
+	}
+
+	public function testAVariableAmountIsTakenFromTheReceipt(): void {
+		$fc = $this->phone(['variableAmount' => true]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierName' => 'A1 Telekom', 'issueDate' => self::second(1), 'total' => '34.12', 'invoiceNumber' => 'A1-2',
+		]);
+		self::assertTrue($result['booked']);
+		self::assertSame(3412, $result['expense']->getGrossTotal());
+	}
+
+	public function testAnEarlyReceiptIsBookedOnTheDueDay(): void {
+		$fc = $this->phone(['startDate' => self::day('+10 days')]);
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierVatId' => 'ATU62895905', 'issueDate' => self::day('-1 day'), 'total' => '29.90', 'invoiceNumber' => 'A1-3',
+		]);
+		self::assertNotNull($result, 'the draft of the coming period is created early');
+		self::assertFalse($result['booked']);
+		self::assertSame(FixedCostService::STATE_READY, $result['state']);
+		self::assertSame(0, $this->fixedCosts->runDue(new DateTimeImmutable(self::day('+5 days')), $this->companyId)['booked']);
+		$run = $this->fixedCosts->runDue(new DateTimeImmutable(self::day('+10 days')), $this->companyId);
+		self::assertSame(1, $run['booked']);
+		self::assertSame(0, $run['created'], 'the period already has its draft');
+	}
+
+	public function testOtherReceiptsAreNotTaken(): void {
+		$this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		self::assertNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierName' => 'Baumarkt Huber', 'issueDate' => self::day('-3 days'), 'total' => '29.90',
+		]));
+	}
+
+	public function testABankDebitIsLinkedAndSetsThePaymentDay(): void {
+		$fc = $this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$entry = new BankEntry();
+		$entry->setCompanyId($this->companyId);
+		$entry->setImportId(1);
+		$entry->setFingerprint('fc-test-' . bin2hex(random_bytes(6)));
+		$entry->setSource('camt');
+		$entry->setBookingDate(self::second(2));
+		$entry->setAmount(-2990);
+		$entry->setCurrency('EUR');
+		$entry->setCounterpartyName('A1 Telekom Austria AG');
+		$entry->setCounterpartyIban('AT483200000012345864');
+		$entry->setStatus(BankEntry::STATUS_OPEN);
+		$entry->setCreatedAt(time());
+		$entry = Server::get(BankEntryMapper::class)->insert($entry);
+
+		self::assertTrue($this->fixedCosts->matchDebit($entry));
+		self::assertSame(BankEntry::STATUS_BOOKED, $entry->getStatus());
+		$expense = $this->expenses->findInCompany($this->companyId, (int)$entry->getExpenseId());
+		self::assertSame(self::second(), substr((string)$expense->getFixedCostDue(), 0, 10));
+		self::assertSame(self::second(2), substr((string)$expense->getPaidOn(), 0, 10));
+		self::assertSame('draft', $expense->getStatus(), 'no receipt yet: never booked');
+
+		// The receipt arrives later: booked with the bank's day
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierVatId' => 'ATU62895905', 'issueDate' => self::second(-2), 'total' => '29.90', 'invoiceNumber' => 'A1-5',
+		]);
+		self::assertTrue($result['booked']);
+		self::assertSame((int)$expense->getId(), (int)$result['expense']->getId());
+		self::assertSame(self::second(2), substr((string)$result['expense']->getPaidOn(), 0, 10));
+	}
+
+	public function testPortalInfoMailsBecomeReminders(): void {
+		$this->fixedCosts->create(self::USER, $this->companyId, [
+			'supplierName' => 'Postwerkstatt GmbH', 'matchText' => 'postwerkstatt', 'receiptVia' => 'portal',
+			'portalUrl' => 'https://portal.example.org/rechnungen', 'frequency' => 'monthly', 'startDate' => self::day('+3 days'),
+			'lines' => [['category' => 'other', 'amount' => '15.00', 'vatRate' => '20']],
+		]);
+		self::assertTrue($this->fixedCosts->remindFromMail($this->companyId, self::USER, 'service@postwerkstatt.example', 'Neue Rechnung verfügbar', true));
+		self::assertFalse($this->fixedCosts->remindFromMail($this->companyId, self::USER, 'news@shop.example', 'Angebote', true));
+	}
+
+	public function testContractRemindersRenewTheTerm(): void {
+		$lastMonth = self::day('first day of last month');
+		$nextMonth = self::day('first day of next month');
+		$fc = $this->phone(['contractEnd' => $lastMonth, 'noticeValue' => 1, 'noticeUnit' => 'months', 'renewalMonths' => 1]);
+		// Ended without cancellation: extended month by month up to the next first
+		self::assertSame($nextMonth, $fc['contractEnd']);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$stored = Server::get(FixedCostMapper::class)->findInCompany($this->companyId, $fc['id']);
+		self::assertSame($nextMonth, substr((string)$stored->getContractEnd(), 0, 10));
+		// The last day to cancel (a month before) has passed: no reminder
+		self::assertNull($stored->getNoticeReminded());
+
+		$this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], array_merge($fc, ['contractEnd' => self::day('+20 days'), 'noticeValue' => null]));
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$stored = Server::get(FixedCostMapper::class)->findInCompany($this->companyId, $fc['id']);
+		self::assertSame(self::day('+20 days') . ':30', $stored->getNoticeReminded());
+	}
+
+	public function testSuggestsRegularPayments(): void {
+		$service = Server::get(ExpenseService::class);
+		foreach (['-70 days', '-40 days', '-10 days'] as $i => $when) {
+			$service->create(self::USER, $this->companyId, [
+				'supplierName' => 'Cloudhost GmbH', 'supplierVatId' => 'DE123456789', 'receiptDate' => self::day($when),
+				'paidOn' => self::day($when), 'amountsAreGross' => true,
+				'lines' => [['category' => 'other', 'amount' => '12.00', 'vatRate' => '19']],
+			]);
+		}
+		$suggestions = $this->fixedCosts->suggestions(self::USER, $this->companyId);
+		self::assertCount(1, $suggestions);
+		self::assertSame(['Cloudhost GmbH', 'monthly', 1200, 3], [$suggestions[0]['name'], $suggestions[0]['frequency'], $suggestions[0]['amount'], $suggestions[0]['count']]);
+
+		$this->fixedCosts->dismissSuggestion(self::USER, $this->companyId, $suggestions[0]['key']);
+		self::assertSame([], $this->fixedCosts->suggestions(self::USER, $this->companyId));
+	}
+}

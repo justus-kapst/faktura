@@ -35,6 +35,7 @@ class ExpenseImportService {
 		private ExpenseMapper $expenses,
 		private ExpenseService $expenseService,
 		private ReceiptScanService $scans,
+		private FixedCostService $fixedCosts,
 		private IRootFolder $rootFolder,
 	) {
 	}
@@ -71,13 +72,15 @@ class ExpenseImportService {
 	}
 
 	/**
-	 * Creates a draft for one file (receipt inbox). The note says where it came from.
+	 * Creates a draft for one file (receipt inbox), or attaches it to the
+	 * draft of its fixed cost. The note says where it came from.
 	 *
+	 * @param list<string> $origin mail sender and subject, to recognise fixed costs
 	 * @return array{created: list<array<string, mixed>>, skipped: list<array{name: string, reason: string}>}
 	 */
-	public function importFile(string $userId, int $companyId, File $file, ?string $note = null): array {
+	public function importFile(string $userId, int $companyId, File $file, ?string $note = null, array $origin = []): array {
 		$this->access->requireEditor($userId, $companyId);
-		return $this->import($userId, $companyId, [$file], $note);
+		return $this->import($userId, $companyId, [$file], $note, $origin);
 	}
 
 	/**
@@ -112,9 +115,10 @@ class ExpenseImportService {
 
 	/**
 	 * @param list<File> $files
+	 * @param list<string> $origin
 	 * @return array{created: list<array<string, mixed>>, skipped: list<array{name: string, reason: string}>}
 	 */
-	private function import(string $userId, int $companyId, array $files, ?string $note = null): array {
+	private function import(string $userId, int $companyId, array $files, ?string $note = null, array $origin = []): array {
 		$userFolder = $this->rootFolder->getUserFolder($userId);
 		$used = array_flip($this->expenses->findUsedSourceFiles($companyId, array_map(fn (File $f) => $f->getId(), $files)));
 		$created = $skipped = [];
@@ -137,6 +141,24 @@ class ExpenseImportService {
 				continue;
 			}
 			$suggestion = $this->scans->suggest($companyId, $file);
+			$fixed = $this->fixedCosts->attachReceipt($userId, $companyId, $file, $suggestion, $origin, $note);
+			if ($fixed !== null) {
+				$used[$file->getId()] = true;
+				$created[] = [
+					'id' => $fixed['expense']->getId(),
+					'name' => $file->getName(),
+					'supplierName' => $fixed['expense']->getSupplierName(),
+					'grossTotal' => $fixed['expense']->getGrossTotal(),
+					'format' => $suggestion['format'] ?? null,
+					'warnings' => $suggestion['warnings'] ?? [],
+					'fixedCost' => $fixed['fixedCost'],
+					'booked' => $fixed['booked'],
+					'fixedCostState' => $fixed['state'],
+				];
+				continue;
+			}
+			$withText = $suggestion;
+			unset($suggestion['text']);
 			$extra = ['filePath' => $path] + ($note !== null && $note !== '' ? ['note' => mb_substr($note, 0, 4000)] : []);
 			$input = $extra + self::input($suggestion);
 			try {
@@ -147,6 +169,9 @@ class ExpenseImportService {
 				$suggestion = null;
 			}
 			$used[$file->getId()] = true;
+			if ($withText !== null) {
+				$this->scans->improveDraftLater($userId, $companyId, (int)$expense->getId(), $withText);
+			}
 			$created[] = [
 				'id' => $expense->getId(),
 				'name' => $file->getName(),
@@ -163,7 +188,7 @@ class ExpenseImportService {
 	 * @param array<string, mixed>|null $s suggestion of ReceiptScanService
 	 * @return array<string, mixed> expense input
 	 */
-	private static function input(?array $s): array {
+	public static function input(?array $s): array {
 		if ($s === null) {
 			return [];
 		}

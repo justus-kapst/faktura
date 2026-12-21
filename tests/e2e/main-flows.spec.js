@@ -134,3 +134,21 @@ test('cash-basis summary and year-end report', async ({ page }) => {
 	expect(pdf.headers()['content-type']).toContain('application/pdf')
 	expect((await pdf.body()).subarray(0, 5).toString()).toBe('%PDF-')
 })
+
+test('set up a fixed cost', async ({ page }) => {
+	await open(page, 'fixed-costs')
+	await page.getByRole('button', { name: 'Neue Fixkosten' }).click()
+	const dialog = page.getByRole('dialog', { name: 'Neue Fixkosten' })
+	await dialog.getByRole('textbox', { name: /^Lieferant/ }).fill('A1 Telekom Austria AG')
+	await dialog.getByRole('textbox', { name: 'Name des Vertrags' }).fill('Handy')
+	await dialog.getByRole('textbox', { name: /^Brutto/ }).fill('29,90')
+	await dialog.getByRole('textbox', { name: /^Privat/ }).fill('20')
+	// a start in the future: nothing is created yet
+	await dialog.getByRole('textbox', { name: /^Erste Fälligkeit/ }).fill(`${year + 1}-01-05`)
+	await dialog.getByRole('textbox', { name: 'Ende der aktuellen Laufzeit' }).fill(`${year + 1}-12-31`)
+	await dialog.getByRole('textbox', { name: 'Kündigungsfrist' }).fill('3')
+	await expect(dialog.getByText(`30.09.${year + 1}`)).toBeVisible()
+	await dialog.getByRole('button', { name: 'Speichern' }).click()
+	await expect(dialog).toBeHidden()
+	await expect(page.getByRole('row', { name: new RegExp('Handy.*' + eur('29,90') + '.*' + eur('358,80')) })).toBeVisible()
+})

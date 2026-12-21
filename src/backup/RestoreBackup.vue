@@ -34,7 +34,7 @@
 				<li>{{ n('faktura', '%n record is restored', '%n records are restored', check.rows) }}</li>
 				<li>{{ n('faktura', '%n file goes to the folder "{folder}" in your files', '%n files go to the folder "{folder}" in your files', check.files, { folder: check.folder }) }}</li>
 				<li v-if="check.recurring > 0">
-					{{ n('faktura', '%n recurring invoice is paused until you turn it on again', '%n recurring invoices are paused until you turn them on again', check.recurring) }}
+					{{ n('faktura', '%n recurring invoice or fixed cost is paused until you turn it on again', '%n recurring invoices and fixed costs are paused until you turn them on again', check.recurring) }}
 				</li>
 				<li v-if="check.inboxSources > 0">
 					{{ n('faktura', '%n receipt inbox source is switched off; enter its password again', '%n receipt inbox sources are switched off; enter their passwords again', check.inboxSources) }}

@@ -14,6 +14,9 @@ use OCP\IDBConnection;
  * @extends CompanyScopedMapper<Expense>
  */
 class ExpenseMapper extends CompanyScopedMapper {
+	/** A draft saved this long after its creation was saved by a person */
+	public const CHECKED_AFTER_SECONDS = 5;
+
 	public function __construct(IDBConnection $db) {
 		parent::__construct($db, 'faktura_expenses', Expense::class);
 	}
@@ -140,6 +143,37 @@ class ExpenseMapper extends CompanyScopedMapper {
 	}
 
 	/** Whether an expense with this supplier receipt number exists (same VAT ID or name). */
+	/**
+	 * The newest expense of a supplier that a person has checked: booked,
+	 * or a draft saved again after it was created (CHECKED_AFTER_SECONDS). Reversals are left out.
+	 * Matched by VAT ID, or by the exact name when there is no VAT ID.
+	 */
+	public function findLatestChecked(int $companyId, ?string $supplierVatId, ?string $supplierName): ?Expense {
+		$qb = $this->db->getQueryBuilder();
+		$e = $qb->expr();
+		if ($supplierVatId !== null && $supplierVatId !== '') {
+			$supplier = $e->eq('supplier_vat_id', $qb->createNamedParameter($supplierVatId));
+		} elseif ($supplierName !== null && trim($supplierName) !== '') {
+			$supplier = $e->eq('supplier_name', $qb->createNamedParameter($supplierName));
+		} else {
+			return null;
+		}
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($supplier)
+			->andWhere($e->isNull('reverses_id'))
+			->andWhere($e->orX(
+				$e->eq('status', $qb->createNamedParameter('booked')),
+				// Saved again later; created_at and updated_at of a new draft may differ by a second
+				$e->gt('updated_at', $qb->createFunction('created_at + ' . self::CHECKED_AFTER_SECONDS)),
+			))
+			->orderBy('id', 'DESC')
+			->setMaxResults(1);
+		$found = $this->findEntities($qb);
+		return $found[0] ?? null;
+	}
+
 	public function existsReceipt(int $companyId, string $receiptNumber, ?string $supplierVatId, ?string $supplierName): bool {
 		$qb = $this->db->getQueryBuilder();
 		$e = $qb->expr();
@@ -164,5 +198,58 @@ class ExpenseMapper extends CompanyScopedMapper {
 		$found = $result->fetchOne() !== false;
 		$result->closeCursor();
 		return $found;
+	}
+
+	/**
+	 * Expenses created from a fixed cost, oldest period first.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findByFixedCost(int $companyId, int $fixedCostId, ?string $status = null, int $limit = 200): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('fixed_cost_id', $qb->createNamedParameter($fixedCostId, IQueryBuilder::PARAM_INT)));
+		if ($status !== null) {
+			$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($status)));
+		}
+		$qb->orderBy('fixed_cost_due', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Fixed-cost drafts whose receipt is in and whose due day has come,
+	 * across all companies. Used only by the background job.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findReadyFixedCostDrafts(string $today, ?int $companyId = null, int $limit = 200): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('status', $qb->createNamedParameter('draft')))
+			->andWhere($qb->expr()->eq('fixed_cost_state', $qb->createNamedParameter('ready')))
+			->andWhere($qb->expr()->isNotNull('paid_on'))
+			->andWhere($qb->expr()->lte('paid_on', $qb->createNamedParameter($today)))
+			->orderBy('id', 'ASC')
+			->setMaxResults($limit);
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
+		return $this->findEntities($qb);
+	}
+
+	/** @return list<Expense> drafts created from fixed costs, oldest period first */
+	public function findFixedCostDrafts(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('draft')))
+			->andWhere($qb->expr()->isNotNull('fixed_cost_id'))
+			->orderBy('fixed_cost_due', 'ASC')->addOrderBy('id', 'ASC')
+			->setMaxResults(500);
+		return $this->findEntities($qb);
 	}
 }

@@ -39,6 +39,8 @@ class InboxItem extends Entity implements \JsonSerializable {
 	public const IMPORTED = 'imported';
 	public const DUPLICATE = 'duplicate';
 	public const FAILED = 'failed';
+	/** info mail of a fixed cost whose receipts come from a portal: the user was reminded */
+	public const REMINDED = 'reminded';
 
 	protected int $companyId = 0;
 	protected int $sourceId = 0;

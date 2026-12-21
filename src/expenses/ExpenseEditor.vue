@@ -26,8 +26,11 @@
 				@click="reverse">
 				{{ t('faktura', 'Reverse') }}
 			</NcButton>
-			<NcActions v-if="!readonly && !isNew && !loading" forceMenu>
-				<NcActionButton :disabled="busy" @click="remove">
+			<NcActions v-if="(!readonly || canEdit) && !isNew && !loading" forceMenu>
+				<NcActionButton v-if="canEdit && !expense?.fixedCostId && !expense?.reversesId" :disabled="busy" @click="toFixedCost">
+					{{ t('faktura', 'Set up as fixed cost') }}
+				</NcActionButton>
+				<NcActionButton v-if="!readonly" :disabled="busy" @click="remove">
 					{{ t('faktura', 'Delete draft') }}
 				</NcActionButton>
 			</NcActions>
@@ -36,6 +39,14 @@
 		<NcLoadingIcon v-if="loading" :size="32" class="expense-editor__loading" />
 		<div v-else class="expense-editor__content">
 			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
+			<NcNoteCard
+				v-if="expense?.fixedCostId && expense.status === 'draft' && (!expense.fileId || expense.fixedCostState !== 'missing')"
+				:type="expense.fixedCostState === 'ready' ? 'info' : 'warning'"
+				:text="!expense.fileId
+					? t('faktura', 'Fixed cost: the receipt is missing. It is attached here when it arrives through the receipt inbox or an upload, and then booked.')
+					: (expense.fixedCostState === 'review'
+						? t('faktura', 'Fixed cost: the receipt does not fit the fixed cost (amount or date). Please check and book it.')
+						: t('faktura', 'Fixed cost: the receipt is in. The expense is booked automatically on its due date.'))" />
 			<NcNoteCard
 				v-if="booked"
 				type="info"
@@ -278,6 +289,7 @@ import { api, errorText } from '../api.js'
 import { localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, missingExpenseText, scanText, splitLine } from '../expenses.js'
+import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { inputDecimal } from '../format.js'
 import { centsToDecimal, parseE6 } from '../money.js'
 
@@ -288,10 +300,11 @@ const props = defineProps({
 	smallBusiness: { type: Boolean, default: false },
 	currency: { type: String, default: 'EUR' },
 })
-const emit = defineEmits(['close', 'open'])
+const emit = defineEmits(['close', 'open', 'fixedCost'])
 
 const isNew = computed(() => props.id === 'new')
 const expense = ref(null)
+const serverLines = ref([])
 const fileName = ref(null)
 const categories = ref([])
 
@@ -376,6 +389,7 @@ const totals = computed(() => {
 /** @param {{expense: object, lines: Array, fileName: ?string}} data server response */
 function fill(data) {
 	expense.value = data.expense
+	serverLines.value = data.lines ?? []
 	fileName.value = data.fileName
 	const e = data.expense
 	form.value = {
@@ -567,13 +581,17 @@ async function scanReceipt(path) {
 	scanning.value = true
 	try {
 		let result = await api.expenses.scan(props.companyId, path)
+		// With the Nextcloud Assistant the rule-based reading comes along; it is used if the AI takes too long
+		const fallback = result.suggestion ?? null
 		if (result.status === 'pending') {
-			message.value = { type: 'info', text: t('faktura', 'Recognising text …') }
+			message.value = { type: 'info', text: result.ai ? t('faktura', 'Reading the receipt with AI …') : t('faktura', 'Recognising text …') }
 			for (let i = 0; i < 40 && result.status === 'pending' && form.value.filePath === path; i++) {
 				await new Promise((resolve) => setTimeout(resolve, 3000))
 				result = { ...result, ...await api.expenses.scanResult(props.companyId, result.taskId) }
 			}
-			if (result.status !== 'done') {
+			if (result.status !== 'done' && fallback) {
+				result = { status: 'done', suggestion: fallback }
+			} else if (result.status !== 'done') {
 				message.value = null
 			}
 		}
@@ -625,6 +643,15 @@ onMounted(async () => {
 		loading.value = false
 	}
 })
+
+/** Opens the fixed-cost dialog prefilled with this expense. */
+async function toFixedCost() {
+	if (!readonly.value && dirty.value && (await save(true)) === null) {
+		return
+	}
+	setPrefill(fixedCostFromExpense(expense.value, serverLines.value))
+	emit('fixedCost')
+}
 </script>
 
 <style scoped>
