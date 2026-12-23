@@ -87,7 +87,7 @@
 									{{ t('faktura', 'Create reminder') }}
 								</NcButton>
 								<NcActions>
-									<NcActionButton v-if="!isViewer && mode === 'approve' && row.autoReason === null" @click="remind(row)">
+									<NcActionButton v-if="!isViewer && mode === 'approve' && row.autoReason === null" closeAfterClick @click="remind(row)">
 										{{ t('faktura', 'Create reminder without sending') }}
 									</NcActionButton>
 									<NcActionButton v-if="!isViewer && (mode !== 'off' || row.blocked)" @click="toggleBlock(row)">
@@ -145,6 +145,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from '../documents/SendMailDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { isViewer } from '../store.js'
@@ -205,7 +206,7 @@ async function load() {
 
 /** @param {object} row overdue invoice */
 async function remind(row) {
-	if (!row.reminderDue && !window.confirm(t('faktura', 'The waiting period for this level has not passed yet. Create the reminder anyway?'))) {
+	if (!row.reminderDue && !await confirmAction(t('faktura', 'The waiting period for this level has not passed yet. Create the reminder anyway?'), t('faktura', 'Create reminder'))) {
 		return
 	}
 	busy.value = row.documentId

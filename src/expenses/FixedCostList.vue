@@ -116,7 +116,7 @@
 								<NcActionButton v-if="!viewer" @click="toggle(row)">
 									{{ row.active ? t('faktura', 'Pause') : t('faktura', 'Resume') }}
 								</NcActionButton>
-								<NcActionButton v-if="!viewer" @click="remove(row)">
+								<NcActionButton v-if="!viewer" closeAfterClick @click="remove(row)">
 									{{ t('faktura', 'Delete') }}
 								</NcActionButton>
 							</NcActions>
@@ -192,6 +192,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import FixedCostDialog from './FixedCostDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { fixedCostFromSuggestion, receiptViaOptions, takePrefill } from '../fixedCosts.js'
@@ -266,7 +267,7 @@ async function toggle(row) {
 
 /** @param {object} row fixed cost */
 async function remove(row) {
-	if (!window.confirm(t('faktura', 'Delete this fixed cost? Expenses already created are kept.'))) {
+	if (!await confirmAction(t('faktura', 'Delete this fixed cost? Expenses already created are kept.'), t('faktura', 'Delete'))) {
 		return
 	}
 	try {

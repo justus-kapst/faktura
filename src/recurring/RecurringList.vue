@@ -62,7 +62,7 @@
 							<NcActionButton v-if="row.lastDocumentId" @click="$emit('openInvoice', row.lastDocumentId)">
 								{{ t('faktura', 'Open last invoice') }}
 							</NcActionButton>
-							<NcActionButton v-if="!isViewer" @click="remove(row)">
+							<NcActionButton v-if="!isViewer" closeAfterClick @click="remove(row)">
 								{{ t('faktura', 'Delete schedule') }}
 							</NcActionButton>
 						</NcActions>
@@ -91,6 +91,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import RecurringDialog from './RecurringDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
@@ -146,7 +147,7 @@ async function toggle(row) {
 
 /** @param {object} row schedule */
 async function remove(row) {
-	if (!window.confirm(t('faktura', 'Delete this schedule? Invoices already created are kept.'))) {
+	if (!await confirmAction(t('faktura', 'Delete this schedule? Invoices already created are kept.'), t('faktura', 'Delete'))) {
 		return
 	}
 	try {

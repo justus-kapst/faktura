@@ -1927,6 +1927,7 @@ OC.L10N.register(
  "Only letters, digits, spaces and hyphens": "Nur Buchstaben, Ziffern, Leerzeichen und Bindestriche",
  "Costs per vehicle": "Kosten je Fahrzeug",
  "without a vehicle": "ohne Fahrzeug",
- "Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.": "Gebuchte Ausgaben mit Kennzeichen und alle übrigen Kfz-Kosten, ohne abziehbare Vorsteuer und ohne Privatanteil. Abschreibungen sind nicht enthalten."
+ "Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.": "Gebuchte Ausgaben mit Kennzeichen und alle übrigen Kfz-Kosten, ohne abziehbare Vorsteuer und ohne Privatanteil. Abschreibungen sind nicht enthalten.",
+ "Cancel file": "Datei stornieren"
 },
 "nplurals=2; plural=(n != 1);");

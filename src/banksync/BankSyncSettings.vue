@@ -167,7 +167,7 @@
 							<NcActionButton v-if="c.status === 'active' && !c.expiresSoon" @click="reconnect(c)">
 								{{ t('faktura', 'Renew access') }}
 							</NcActionButton>
-							<NcActionButton @click="remove(c)">
+							<NcActionButton closeAfterClick @click="remove(c)">
 								{{ t('faktura', 'Disconnect') }}
 							</NcActionButton>
 						</NcActions>
@@ -199,6 +199,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import EntityForm from '../components/EntityForm.vue'
 import ConnectBankDialog from './ConnectBankDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { connectionState, errorHint, resultSummary, settingsFields } from './banksync.js'
 
 const props = defineProps({
@@ -309,7 +310,7 @@ async function save(extra = {}) {
 }
 
 async function removeKey() {
-	if (!confirm(t('faktura', 'Remove the stored key? The bank sync stops until a key is uploaded again.'))) {
+	if (!await confirmAction(t('faktura', 'Remove the stored key? The bank sync stops until a key is uploaded again.'), t('faktura', 'Remove key'))) {
 		return
 	}
 	form.value.enabled = false
@@ -403,7 +404,7 @@ async function reconnect(c) {
 
 /** @param {object} c connection */
 async function remove(c) {
-	if (!confirm(t('faktura', 'Disconnect "{bank}"? Transactions and payments already imported stay.', { bank: c.institution }))) {
+	if (!await confirmAction(t('faktura', 'Disconnect "{bank}"? Transactions and payments already imported stay.', { bank: c.institution }, undefined, { escape: false }), t('faktura', 'Disconnect'))) {
 		return
 	}
 	try {

@@ -145,6 +145,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
 import { centsToDecimal } from '../money.js'
@@ -242,7 +243,7 @@ async function add() {
 
 /** @param {object} payment payment to delete */
 async function remove(payment) {
-	if (!window.confirm(t('faktura', 'Delete this payment?'))) {
+	if (!await confirmAction(t('faktura', 'Delete this payment?'), t('faktura', 'Delete payment'))) {
 		return
 	}
 	busy.value = true

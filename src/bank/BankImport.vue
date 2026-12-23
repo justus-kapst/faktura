@@ -178,10 +178,10 @@
 										{{ t('faktura', 'Ignore (not an invoice payment)') }}
 									</NcActionButton>
 								</template>
-								<NcActionButton v-else-if="status === 'booked'" @click="reopen(entry, true)">
+								<NcActionButton v-else-if="status === 'booked'" closeAfterClick @click="reopen(entry, true)">
 									{{ t('faktura', 'Undo booking') }}
 								</NcActionButton>
-								<NcActionButton v-else @click="reopen(entry, false)">
+								<NcActionButton v-else closeAfterClick @click="reopen(entry, false)">
 									{{ t('faktura', 'Back to open') }}
 								</NcActionButton>
 							</NcActions>
@@ -242,6 +242,7 @@ import CsvMappingDialog from './CsvMappingDialog.vue'
 import ImportPreviewDialog from './ImportPreviewDialog.vue'
 import { api, errorText } from '../api.js'
 import { reasonLabel } from '../bank.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { returnReasonLabel } from '../sepa.js'
@@ -471,7 +472,7 @@ async function ignore(entry) {
 }
 
 async function reopen(entry, booked) {
-	if (booked && !window.confirm(t('faktura', 'The payments booked from this transaction will be deleted. Continue?'))) {
+	if (booked && !await confirmAction(t('faktura', 'The payments booked from this transaction will be deleted. Continue?'), t('faktura', 'Undo booking'))) {
 		return
 	}
 	try {
@@ -483,7 +484,7 @@ async function reopen(entry, booked) {
 }
 
 async function revokeMandate(mandate) {
-	if (!window.confirm(t('faktura', 'Revoke mandate {reference}? It can no longer be used for direct debits.', { reference: mandate.reference }))) {
+	if (!await confirmAction(t('faktura', 'Revoke mandate {reference}? It can no longer be used for direct debits.', { reference: mandate.reference }, undefined, { escape: false }), t('faktura', 'Revoke'))) {
 		return
 	}
 	try {

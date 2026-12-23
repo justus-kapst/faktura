@@ -104,7 +104,7 @@
 						<NcActionButton v-if="canEdit" @click="run(s, true)">
 							{{ s.type === 'imap' ? t('faktura', 'Check all mails again') : t('faktura', 'Retry failed files') }}
 						</NcActionButton>
-						<NcActionButton v-if="canEdit" @click="remove(s)">
+						<NcActionButton v-if="canEdit" closeAfterClick @click="remove(s)">
 							{{ t('faktura', 'Delete') }}
 						</NcActionButton>
 					</NcActions>
@@ -133,6 +133,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import InboxSourceDialog from './InboxSourceDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { errorHint, itemStatus, resultSummary } from './inbox.js'
 
 const props = defineProps({
@@ -243,7 +244,7 @@ async function showHistory(s) {
 
 /** @param {object} s source */
 async function remove(s) {
-	if (!confirm(t('faktura', 'Delete "{name}"? Drafts and files that were already created stay.', { name: s.name }))) {
+	if (!await confirmAction(t('faktura', 'Delete "{name}"? Drafts and files that were already created stay.', { name: s.name }, undefined, { escape: false }), t('faktura', 'Delete'))) {
 		return
 	}
 	try {

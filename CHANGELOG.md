@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Questions before deleting, revoking or cancelling something are asked in a dialog of the app instead of a message of the browser. Names with "&" are shown correctly in them.
+
 ## [0.8.0] - 2026-12-23
 
 Thanks to @justus-kapst for the cash book, the vehicles and most of the fixes in this release.

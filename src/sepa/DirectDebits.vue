@@ -171,10 +171,10 @@
 										{{ t('faktura', 'Download') }}
 									</NcButton>
 									<NcActions v-if="!viewer && run.status === 'created'">
-										<NcActionButton @click="markPaid(run)">
+										<NcActionButton closeAfterClick @click="markPaid(run)">
 											{{ t('faktura', 'Book as paid') }}
 										</NcActionButton>
-										<NcActionButton @click="cancelRun(run)">
+										<NcActionButton closeAfterClick @click="cancelRun(run)">
 											{{ t('faktura', 'Cancel (not sent to the bank)') }}
 										</NcActionButton>
 									</NcActions>
@@ -241,10 +241,10 @@
 									<NcActionButton @click="editing = { mandate: m }">
 										{{ t('faktura', 'Edit') }}
 									</NcActionButton>
-									<NcActionButton @click="revoke(m)">
+									<NcActionButton closeAfterClick @click="revoke(m)">
 										{{ t('faktura', 'Revoke') }}
 									</NcActionButton>
-									<NcActionButton v-if="!m.used" @click="remove(m)">
+									<NcActionButton v-if="!m.used" closeAfterClick @click="remove(m)">
 										{{ t('faktura', 'Delete') }}
 									</NcActionButton>
 								</NcActions>
@@ -278,6 +278,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import MandateDialog from './MandateDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { blockedReasonLabel, defaultSelection, formatIban, returnReasonLabel, runStatusLabel, selectedTotal, sequenceTypeLabel } from '../sepa.js'
@@ -403,7 +404,7 @@ async function createRun() {
 }
 
 async function markPaid(run) {
-	if (!window.confirm(t('faktura', 'Book all invoices of this file as paid on their collection date?'))) {
+	if (!await confirmAction(t('faktura', 'Book all invoices of this file as paid on their collection date?'), t('faktura', 'Book as paid'))) {
 		return
 	}
 	try {
@@ -416,7 +417,7 @@ async function markPaid(run) {
 }
 
 async function cancelRun(run) {
-	if (!window.confirm(t('faktura', 'Cancel this file? Only do this if it was not uploaded to the bank. The invoices can then be collected again.'))) {
+	if (!await confirmAction(t('faktura', 'Cancel this file? Only do this if it was not uploaded to the bank. The invoices can then be collected again.'), t('faktura', 'Cancel file'))) {
 		return
 	}
 	try {
@@ -428,7 +429,7 @@ async function cancelRun(run) {
 }
 
 async function revoke(m) {
-	if (!window.confirm(t('faktura', 'Revoke mandate {reference}? It can no longer be used for direct debits.', { reference: m.mandateReference }))) {
+	if (!await confirmAction(t('faktura', 'Revoke mandate {reference}? It can no longer be used for direct debits.', { reference: m.mandateReference }, undefined, { escape: false }), t('faktura', 'Revoke'))) {
 		return
 	}
 	try {
@@ -440,7 +441,7 @@ async function revoke(m) {
 }
 
 async function remove(m) {
-	if (!window.confirm(t('faktura', 'Delete mandate {reference}?', { reference: m.mandateReference }))) {
+	if (!await confirmAction(t('faktura', 'Delete mandate {reference}?', { reference: m.mandateReference }, undefined, { escape: false }), t('faktura', 'Delete'))) {
 		return
 	}
 	try {

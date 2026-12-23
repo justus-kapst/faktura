@@ -1608,6 +1608,7 @@ T = {
  'Costs per vehicle': 'Kosten je Fahrzeug',
  'without a vehicle': 'ohne Fahrzeug',
  'Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.': 'Gebuchte Ausgaben mit Kennzeichen und alle übrigen Kfz-Kosten, ohne abziehbare Vorsteuer und ohne Privatanteil. Abschreibungen sind nicht enthalten.',
+ "Cancel file": "Datei stornieren",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

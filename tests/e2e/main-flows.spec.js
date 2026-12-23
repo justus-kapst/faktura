@@ -85,7 +85,21 @@ test('write, finalize and get paid for an invoice', async ({ page }) => {
 	await expect(page.getByRole('textbox', { name: 'Betrag' })).toHaveValue('1200.00')
 	await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
 	await expect(page.getByText(new RegExp('Offen: ' + eur('0,00')))).toBeVisible()
-	await expect(page.getByRole('cell', { name: new RegExp(eur('1200,00')) })).toBeVisible()
+	const payment = page.getByRole('cell', { name: new RegExp(eur('1200,00')) })
+	await expect(payment).toBeVisible()
+
+	// The app asks before the payment is deleted; Escape keeps it
+	const question = page.getByRole('dialog', { name: 'Zahlung löschen' })
+	await page.getByRole('button', { name: 'Zahlung löschen' }).click()
+	await expect(question).toBeVisible()
+	await page.keyboard.press('Escape')
+	await expect(question).toBeHidden()
+	await expect(payment).toBeVisible()
+	await page.getByRole('button', { name: 'Zahlung löschen' }).click()
+	await question.getByRole('button', { name: 'Zahlung löschen' }).click()
+	await expect(payment).toBeHidden()
+	await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+	await expect(payment).toBeVisible()
 })
 
 test('book an expense', async ({ page }) => {

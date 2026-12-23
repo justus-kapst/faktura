@@ -33,10 +33,10 @@
 					</td>
 					<td class="members__actions">
 						<NcActions v-if="canEdit || m.userId === me" forceMenu>
-							<NcActionButton v-if="canEdit && !m.archive && m.role === 'owner'" @click="setArchive(m)">
+							<NcActionButton v-if="canEdit && !m.archive && m.role === 'owner'" closeAfterClick @click="setArchive(m)">
 								{{ t('faktura', 'Store new archive files here') }}
 							</NcActionButton>
-							<NcActionButton @click="remove(m)">
+							<NcActionButton closeAfterClick @click="remove(m)">
 								{{ m.userId === me ? t('faktura', 'Leave company') : t('faktura', 'Remove from company') }}
 							</NcActionButton>
 						</NcActions>
@@ -78,6 +78,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { loadCompanies } from '../store.js'
 
 const props = defineProps({
@@ -156,8 +157,8 @@ async function setRole(member, role) {
 }
 
 /** @param {object} member row */
-function setArchive(member) {
-	if (window.confirm(t('faktura', 'New PDFs and e-invoices will be stored in the files of {name}. Files already archived stay where they are. Continue?', { name: member.displayName }))) {
+async function setArchive(member) {
+	if (await confirmAction(t('faktura', 'New PDFs and e-invoices will be stored in the files of {name}. Files already archived stay where they are. Continue?', { name: member.displayName }, undefined, { escape: false }), t('faktura', 'Store new archive files here'))) {
 		run(() => api.members.setArchive(props.companyId, member.userId))
 	}
 }
@@ -167,8 +168,8 @@ async function remove(member) {
 	const self = member.userId === me
 	const question = self
 		? t('faktura', 'Leave this company? You will no longer see its documents.')
-		: t('faktura', 'Remove {name} from this company?', { name: member.displayName })
-	if (!window.confirm(question)) {
+		: t('faktura', 'Remove {name} from this company?', { name: member.displayName }, undefined, { escape: false })
+	if (!await confirmAction(question, self ? t('faktura', 'Leave company') : t('faktura', 'Remove from company'))) {
 		return
 	}
 	await run(async () => {
