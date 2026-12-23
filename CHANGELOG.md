@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
+Thanks to @justus-kapst for the cash book, the vehicles and most of the fixes in this release.
+
+Note: the cash book has not been reviewed by a tax advisor, and it does not replace a cash register where one is required. Income without VAT now has its own field in the VAT return and the Anlage EÜR for every company, with or without a cash book: compare the figures if you have already used them for a tax return.
+
 ### Added
 - Cash book (Payments → Cash book, docs/cash-book.md): opening balance, entries with running balance, months closed one after the other with carry-over and an archived PDF. Cash payments of invoices and expenses paid in cash are entered automatically; cash income without an invoice (with VAT, also split over several rates), purchases, private deposits and withdrawals and transfers from and to the bank by hand, with a photo or file as receipt. The balance can never become negative, entries are only corrected by reversal with a reason, or by "Correct" in one step. Cash count by total or by notes and coins, with the difference left open, booked as difference or as takings of the day. PDFs for the month, the daily cash report (Kassenbericht) and own receipts (Eigenbeleg), CSV of a month or year. Money back for a purchase is recorded as a refund, and each month is added up per category. Entries of other users and automations appear by themselves. Cash income counts in the VAT return, the cash-basis summary and the small business turnover. Entries made by hand are part of the DATEV and RZL export (new accounts: private deposits, cash in transit, cash surplus and shortage), and an MCP tool group "Cash book" (off by default) lists, records, corrects and reverses entries. docs/verfahrensdokumentation-kasse.md is a German template for the process documentation. It is a book, not a cash register (no TSE / RKSV); the start page says so and names the rule of the country.
 - "Use the cash book" in the company settings and when creating a company, where it is preselected. For existing companies it is off until an owner turns it on. Turning it off hides the cash book but keeps its entries and their effect on the reports.

@@ -29,7 +29,7 @@
 - **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically); plain PDFs are read by rules that learn per supplier, optionally by an AI (Nextcloud Assistant or Claude API, off by default)
 - **Fixed costs** (phone contract, rent, subscriptions): the expense is created on each due date, the arriving invoice is attached and booked, the bank debit assigned; reminders for missing receipts, invoices to fetch from a portal and notice periods
 - **Cash-basis accounting** (Einnahmen-Ausgaben-Rechnung, E1a / EÜR) and **VAT returns** (UVA U30 / UStVA) as values to transfer
-- **Cash book** (Kassenbuch) with automatic entries from cash payments and expenses, cash count, monthly closing and PDF
+- **Cash book** (Kassenbuch) with automatic entries from cash payments and expenses, cash count, monthly closing and PDF (not a cash register)
 - **Asset register** with depreciation by Austrian and German rules (low-value assets, half-year rule, declining balance)
 - **Year-end report as PDF** with the values for Beilage E 1a / Anlage EÜR, expenses by category and the asset register
 - **Accounting export** for DATEV (with receipt images) and RZL
@@ -61,6 +61,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **Ausgaben** mit Belegvorschau; der **Belegeingang** holt Rechnungen aus IMAP-Postfächern und Nextcloud-Ordnern (E-Rechnungen werden automatisch ausgelesen); einfache PDFs liest ein Regelwerk, das je Lieferant dazulernt, auf Wunsch eine KI (Nextcloud-Assistent oder Claude-API, standardmäßig aus)
 - **Fixkosten** (Handyvertrag, Miete, Abos): die Ausgabe entsteht zu jedem Fälligkeitstag, die eintreffende Rechnung wird angehängt und festgeschrieben, die Abbuchung zugeordnet; Erinnerungen an fehlende Belege, Rechnungen zum Abholen im Portal und Kündigungsfristen
 - **Einnahmen-Ausgaben-Rechnung** (E1a / EÜR) und **Umsatzsteuervoranmeldung** (UVA U30 / UStVA) als Werte zum Übertragen
+- **Kassenbuch** mit automatischen Einträgen aus Barzahlungen und Ausgaben, Kassensturz, Monatsabschluss und PDF (keine Registrierkasse)
 - **Anlagenverzeichnis** mit Abschreibung nach österreichischen und deutschen Regeln (GWG, Halbjahresregel, degressive AfA)
 - **Jahresabschluss als PDF** mit den Werten für Beilage E 1a / Anlage EÜR, Ausgaben nach Kategorie und Anlagenverzeichnis
 - **Buchhaltungsexport** für DATEV (mit Belegbildern) und RZL
@@ -72,7 +73,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud-App-Passwort Belege lesen und Entwürfe anlegen. Standardmäßig aus; welche Werkzeuggruppen aktiv sind, legt der Admin fest.
 
 **Status:** Beta. Bitte mit eigenen Daten testen und Backups machen; erzeugte Rechnungen vor dem Versand prüfen. Faktura hilft bei Steuerwerten, ersetzt aber keine Steuerberatung.]]></description>
-	<version>0.7.2</version>
+	<version>0.8.0</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
