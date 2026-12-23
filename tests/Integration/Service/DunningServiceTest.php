@@ -67,6 +67,25 @@ final class DunningServiceTest extends TestCase {
 		}
 	}
 
+	public function testCreditNoteIsOnlyOpenForMoneyToPayBack(): void {
+		$paid = $this->invoice();
+		$this->payments->add(self::USER, $this->companyId, $paid->getId(), ['amount' => '50', 'paidOn' => '2026-12-01']);
+		$draft = $this->documents->derive(self::USER, $this->companyId, $paid->getId(), 'credit_note');
+		$credit = $this->documents->finalize(self::USER, $this->companyId, $draft->getId());
+		// 50 of 120 were paid, so 50 go back
+		self::assertSame('partial', $credit->getPaymentStatus());
+		self::assertSame(5000, PaymentService::openAmount($credit));
+		$this->payments->add(self::USER, $this->companyId, $credit->getId(), ['amount' => '50', 'paidOn' => '2026-12-05']);
+		self::assertSame('paid', $this->reload($credit)->getPaymentStatus());
+
+		// Nothing was paid: nothing to pay back, until money arrives after all
+		$unpaid = $this->invoice();
+		$credit = $this->documents->finalize(self::USER, $this->companyId, $this->documents->derive(self::USER, $this->companyId, $unpaid->getId(), 'credit_note')->getId());
+		self::assertSame('paid', $credit->getPaymentStatus());
+		$this->payments->add(self::USER, $this->companyId, $unpaid->getId(), ['amount' => '120', 'paidOn' => '2026-12-05']);
+		self::assertSame(12000, PaymentService::openAmount($this->reload($credit)));
+	}
+
 	/** Final invoice over 120.00 gross (100 net + 20 % VAT), due $overdueDays ago. */
 	private function invoice(int $overdueDays = 40): Document {
 		$due = (new DateTimeImmutable('today'))->modify(sprintf('-%d days', $overdueDays))->format('Y-m-d');
@@ -216,4 +235,5 @@ final class DunningServiceTest extends TestCase {
 		$this->expectException(FinalizationException::class);
 		$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
 	}
+
 }

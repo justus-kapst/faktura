@@ -963,7 +963,7 @@ class BankImportService {
 		foreach ($items as $item) {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $item->getDocumentId());
-			$amount = min($item->getAmount(), max(0, $document->getPaidTotal()));
+			$amount = min($item->getAmount(), max(0, $this->paymentService->received($document)));
 			if ($amount > 0) {
 				$this->paymentService->record($companyId, $document->getId(), -$amount, $date, 'direct_debit',
 					'SEPA return ' . $item->getEndToEndId(), $entry->getFingerprint(), $userId, $entry->getBankAccountId());

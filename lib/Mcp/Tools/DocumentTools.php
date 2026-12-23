@@ -27,6 +27,7 @@ use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
+use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
@@ -190,6 +191,8 @@ class DocumentTools implements ToolProvider {
 						'issueDate' => $doc->getIssueDate() !== null ? substr($doc->getIssueDate(), 0, 10) : null,
 						'dueDate' => $doc->getDueDate() !== null ? substr($doc->getDueDate(), 0, 10) : null,
 						'referencedDocumentId' => $doc->getReferencedDocumentId(),
+						// Do not write back old values over a change made meanwhile
+						'revision' => DocumentFinalizer::revision($doc, $current['lines']),
 					];
 					$this->documents->update($u, $companyId, $id, array_merge($input, $a->input(['companyId', 'id', 'type'])));
 					return DocumentController::presentFull($this->documents->get($u, $companyId, $id));

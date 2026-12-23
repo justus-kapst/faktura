@@ -95,7 +95,7 @@ final class DocumentMailServiceTest extends TestCase {
 	private function setUpCompany(string $kind = 'business'): array {
 		$company = Server::get(CompanyService::class)->create(self::USER, [
 			'name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'email' => 'office@muster.example',
-			'phone' => '+43 1 234567', 'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+			'phone' => '+43 1 234567', 'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien', 'iban' => 'AT611904300234573201',
 		]);
 		$this->companyIds[] = $company->getId();
 		$customer = Server::get(CustomerService::class)->create(self::USER, $company->getId(), [

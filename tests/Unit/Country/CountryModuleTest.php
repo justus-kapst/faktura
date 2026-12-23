@@ -117,4 +117,20 @@ final class CountryModuleTest extends TestCase {
 		self::assertSame(['19', '7', '16', '5'], (new DeCountryModule())->getKnownVatRates());
 		self::assertSame(['20', '13', '10', '4.9', '5'], (new AtCountryModule())->getKnownVatRates());
 	}
+
+	public function testGermanInvoiceNeedsTheAddressAbove250Euro(): void {
+		$de = new DeCountryModule();
+		$noAddress = ['grossTotal' => Money::of('250.01'), 'buyer' => InvoiceFixtures::buyer(['street' => null, 'city' => ' '])];
+		self::assertSame(['buyer.street', 'buyer.city'], array_keys($de->checkInvoice(InvoiceFixtures::invoice('invoice', $noAddress))));
+		self::assertSame([], $de->checkInvoice(InvoiceFixtures::invoice('invoice', ['grossTotal' => Money::of('250.00')] + $noAddress)));
+		self::assertSame([], $de->checkInvoice(InvoiceFixtures::invoice('credit_note', $noAddress)));
+
+		$missing = static fn (array $buyer): array => array_keys($de->checkInvoice(InvoiceFixtures::invoice('invoice', ['grossTotal' => Money::of('1000'), 'buyer' => InvoiceFixtures::buyer($buyer)])));
+		self::assertSame(['buyer.street'], $missing(['street' => null, 'postal_code' => '11011', 'city' => 'Berlin']));
+		self::assertSame([], $missing(['country_code' => 'AE', 'postal_code' => null, 'city' => 'Dubai']));
+		self::assertSame(['buyer.street'], $missing(['country_code' => 'AE', 'street' => null, 'postal_code' => null, 'city' => 'Dubai']));
+		foreach (['DE', 'AT', 'CH', 'FR'] as $country) {
+			self::assertSame(['buyer.postal_code'], $missing(['country_code' => $country, 'postal_code' => '']));
+		}
+	}
 }

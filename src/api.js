@@ -143,9 +143,10 @@ export const api = {
 		list: (companyId, type, status) => request('get', `/companies/${companyId}/documents`, undefined, { type, status }),
 		get: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}`),
 		create: (companyId, data) => request('post', `/companies/${companyId}/documents`, data),
+		// "revision" as read: the server refuses with the code "changed" if the draft is another one by now
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/documents/${id}`, data),
-		remove: (companyId, id) => request('delete', `/companies/${companyId}/documents/${id}`),
-		finalize: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/finalize`),
+		remove: (companyId, id, revision) => request('delete', `/companies/${companyId}/documents/${id}`, undefined, { revision }),
+		finalize: (companyId, id, revision) => request('post', `/companies/${companyId}/documents/${id}/finalize`, { revision }),
 		check: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/check`),
 		setStatus: (companyId, id, status) => request('post', `/companies/${companyId}/documents/${id}/status`, { status }),
 		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),

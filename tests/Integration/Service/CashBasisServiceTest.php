@@ -53,7 +53,7 @@ final class CashBasisServiceTest extends TestCase {
 			: ['name' => 'Muster IT', 'countryCode' => 'DE', 'vatId' => 'DE123456789', 'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin'],
 		)->getId();
 		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'countryCode' => $country, 'city' => 'Linz', 'postalCode' => '4020',
+			'name' => 'Beispiel GmbH', 'countryCode' => $country, 'street' => 'Ring 5', 'city' => 'Linz', 'postalCode' => '4020',
 		])->getId();
 		$documents = Server::get(DocumentService::class);
 		$draft = $documents->create(self::USER, $this->companyId, [

@@ -9,6 +9,7 @@ namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
 use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Db\AuditLogEntryMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Customer;
@@ -60,29 +61,40 @@ class DocumentFinalizer {
 		private ITimeFactory $time,
 		private CountryRegistry $countries,
 		private DirectDebitTerms $directDebitTerms,
+		private PaymentService $payments,
+		private AuditLogEntryMapper $auditEntries,
 	) {
 	}
 
 	/**
+	 * @param ?string $revision state the user has seen, see revision()
 	 * @throws FinalizationException
 	 * @throws DoesNotExistException if the document does not exist in this company
 	 */
-	public function finalize(int $companyId, int $documentId, string $userId): Document {
+	public function finalize(int $companyId, int $documentId, string $userId, ?string $revision = null): Document {
 		$document = $this->documents->findInCompany($companyId, $documentId);
+		$draftDate = $document->getIssueDate();
 		$issueDate = $this->issueDate($document);
 		// Outside the transaction, see NumberRangeService::prepare()
 		$this->numberRanges->prepare($companyId, $document->getType(), $issueDate);
 
-		return $this->atomic(function () use ($companyId, $documentId, $userId, $issueDate): Document {
-			// Re-read inside the transaction to see concurrent changes
+		return $this->atomic(function () use ($companyId, $documentId, $userId, $issueDate, $draftDate, $revision): Document {
+			// Lock before reading: another request may be finalizing, changing
+			// or deleting the same draft
+			$this->audit->lock($companyId);
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			$this->assertFinalizable($document);
 
 			$company = $this->companies->find($companyId);
 			$customer = $this->loadCustomer($companyId, $document);
 			$lines = $this->lines->findByDocument($companyId, $documentId);
+			self::assertRevision($document, $lines, $revision);
+			$draftRevision = self::revision($document, $lines);
+			if ($document->getIssueDate() !== $draftDate) {
+				// The number range was prepared for the other date
+				throw self::changed();
+			}
 			$this->validateLines($document, $lines);
-			$this->validateReference($companyId, $document);
 
 			$vat = $this->recalculate($document, $lines);
 			// Credit notes are exported as UNTDID 1001 type 381 with positive
@@ -91,6 +103,7 @@ class DocumentFinalizer {
 			if ($vat->getGrossTotal()->isNegative()) {
 				throw new FinalizationException('total', 'The total must not be negative. Use a credit note (with positive amounts) to correct an invoice.');
 			}
+			$this->assertConsistent($company, $document);
 			$this->storeTaxes($companyId, $documentId, $vat, $this->exemptionReasons($document));
 
 			$now = $this->time->getTime();
@@ -110,6 +123,10 @@ class DocumentFinalizer {
 			$document->setFinalizedAt($now);
 			$document->setFinalizedBy($userId);
 			$document->setUpdatedAt($now);
+			if ($document->getGrossTotal() === 0) {
+				// Nothing to pay, so it must not become overdue
+				$document->setPaymentStatus('paid');
+			}
 			$document->setContentHash(CanonicalJson::hash($this->hashedContent($document, $lines, $this->taxes->findByDocument($companyId, $documentId))));
 			$this->documents->update($document);
 
@@ -118,9 +135,63 @@ class DocumentFinalizer {
 				'number' => $document->getNumber(),
 				'gross_total' => $document->getGrossTotal(),
 				'content_hash' => $document->getContentHash(),
+				'revision' => $draftRevision,
 			]);
-			return $document;
+			// A correction settles (part of) the corrected invoice
+			return $document->getType() === 'credit_note' ? $this->payments->recalculate($companyId, $documentId) : $document;
 		}, $this->db);
+	}
+
+	/**
+	 * Short hash of the stored state of a document. A client that sends it
+	 * back can only change or finalize what it has seen.
+	 *
+	 * @param list<DocumentLine> $lines
+	 */
+	public static function revision(Document $document, array $lines): string {
+		$header = $document->jsonSerialize();
+		unset($header['updatedAt']);
+		$rows = array_map(static function (DocumentLine $line): array {
+			$row = [];
+			foreach (array_keys($line->getFieldTypes()) as $field) {
+				$row[$field] = $line->{'get' . ucfirst($field)}();
+			}
+			// Saving writes the lines anew, so the ids say nothing
+			unset($row['id']);
+			return $row;
+		}, $lines);
+		return substr(CanonicalJson::hash(['document' => $header, 'lines' => $rows]), 0, 16);
+	}
+
+	/**
+	 * Call after locking.
+	 *
+	 * @param list<DocumentLine> $lines
+	 * @throws FinalizationException reason "changed"
+	 */
+	public static function assertRevision(Document $document, array $lines, ?string $revision): void {
+		if ($revision !== null && $revision !== '' && !hash_equals(self::revision($document, $lines), $revision)) {
+			throw self::changed();
+		}
+	}
+
+	/**
+	 * For a repeated finalize request: the document must have been finalized
+	 * from the draft the client has seen, or be the one it has seen since.
+	 *
+	 * @throws FinalizationException reason "changed"
+	 */
+	public function assertFinalizedFrom(int $companyId, int $documentId, ?string $revision): void {
+		foreach ($this->auditEntries->findByEntity($companyId, 'document', $documentId) as $entry) {
+			if ($entry->getAction() === 'finalize' && (json_decode($entry->getPayload(), true)['revision'] ?? null) === $revision) {
+				return;
+			}
+		}
+		self::assertRevision($this->documents->findInCompany($companyId, $documentId), $this->lines->findByDocument($companyId, $documentId), $revision);
+	}
+
+	public static function changed(): FinalizationException {
+		return new FinalizationException('changed', 'The document was changed in the meantime. Please reload and check it.');
 	}
 
 	private function issueDate(Document $document): DateTimeImmutable {
@@ -128,7 +199,7 @@ class DocumentFinalizer {
 		if ($date !== null && $date !== '') {
 			return new DateTimeImmutable(substr($date, 0, 10));
 		}
-		return new DateTimeImmutable('@' . $this->time->getTime());
+		return new DateTimeImmutable(LocalDate::today($this->time));
 	}
 
 	private function assertFinalizable(Document $document): void {
@@ -175,11 +246,23 @@ class DocumentFinalizer {
 		}
 	}
 
-	private function validateReference(int $companyId, Document $document): void {
-		$refId = $document->getReferencedDocumentId();
-		if ($document->getType() !== 'credit_note') {
-			return;
+	/**
+	 * Checks an invoice or credit note against the company settings and the
+	 * corrected invoice. Also used before the user is asked to confirm.
+	 *
+	 * @throws FinalizationException
+	 */
+	public function assertConsistent(Company $company, Document $document): void {
+		$corrected = $document->getType() === 'credit_note' ? $this->correctedInvoice((int)$company->getId(), $document) : null;
+		// A draft keeps the setting it was saved with. A correction follows its invoice.
+		if ((bool)$document->getSmallBusiness() !== (bool)($corrected ?? $company)->getSmallBusiness()) {
+			throw new FinalizationException('tax_status', 'This draft was saved with another "Small business" setting than applies to it now. Open the draft, save it and check the VAT before finalizing.');
 		}
+	}
+
+	/** The invoice a credit note corrects, if it may correct it. */
+	private function correctedInvoice(int $companyId, Document $document): Document {
+		$refId = $document->getReferencedDocumentId();
 		if ($refId === null) {
 			throw new FinalizationException('reference', 'A credit note must reference the corrected invoice.');
 		}
@@ -191,6 +274,15 @@ class DocumentFinalizer {
 		if ($ref->getType() !== 'invoice' || $ref->getStatus() === 'draft') {
 			throw new FinalizationException('reference', 'A credit note can only reference a finalized invoice.');
 		}
+		if ($ref->getCustomerId() !== $document->getCustomerId()) {
+			throw new FinalizationException('reference', 'A credit note must have the same customer as the corrected invoice.');
+		}
+		$credits = [...$this->documents->findCorrections($companyId, $refId), $document];
+		$credited = array_sum(array_map(static fn (Document $c): int => $c->getGrossTotal(), $credits));
+		if ($credited > $ref->getGrossTotal() + $this->payments->splitTolerance($credits)) {
+			throw new FinalizationException('over_credit', 'With this credit note, the corrections would exceed the total of the invoice. Please reduce the amounts.');
+		}
+		return $ref;
 	}
 
 	/**

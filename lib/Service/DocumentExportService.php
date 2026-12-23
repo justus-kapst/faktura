@@ -80,6 +80,7 @@ class DocumentExportService {
 		$xml = $this->newFile($folder, $xmlName, $rendered->xrechnungXml ?? $rendered->xml);
 
 		$this->atomic(function () use ($document, $pdf, $xml, $rendered, $companyId, $documentId, $userId, $userFolder): void {
+			$this->audit->lock($companyId);
 			$document->setPdfFileId($pdf->getId());
 			$document->setXmlFileId($xml->getId());
 			$this->documents->update($document);

@@ -6,6 +6,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Documents have a `revision` in the API. Sent back when saving, deleting or finalizing, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
+- German companies: invoices above EUR 250 gross are only finalized with name and address of the customer, as the VAT act requires. A PO box goes into the street field; outside of the EU and Switzerland the postal code may be missing. Before, such an invoice could be issued without the address. This also applies to recurring invoices: they stay drafts until the address is complete.
+- Drafts: if someone else, or another window, has changed a draft in the meantime, Faktura no longer overwrites those changes. It says so and offers to load the current version.
+
+### Changed
+- A credit note is only finalized if it has the customer of the invoice and all corrections together do not exceed the total of the invoice. Several partial corrections may differ from it by rounding, at most one cent per line.
+- Invoices to public buyers (XRechnung) need the IBAN of the company, unless they are paid by direct debit. Before, a file was created that the receiver rejects.
+- An invoice with a total of 0.00 counts as paid at once and never becomes overdue.
+
+### Fixed
+- Finalizing the same draft twice at the same moment (double click, two windows) could use up two invoice numbers. Now it is finalized once.
+- A draft from before a change of the "Small business" setting could be finalized with the wrong VAT. Now it has to be saved again first.
+- A credit note uses the VAT of the corrected invoice, even if the small business setting or the VAT rate has changed since.
+- A credit note for an unpaid invoice stayed open although nothing had to be paid back. Now only the amount to pay back is open. Credit notes issued before this version are updated with the next payment or correction of their invoice.
+- When a direct debit file is marked as paid, an invoice that was corrected in the meantime is booked with the full amount that was collected, so the amount to pay back is open on the credit note. If it is returned, only what was really paid is taken back, and a correction that was already paid out is owed again.
+- An invoice without a date that is finalized shortly after midnight gets the date of that day, not of the day before.
+- Setting a quote dated in another year to sent failed if there was no number range for that year yet.
+- Invoice drafts: the line that is wrong is marked, also with an empty line above it. When a draft cannot be saved, it is said why, and the page can be left without saving.
+- An invoice without items is reported before finalizing, in plain words.
+- A document that cannot be loaded shows a message instead of loading forever.
+
 ## [0.9.0] - 2026-12-24
 
 Thanks to @justus-kapst for most of the work in this release.

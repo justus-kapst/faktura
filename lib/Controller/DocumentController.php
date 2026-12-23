@@ -19,6 +19,7 @@ use OCA\Faktura\Export\EbInterface\EbInterfaceExporter;
 use OCA\Faktura\Export\Ubl\UblExporter;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\DocumentExportService;
+use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
@@ -96,9 +97,9 @@ class DocumentController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}/documents/{id}')]
-	public function destroy(int $companyId, int $id): Response {
-		return $this->handle(function () use ($companyId, $id): array {
-			$this->documents->delete($this->userId(), $companyId, $id);
+	public function destroy(int $companyId, int $id, ?string $revision = null): Response {
+		return $this->handle(function () use ($companyId, $id, $revision): array {
+			$this->documents->delete($this->userId(), $companyId, $id, $revision);
 			return ['deleted' => true];
 		});
 	}
@@ -120,12 +121,14 @@ class DocumentController extends Controller {
 	 */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/finalize')]
-	public function finalize(int $companyId, int $id): Response {
-		return $this->handle(function () use ($companyId, $id): array {
+	public function finalize(int $companyId, int $id, ?string $revision = null): Response {
+		return $this->handle(function () use ($companyId, $id, $revision): array {
 			$userId = $this->userId();
 			$document = $this->documents->get($userId, $companyId, $id)['document'];
 			if ($document->getStatus() === 'draft') {
-				$this->documents->finalize($userId, $companyId, $id);
+				$this->documents->finalize($userId, $companyId, $id, $revision);
+			} else {
+				$this->documents->assertFinalizedFrom($userId, $companyId, $id, $revision);
 			}
 			$warning = null;
 			try {
@@ -277,6 +280,8 @@ class DocumentController extends Controller {
 	 */
 	public static function presentFull(array $data): array {
 		return self::presentDocument($data['document']) + [
+			// Sent back with a change, it prevents overwriting somebody else's
+			'revision' => DocumentFinalizer::revision($data['document'], $data['lines']),
 			'lines' => array_map(self::presentLine(...), $data['lines']),
 			'taxes' => array_map(static fn (DocumentTax $t): array => [
 				'category' => $t->getVatCategory(),
