@@ -136,6 +136,13 @@ final class ReceiptTextParserTest extends TestCase {
 			'credit note' => ["Gutschrift Nr. 12\nGesamtbetrag 29,90", '-29.90', ['credit_note']],
 			'negative total' => ['Gesamtbetrag -29,90', '-29.90', ['credit_note']],
 			'cancellation' => ["Stornorechnung\nGesamtbetrag 29,90", '-29.90', ['credit_note']],
+			'numbered credit note' => ["Gutschrift 4712\nGesamtbetrag 29,90", '-29.90', ['credit_note']],
+			'sum of the discounts' => ["Summe Rabatte -3,20\nGesamtbetrag 24,90", '24.90', []],
+			'discount on the line of the total' => ['Gesamtbetrag 100,00 abzgl. Skonto -3,00', '100.00', []],
+			'negative total with a smaller sum' => ["Summe Versand 5,00\nGesamtbetrag -29,90", '-29.90', ['credit_note']],
+			'cancelled item' => ["Storno 2 x Semmel 1,20\nGesamtbetrag 24,90", '24.90', []],
+			'cancelled item, amount in another column' => ["Storno 12 x Semmel\nGesamtbetrag 24,90", '24.90', []],
+			'credited amount' => ["Gutschrift 5,00\nGesamtbetrag 24,90", '24.90', []],
 			'credited part of an invoice' => ["Gutschrift aus dem Vormonat -5,00\nGesamtbetrag 24,90", '24.90', []],
 		];
 	}

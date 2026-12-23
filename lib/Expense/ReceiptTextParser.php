@@ -61,7 +61,7 @@ class ReceiptTextParser {
 		}
 
 		[$cents, $ambiguous, $negative] = $this->total($lines, $knownRates);
-		$credit = $negative || self::isCreditNote($lines);
+		$credit = $negative || $this->isCreditNote($lines);
 		$total = $cents !== null ? ($credit ? '-' : '') . intdiv($cents, 100) . '.' . str_pad((string)($cents % 100), 2, '0', STR_PAD_LEFT) : null;
 		$currency = $this->foreignCurrency($lines);
 		$date = $this->labelledDate($lines) ?? $this->date($text);
@@ -126,7 +126,9 @@ class ReceiptTextParser {
 	 */
 	private function total(array $lines, array $knownRates): array {
 		$strong = $weak = $all = $gross = [];
-		$negative = $unclear = false;
+		/** @var array<int, bool> $negative amount => whether every line prints it with a minus */
+		$negative = [];
+		$unclear = false;
 		foreach ($lines as $i => $line) {
 			$included = preg_match('/\b(?:inkl|incl|enth)\p{L}*\b/iu', $line) === 1;
 			$vat = preg_match('/\b(?:mwst|ust|vat|steuer)\b/iu', $line) === 1;
@@ -136,7 +138,9 @@ class ReceiptTextParser {
 			$amounts = $this->amounts($line);
 			if (preg_match('/\b' . self::TOTAL_WORDS . '\b/iu', $line) !== 1) {
 				if ($vat && $amounts !== []) {
-					$gross[] = max($amounts);
+					$amount = max($amounts);
+					$gross[] = $amount;
+					$negative[$amount] = ($negative[$amount] ?? true) && $this->isNegative($line, $amount);
 				}
 				continue;
 			}
@@ -155,8 +159,7 @@ class ReceiptTextParser {
 			} elseif (preg_match('/\b(?:summe|gesamt|total)\b/iu', $line) === 1) {
 				$weak[] = $amount;
 			}
-			// "-29,90", but not "EUR - 29,90" or "2026-29,90"
-			$negative = $negative || preg_match('/(?<![\p{L}\d])[-−](?:€|EUR)?\s?\d[\d.\' ]*[.,]\d{2}(?!\d)/u', self::withoutDates($line)) === 1;
+			$negative[$amount] = ($negative[$amount] ?? true) && $this->isNegative($line, $amount);
 			// "3 149,90": one amount or a quantity and an amount?
 			$unclear = $unclear || preg_match('/(?<![\d.,])\d{1,3} \d{3}[.,]\d{2}(?!\d)/', self::withoutDates($line)) === 1;
 		}
@@ -168,7 +171,19 @@ class ReceiptTextParser {
 		foreach ($strong !== [] ? $strong : $weak as $amount) {
 			$unclear = $unclear || !self::sameTotal($amount, $best, $knownRates);
 		}
-		return [$best, $unclear, $negative];
+		// Only the sign of the total counts: "Summe Rabatte -3,20" does not make the receipt a credit note
+		return [$best, $unclear, $negative[$best] ?? false];
+	}
+
+	/** Whether the line prints the amount as "-29,90", but not "EUR - 29,90" or "2026-29,90" */
+	private function isNegative(string $line, int $cents): bool {
+		preg_match_all('/(?<![\p{L}\d])[-−](?:€|EUR)?\s?(\d[\d.,\' ]*[.,]\d{2})(?!\d)/u', self::withoutDates($line), $m);
+		foreach ($m[1] as $printed) {
+			if (in_array($cents, $this->amounts($printed), true)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** @param list<string> $knownRates */
@@ -202,12 +217,18 @@ class ReceiptTextParser {
 
 	/**
 	 * Whether the document is titled as a credit note or cancellation; a
-	 * credited amount on a normal invoice is no title.
+	 * credited amount ("Gutschrift 5,00") or a cancelled item ("Storno 2 x
+	 * Kaffee") on a normal invoice is no title.
 	 *
 	 * @param list<string> $lines
 	 */
-	private static function isCreditNote(array $lines): bool {
-		return preg_grep('/^(?:gutschrift|storno(?:rechnung)?|rechnungskorrektur|korrekturrechnung|credit\s+note)(?:\s*(?:nr|nummer|no|number|zu|zur|vom|for|[#:]|\d).*)?$/iu', $lines) !== [];
+	private function isCreditNote(array $lines): bool {
+		$title = '/^(?:gutschrift|storno(?:rechnung)?|rechnungskorrektur|korrekturrechnung|credit\s+note)';
+		if (preg_grep($title . '(?:\s*(?:nr|nummer|no|number|zu|zur|vom|for|[#:]).*)?$/iu', $lines) !== []) {
+			return true;
+		}
+		$numbered = preg_grep($title . '\s*\d(?!\d*\s*(?:(?:x|stk|stück)\b|×)).*$/iu', $lines) ?: [];
+		return array_filter($numbered, fn (string $l): bool => $this->amounts($l) === []) !== [];
 	}
 
 	/** Dates (also ranges, "31.12." and times) are never amounts */
