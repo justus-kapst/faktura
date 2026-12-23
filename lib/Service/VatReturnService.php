@@ -13,9 +13,8 @@ use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\LateRecordMapper;
 use OCA\Faktura\Exception\ValidationException;
-use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
-use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
 
 /**
  * Advance VAT return figures (AT: UVA / U 30, DE: UStVA) for a month or a
@@ -29,9 +28,11 @@ class VatReturnService {
 		private CompanyAccess $access,
 		private CompanyMapper $companies,
 		private DocumentTaxMapper $taxes,
+		private PaidTaxes $paidTaxes,
 		private ExpenseMapper $expenses,
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
+		private LateRecordMapper $late,
 	) {
 	}
 
@@ -53,25 +54,34 @@ class VatReturnService {
 		}
 		$unreported = [];
 		$outputTax = 0;
-		$rows = $cash ? $this->taxes->findPaidForVatReturn($companyId, $from, $to) : $this->taxes->findIssuedForVatReturn($companyId, $from, $to);
+		$fieldOf = static fn (array $r): ?string => $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
+		$rows = [];
+		foreach ($this->taxes->findIssuedForVatReturn($companyId, $from, $to) as $r) {
+			// Some fields follow the invoice date, also when the VAT is due on payment
+			if (!$cash || in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+				$sign = $r['type'] === 'credit_note' ? -1 : 1;
+				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
+			}
+		}
+		foreach ($cash ? $this->paidTaxes->between($companyId, $from, $to) : [] as $r) {
+			// Paid beyond the invoice (dunning fee, overpayment): no turnover
+			if ($r['category'] !== PaidTaxes::EXCESS && !in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+				$rows[] = $r;
+			}
+		}
 		// Cash income without an invoice is taxed on the day it was taken, with both methods
 		foreach ($this->cashEntries->findProfitAndLoss($companyId, $from, $to) as $e) {
 			foreach ($e->getType() === CashTypes::INCOME ? $e->taxRows() : [] as $t) {
 				$rows[] = ['number' => $e->getNumber(), 'type' => CashTypes::INCOME, 'date' => $e->getEntryDate(), 'category' => $t['rate_e6'] > 0 ? 'S' : $t['category'] ?? 'E',
-					'rate_e6' => $t['rate_e6'], 'base' => $t['net'], 'tax' => $t['tax'], 'paid' => null, 'gross_total' => 0, 'buyer_country' => $company->getCountryCode()];
+					'rate_e6' => $t['rate_e6'], 'base' => $t['net'], 'tax' => $t['tax'], 'buyer_country' => $company->getCountryCode()];
 			}
 		}
 		foreach ($rows as $r) {
-			$sign = $r['type'] === 'credit_note' ? -1 : 1;
 			[$base, $tax] = [$r['base'], $r['tax']];
-			if ($r['paid'] !== null) {
-				// Payment share of this tax line, in the ratio of the document
-				[$base, $tax] = [self::share($base, $r['paid'], $r['gross_total']), self::share($tax, $r['paid'], $r['gross_total'])];
-			}
-			$base *= $sign;
-			$tax *= $sign;
-			// Turnover of a small business is exempt, but has no field of its own here
-			$key = $r['category'] === 'E' && $company->getSmallBusiness() ? null : $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
+			// Turnover of a small business is exempt, but has no field of its own here.
+			// Documents only have this category when they were issued as a small business.
+			$small = ($r['type'] ?? '') !== CashTypes::INCOME || $company->getSmallBusiness();
+			$key = $r['category'] === 'E' && $small ? null : $fieldOf($r);
 			if ($key === null || !isset($fields[$key])) {
 				$unreported[] = ['document' => $r['number'], 'date' => $r['date'], 'category' => $r['category'], 'base' => $base];
 				continue;
@@ -84,6 +94,7 @@ class VatReturnService {
 			}
 		}
 
+		$until = date('Y-m-d', (int)strtotime($to . ' -1 day'));
 		$inputTax = 0;
 		$expenseCount = 0;
 		foreach ($this->expenses->findForInputTax($companyId, $from, $to) as $expense) {
@@ -99,7 +110,7 @@ class VatReturnService {
 			'year' => $year,
 			'period' => $period,
 			'from' => $from,
-			'to' => date('Y-m-d', (int)strtotime($to . ' -1 day')),
+			'to' => $until,
 			'cashBasis' => $cash,
 			'smallBusiness' => (bool)$company->getSmallBusiness(),
 			'currency' => $company->getCurrency() ?: 'EUR',
@@ -111,6 +122,8 @@ class VatReturnService {
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
 			'unreported' => $unreported,
+			// Payments only change this return with cash-basis VAT
+			'late' => $this->late->find($companyId, $from, $until, ['document', 'expense', 'reversal', 'cash', ...($cash ? ['payment'] : [])]),
 		];
 	}
 
@@ -134,12 +147,5 @@ class VatReturnService {
 		$end = $start + $months;
 		$to = $end > 12 ? sprintf('%04d-01-01', $year + 1) : sprintf('%04d-%02d-01', $year, $end);
 		return [$from, $to];
-	}
-
-	private static function share(int $amount, int $paid, int $gross): int {
-		if ($gross === 0) {
-			return 0;
-		}
-		return BigDecimal::of($amount)->multipliedBy($paid)->dividedBy($gross, 0, RoundingMode::HALF_UP)->toInt();
 	}
 }

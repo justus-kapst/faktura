@@ -18,6 +18,13 @@ abstract class AbstractCountryModule implements CountryModule {
 	public const CATEGORY_INTRA_COMMUNITY = 'K';
 	public const CATEGORY_EXPORT = 'G';
 
+	private const EU = ['AT', 'BE', 'BG', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IT', 'LT', 'LU', 'LV', 'MT', 'NL', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK'];
+
+	/** Northern Ireland belongs to the EU for goods only, so not here: this is asked for services. */
+	public static function isEuCountry(string $code): bool {
+		return in_array($code, self::EU, true);
+	}
+
 	public function getVatRates(DateTimeImmutable $date): array {
 		$rates = array_values(array_filter(
 			$this->getAllVatRates(),
@@ -28,6 +35,13 @@ abstract class AbstractCountryModule implements CountryModule {
 		$rates[] = new VatRate('intra_community', self::CATEGORY_INTRA_COMMUNITY, '0', '0 % innergemeinschaftliche Lieferung');
 		$rates[] = new VatRate('export', self::CATEGORY_EXPORT, '0', '0 % Ausfuhr (Drittland)');
 		return $rates;
+	}
+
+	/** Both countries had lower rates for a time from July 2020, still found on old receipts */
+	protected const FORMER_RATES = [];
+
+	public function getKnownVatRates(): array {
+		return [...array_map(static fn (VatRate $r): string => $r->rate, $this->getAllVatRates()), ...static::FORMER_RATES];
 	}
 
 	public function getExemptionNote(string $category, string $language = 'de'): ?string {

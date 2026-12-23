@@ -66,7 +66,9 @@ final class RzlWriter {
 	private function revenue(array $group): array {
 		$first = $group[0];
 		$credit = $first->kind === 'credit_note';
-		$gross = array_sum(array_map(fn (Booking $b) => $b->amount, $group));
+		// A negative line (discount) is booked on the other side: signed here
+		$sign = static fn (Booking $b): int => $b->debit === $credit ? -1 : 1;
+		$gross = array_sum(array_map(static fn (Booking $b): int => $sign($b) * $b->amount, $group));
 		$split = count($group) > 1;
 		$op = self::opNumber($first->number);
 		$lines = [];
@@ -83,7 +85,7 @@ final class RzlWriter {
 		foreach ($group as $i => $b) {
 			$lines[] = self::line(
 				account: $b->contraAccount, contra: $b->account, op: $op, date: $b->date, valuta: null,
-				debit: $credit ? $b->net : 0, credit: $credit ? 0 : $b->net, tax: $credit ? -$b->tax : $b->tax,
+				debit: $credit ? $sign($b) * $b->net : 0, credit: $credit ? 0 : $sign($b) * $b->net, tax: ($credit ? -1 : 1) * $sign($b) * $b->tax,
 				circle: 'AR', number: $b->number, keys: $keys[$i], type: $split ? '3' : '1',
 				text: $b->text, text2: $b->number, vatId: $b->vatId,
 			);

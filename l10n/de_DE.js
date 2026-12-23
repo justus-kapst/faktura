@@ -1927,6 +1927,11 @@ OC.L10N.register(
  "Only letters, digits, spaces and hyphens": "Nur Buchstaben, Ziffern, Leerzeichen und Bindestriche",
  "Costs per vehicle": "Kosten je Fahrzeug",
  "without a vehicle": "ohne Fahrzeug",
- "Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.": "Gebuchte Ausgaben mit Kennzeichen und alle übrigen Kfz-Kosten, ohne abziehbare Vorsteuer und ohne Privatanteil. Abschreibungen sind nicht enthalten."
+ "Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.": "Gebuchte Ausgaben mit Kennzeichen und alle übrigen Kfz-Kosten, ohne abziehbare Vorsteuer und ohne Privatanteil. Abschreibungen sind nicht enthalten.",
+ "Small business turnover {year}: {turnover} of {limit} EUR. It is above {previousLimit} EUR, so VAT has to be charged from 1 January {next}.": "Umsatz als Kleinunternehmer {year}: {turnover} von {limit} EUR. Er liegt über {previousLimit} EUR, deshalb fällt ab 1. Januar {next} Umsatzsteuer an.",
+ "VAT that you owe yourself as the customer is not included: services from abroad and other reverse charge purchases, and goods bought in other EU countries. Please add them to the return yourself.": "Nicht enthalten ist Umsatzsteuer, die die Firma als Leistungsempfänger selbst schuldet: für Leistungen aus dem Ausland und andere Einkäufe mit Übergang der Steuerschuld sowie für Waren aus anderen EU-Ländern. Bitte diese Beträge selbst in der Voranmeldung ergänzen.",
+ "{document}: no tax key for this rate. The input tax is missing in the DATEV file, please tell your tax advisor.": "{document}: Für diesen Steuersatz gibt es keinen Steuerschlüssel. Die Vorsteuer fehlt in der DATEV-Datei, bitte die Steuerberatung informieren.",
+ "{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.": "{document}: Es wurde mehr bezahlt als berechnet. Der Mehrbetrag enthält keine Umsatzsteuer und bleibt auf dem Kundenkonto offen.",
+ "Fixed assets (from the asset register)": "Anlagevermögen (aus dem Anlagenverzeichnis)"
 },
 "nplurals=2; plural=(n != 1);");

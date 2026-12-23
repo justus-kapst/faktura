@@ -42,7 +42,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	/**
 	 * Tax lines of final invoices and credit notes issued in [from, to).
 	 *
-	 * @return list<array{document_id: int, type: string, number: string, date: string, buyer_country: string, gross_total: int, category: string, rate_e6: int, base: int, tax: int, paid: ?int}>
+	 * @return list<array{document_id: int, type: string, number: string, date: string, buyer_country: string, gross_total: int, category: string, rate_e6: int, base: int, tax: int}>
 	 */
 	public function findIssuedForVatReturn(int $companyId, string $from, string $to): array {
 		$qb = $this->db->getQueryBuilder();
@@ -58,32 +58,84 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 			->andWhere($qb->expr()->gte('d.issue_date', $qb->createNamedParameter($from)))
 			->andWhere($qb->expr()->lt('d.issue_date', $qb->createNamedParameter($to)))
 			->orderBy('d.issue_date', 'ASC')->addOrderBy('t.id', 'ASC');
-		return self::rows($qb->executeQuery(), 'issue_date', null);
+		return self::rows($qb->executeQuery());
 	}
 
 	/**
-	 * Tax lines of documents with payments received in [from, to), one row
-	 * per payment and tax line (cash basis).
+	 * Invoices whose payments, credit notes or refunds fall into [from, to),
+	 * each with all its credit notes and all payments before $to.
 	 *
-	 * @return list<array{document_id: int, type: string, number: string, date: string, buyer_country: string, gross_total: int, category: string, rate_e6: int, base: int, tax: int, paid: ?int}>
+	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string}>}> see Service\PaidTaxes::rows()
 	 */
-	public function findPaidForVatReturn(int $companyId, string $from, string $to): array {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select('p.id AS payment_id', 't.document_id', 'd.type', 'd.number', 'p.paid_on', 'd.customer_snapshot', 'd.gross_total', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount', 'p.amount')
-			->from('faktura_payments', 'p')
-			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX(
-				$qb->expr()->eq('d.id', 'p.document_id'),
-				$qb->expr()->eq('d.company_id', 'p.company_id'),
-			))
-			->innerJoin('d', $this->getTableName(), 't', $qb->expr()->andX(
-				$qb->expr()->eq('t.document_id', 'd.id'),
-				$qb->expr()->eq('t.company_id', 'd.company_id'),
-			))
-			->where($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->gte('p.paid_on', $qb->createNamedParameter($from)))
-			->andWhere($qb->expr()->lt('p.paid_on', $qb->createNamedParameter($to)))
-			->orderBy('p.paid_on', 'ASC')->addOrderBy('p.id', 'ASC')->addOrderBy('t.id', 'ASC');
-		return self::rows($qb->executeQuery(), 'paid_on', 'amount');
+	public function findSettlements(int $companyId, string $from, string $to): array {
+		$roots = [];
+		foreach (['p.paid_on', 'd.issue_date'] as $date) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('d.id', 'd.type', 'd.referenced_document_id')->from('faktura_documents', 'd')
+				->where($qb->expr()->eq('d.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+			if ($date === 'p.paid_on') {
+				$qb->innerJoin('d', 'faktura_payments', 'p', $qb->expr()->andX($qb->expr()->eq('p.document_id', 'd.id'), $qb->expr()->eq('p.company_id', 'd.company_id')));
+			} else {
+				$qb->andWhere($qb->expr()->eq('d.type', $qb->createNamedParameter('credit_note')));
+			}
+			$qb->andWhere($qb->expr()->eq('d.status', $qb->createNamedParameter('final')))
+				->andWhere($qb->expr()->gte($date, $qb->createNamedParameter($from)))
+				->andWhere($qb->expr()->lt($date, $qb->createNamedParameter($to)));
+			$result = $qb->executeQuery();
+			while ($row = $result->fetch()) {
+				$root = $row['type'] === 'credit_note' ? (int)$row['referenced_document_id'] : (int)$row['id'];
+				$roots[$root] = $root;
+			}
+			$result->closeCursor();
+		}
+		$groups = [];
+		foreach (array_chunk(array_values($roots), 500) as $chunk) {
+			$qb = $this->db->getQueryBuilder();
+			$ids = $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY);
+			$qb->select('d.id', 'd.type', 'd.number', 'd.issue_date', 'd.gross_total', 'd.customer_snapshot', 'd.referenced_document_id', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
+				->from('faktura_documents', 'd')
+				->innerJoin('d', $this->getTableName(), 't', $qb->expr()->andX($qb->expr()->eq('t.document_id', 'd.id'), $qb->expr()->eq('t.company_id', 'd.company_id')))
+				->where($qb->expr()->eq('d.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+				->andWhere($qb->expr()->eq('d.status', $qb->createNamedParameter('final')))
+				->andWhere($qb->expr()->orX(
+					$qb->expr()->in('d.id', $ids),
+					$qb->expr()->andX($qb->expr()->eq('d.type', $qb->createNamedParameter('credit_note')), $qb->expr()->in('d.referenced_document_id', $ids)),
+				))
+				->orderBy('d.issue_date', 'ASC')->addOrderBy('d.id', 'ASC')->addOrderBy('t.id', 'ASC');
+			$result = $qb->executeQuery();
+			$documents = [];
+			$rootOf = [];
+			while ($row = $result->fetch()) {
+				$id = (int)$row['id'];
+				$snapshot = json_decode((string)$row['customer_snapshot'], true);
+				$rootOf[$id] = $row['type'] === 'credit_note' ? (int)$row['referenced_document_id'] : $id;
+				$documents[$id] ??= ['id' => $id, 'number' => (string)$row['number'], 'date' => substr((string)$row['issue_date'], 0, 10), 'gross' => (int)$row['gross_total'],
+					'buyer_country' => is_array($snapshot) ? (string)($snapshot['country_code'] ?? '') : '', 'taxes' => []];
+				$documents[$id]['taxes'][] = ['category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'], 'base' => (int)$row['base_amount'], 'tax' => (int)$row['tax_amount']];
+			}
+			$result->closeCursor();
+			$rootOf = array_filter($rootOf, static fn (int $root): bool => isset($documents[$root]));
+			foreach ($rootOf as $id => $root) {
+				$groups[$root] ??= ['invoice' => $documents[$root], 'credits' => [], 'payments' => []];
+				if ($id !== $root) {
+					$groups[$root]['credits'][] = $documents[$id];
+				}
+			}
+			foreach (array_chunk(array_keys($rootOf), 500) as $documentIds) {
+				$qb = $this->db->getQueryBuilder();
+				$qb->select('id', 'document_id', 'amount', 'paid_on')->from('faktura_payments')
+					->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+					->andWhere($qb->expr()->in('document_id', $qb->createNamedParameter($documentIds, IQueryBuilder::PARAM_INT_ARRAY)))
+					->andWhere($qb->expr()->lt('paid_on', $qb->createNamedParameter($to)))
+					->orderBy('paid_on', 'ASC')->addOrderBy('id', 'ASC');
+				$result = $qb->executeQuery();
+				while ($row = $result->fetch()) {
+					$groups[$rootOf[(int)$row['document_id']]]['payments'][] = ['id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10)];
+				}
+				$result->closeCursor();
+			}
+		}
+		return array_values($groups);
 	}
 
 	/**
@@ -124,17 +176,16 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	}
 
 	/** @return list<array<string, mixed>> */
-	private static function rows(\OCP\DB\IResult $result, string $dateColumn, ?string $paidColumn): array {
+	private static function rows(\OCP\DB\IResult $result): array {
 		$rows = [];
 		while ($row = $result->fetch()) {
 			$snapshot = json_decode((string)$row['customer_snapshot'], true);
 			$rows[] = [
 				'document_id' => (int)$row['document_id'], 'type' => (string)$row['type'], 'number' => (string)$row['number'],
-				'date' => substr((string)$row[$dateColumn], 0, 10),
+				'date' => substr((string)$row['issue_date'], 0, 10),
 				'buyer_country' => is_array($snapshot) ? (string)($snapshot['country_code'] ?? '') : '',
 				'gross_total' => (int)$row['gross_total'], 'category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'],
 				'base' => (int)$row['base_amount'], 'tax' => (int)$row['tax_amount'],
-				'paid' => $paidColumn !== null ? (int)$row[$paidColumn] : null, 'payment_id' => isset($row['payment_id']) ? (int)$row['payment_id'] : null,
 			];
 		}
 		$result->closeCursor();

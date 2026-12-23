@@ -58,7 +58,8 @@ class ExpenseMapper extends CompanyScopedMapper {
 
 	/**
 	 * Booked expenses whose input tax falls into [from, to): originals by
-	 * receipt date, reversals by their date.
+	 * receipt date, reversals by their date. Used by the VAT return and the
+	 * booking export, so both contain the same.
 	 *
 	 * @return list<Expense>
 	 */
@@ -75,16 +76,6 @@ class ExpenseMapper extends CompanyScopedMapper {
 			))
 			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
-	}
-
-	/**
-	 * Booked expenses for the booking export: originals by receipt date,
-	 * reversals by their date (paid_on), like the VAT return.
-	 *
-	 * @return list<Expense>
-	 */
-	public function findForExport(int $companyId, string $from, string $to): array {
-		return $this->findForInputTax($companyId, $from, $to);
 	}
 
 	/**

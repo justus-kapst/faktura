@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Small business: a warning as soon as the turnover exceeds the limit for the previous year, since VAT is due from the next year on. In Germany this is 25,000 EUR, long before the limit for the current year (100,000 EUR).
+- Accounting export and VAT return list entries that are dated in a finished period but were booked after the last accounting export of that period, with number, date and amount.
+- Accounting export (DATEV, Germany): own account "Fixed assets" for purchases that are in the asset register (default SKR03 0490, SKR04 0690). They were booked on the depreciation account before.
+- Accounting export: warnings for input tax at a rate without a DATEV tax key, and for invoices that were paid in excess.
+
+### Changed
+- VAT return: the note that VAT you owe yourself as the customer (reverse charge, goods from other EU countries) is not included is now shown to every company, not only to small businesses.
+- Partial payments: the VAT is now calculated so that all payments of an invoice add up exactly to its VAT. A single payment can differ by a cent from what earlier versions showed, also in past periods.
+
+### Fixed
+- VAT return with cash-basis VAT and yearly summary: a credit note that was set off against an invoice with several VAT rates left the wrong mix of VAT. The payment now counts with the rates that remain after the credit note.
+- Paid more than invoiced: the excess no longer counts as taxable turnover. In the yearly summary it is income without VAT.
+- VAT return, Germany: reverse charge services to customers outside the EU are reported in Kz 45 instead of Kz 21, and go to account 8338 / 4338 in the DATEV export. EU services and supplies (Kz 21 and 41) follow the invoice date, also with cash-basis VAT.
+- Accounting export: a discount at another VAT rate than the rest of the invoice was added instead of deducted.
+- Accounting export: expenses and invoices keep the VAT treatment they were booked with when the company becomes or stops being a small business.
+
 ## [0.8.0] - 2026-12-23
 
 Thanks to @justus-kapst for the cash book, the vehicles and most of the fixes in this release.

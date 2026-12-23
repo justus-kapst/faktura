@@ -29,6 +29,17 @@ describe('accountGroups', () => {
 	})
 })
 
+describe('warnings about VAT', () => {
+	it('names the document', () => {
+		expect(exportWarning({ code: 'no_tax_key', document: 'E-1 (20 %)' })).toContain('E-1 (20 %)')
+		expect(exportWarning({ code: 'overpaid', document: 'RE-1 (5,00 EUR)' })).toContain('RE-1 (5,00 EUR)')
+	})
+
+	it('has a label for the fixed assets account', () => {
+		expect(accountGroups({ fixed_assets: '0490' }, [])[0].items[0].label).not.toBe('fixed_assets')
+	})
+})
+
 describe('debtor account warnings', () => {
 	it('explains assignment and length', () => {
 		expect(exportWarning({ code: 'debtors_to_assign', document: '2' })).toContain('2')
