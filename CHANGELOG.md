@@ -6,6 +6,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Bank: a returned direct debit that the import did not recognise for certain can be booked with "Book as return debit"; it names the invoice and can be undone. Before, such a debit could only be ignored.
+- Bank: booked receipts show the part that is not assigned to any invoice.
+
+### Changed
+- Bank: a debit that only mentions the number of a collected invoice is booked as a return by itself only if the text says so (word or reason code) and the fee is at most 50 EUR. Before, refunds and supplier payments could reopen a paid invoice.
+- Deleting a payment that comes from a bank transaction puts the transaction back to "To assign". Before, it stayed marked as booked and the money was nowhere. A transaction split over several invoices, or a return debit, is undone as a whole in the bank view.
+- API and MCP: a statement import without a "skip" list leaves out possible duplicates and reports them.
+- A customer with a direct debit mandate is archived instead of deleted, so that the mandate keeps its debtor.
+
+### Fixed
+- Bank: in statements listed newest first, a direct debit and its return left the invoice marked as paid. Transactions are now processed from the oldest to the newest.
+- Bank: if the return of a direct debit is imported before its credit, the credit stays open instead of marking the invoice as paid.
+- Bank: two people or programs booking the same transaction at the same moment no longer book it twice.
+- Bank: the import preview no longer stores receipt files of fixed costs.
+- SEPA mandate: when another customer is chosen, name and account of the first customer no longer stay in the form.
+
 ## [0.8.0] - 2026-12-23
 
 Thanks to @justus-kapst for the cash book, the vehicles and most of the fixes in this release.

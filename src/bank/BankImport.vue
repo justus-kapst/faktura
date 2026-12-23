@@ -114,6 +114,26 @@
 							</div>
 						</td>
 						<td>
+							<div v-if="entry.returnOf" class="bank__proposal">
+								{{ t('faktura', 'Return debit') }}
+								<a
+									v-for="d in entry.returnOf.documents"
+									:key="d.documentId"
+									href="#"
+									@click.prevent="$emit('openDocument', d.documentId)">{{ d.number }}</a>
+								<div>
+									<NcButton
+										v-if="!viewer"
+										variant="secondary"
+										:disabled="busy === entry.id"
+										@click="bookReturnDebit(entry)">
+										{{ t('faktura', 'Book as return debit') }}
+									</NcButton>
+								</div>
+							</div>
+							<div v-if="entry.returnedOn" class="bank__muted">
+								{{ t('faktura', 'The direct debit of this invoice was returned on {date}. If this is the credit of that direct debit, ignore the transaction.', { date: formatDate(entry.returnedOn) }) }}
+							</div>
 							<template v-if="status === 'open' && entry.proposals.length">
 								<div v-for="(p, i) in entry.proposals.slice(0, expanded === entry.id ? 5 : 1)" :key="i" class="bank__proposal">
 									<span class="badge" :class="'badge--' + level(p.score)" :title="t('faktura', 'Confidence')">{{ p.score }} %</span>
@@ -136,7 +156,7 @@
 									{{ n('faktura', '%n more suggestion', '%n more suggestions', entry.proposals.length - 1) }}
 								</a>
 							</template>
-							<span v-else-if="status === 'open'" class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
+							<span v-else-if="status === 'open' && !entry.returnOf" class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
 							<template v-else-if="status === 'booked'">
 								<div v-if="entry.sepaReturn" class="bank__return">
 									{{ t('faktura', 'Return debit') }}<template v-if="entry.sepaReturn.reason">
@@ -159,6 +179,9 @@
 								<div v-for="p in entry.payments" :key="p.id">
 									<a href="#" @click.prevent="$emit('openDocument', p.documentId)">{{ p.documentNumber }}</a>
 									<span class="bank__muted"> {{ formatMoney(p.amount, entry.currency) }}</span>
+								</div>
+								<div v-if="entry.unassigned > 0">
+									{{ t('faktura', 'Not assigned: {amount}', { amount: formatMoney(entry.unassigned, entry.currency) }) }}
 								</div>
 								<div class="bank__muted">
 									{{ entry.resolvedBy ? t('faktura', 'by {user}', { user: entry.resolvedBy }) : t('faktura', 'automatically') }}
@@ -456,6 +479,26 @@ async function confirm(entry, proposal) {
 		await load()
 	} catch (e) {
 		showError(Object.values(e.fields ?? {}).join(' ') || errorText(e))
+	} finally {
+		busy.value = null
+	}
+}
+
+async function bookReturnDebit(entry) {
+	const numbers = entry.returnOf.documents.map((d) => d.number).join(', ')
+	const text = entry.returnOf.fee > 0
+		? t('faktura', 'Book this transaction as the return of the direct debit for {numbers}? The invoice is then open again, and the fee of {fee} becomes a draft expense.', { numbers, fee: formatMoney(entry.returnOf.fee, entry.currency) }, undefined, { escape: false })
+		: t('faktura', 'Book this transaction as the return of the direct debit for {numbers}? The invoice is then open again.', { numbers }, undefined, { escape: false })
+	if (!await confirmAction(text, t('faktura', 'Book as return debit'))) {
+		return
+	}
+	busy.value = entry.id
+	try {
+		await api.bank.returnDebit(props.companyId, entry.id)
+		showSuccess(t('faktura', 'Return debit booked'))
+		await load()
+	} catch (e) {
+		showError(errorText(e))
 	} finally {
 		busy.value = null
 	}

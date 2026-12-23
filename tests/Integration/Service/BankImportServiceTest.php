@@ -11,10 +11,12 @@ use OCA\Faktura\Db\BankEntry;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\MappingRequiredException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Export\Accounting\AccountingSettings;
 use OCA\Faktura\Export\Accounting\BookingCollector;
+use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BankAccountService;
 use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CompanyService;
@@ -341,5 +343,125 @@ final class BankImportServiceTest extends TestCase {
 	public function testOtherUsersHaveNoAccess(): void {
 		$this->expectException(\OCA\Faktura\Exception\ForbiddenException::class);
 		$this->bank->entries('someone-else', $this->companyId, 'open');
+	}
+
+	private const CSV_MAPPING = ['columns' => ['bookingDate' => 'Datum', 'amount' => 'Betrag', 'counterpartyName' => 'Name', 'remittance' => 'Text']];
+
+	private function csv(string ...$rows): string {
+		return "Datum;Betrag;Name;Text\n" . implode("\n", $rows) . "\n";
+	}
+
+	public function testEqualTransactionsOfTwoOwnAccountsAreBothImported(): void {
+		$accounts = Server::get(BankAccountService::class);
+		$a = (int)$accounts->create(self::USER, $this->companyId, ['name' => 'A', 'iban' => 'DE89370400440532013000'])->getId();
+		$b = (int)$accounts->create(self::USER, $this->companyId, ['name' => 'B', 'iban' => 'DE02120300000000202051'])->getId();
+		$csv = $this->csv('31.12.2026;-5,00;Bank;Kontoführung');
+		foreach ([[$a, 1], [$b, 1], [$a, 0], [$b, 0]] as $i => [$account, $new]) {
+			$result = $this->bank->import(self::USER, $this->companyId, 'k.csv', $csv, self::CSV_MAPPING, false, $account);
+			self::assertSame($new, $result['import']->getEntryCount(), "import $i");
+		}
+		self::assertEqualsCanonicalizing([$a, $b], array_column($this->bank->entries(self::USER, $this->companyId, 'open'), 'bankAccountId'));
+	}
+
+	public function testPlaceholderReferencesDoNotHideTransactions(): void {
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('100.00', 'eins', 'NONREF', 'Fremd')));
+		$result = $this->bank->import(self::USER, $this->companyId, 'b.xml', self::camt(self::entry('999.00', 'zwei', 'NONREF', 'Fremd')));
+		self::assertSame(1, $result['import']->getEntryCount());
+
+		// Stored by an older version under the hash of the placeholder: not doubled
+		$db = Server::get(IDBConnection::class);
+		$qb = $db->getQueryBuilder();
+		$qb->update('faktura_bank_entries')->set('fingerprint', $qb->createNamedParameter(hash('sha256', "camt053\nNONREF")))
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))
+			->andWhere($qb->expr()->eq('amount', $qb->createNamedParameter(10000)))->executeStatement();
+		$again = $this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('100.00', 'eins', 'NONREF', 'Fremd')));
+		self::assertSame(0, $again['import']->getEntryCount());
+		self::assertSame([['index' => 0, 'bookingDate' => '2026-12-08', 'amount' => 10000, 'currency' => 'EUR', 'counterpartyName' => 'Fremd', 'remittance' => 'eins']], $again['possibleDuplicates']);
+	}
+
+	public function testPossibleDuplicatesAreImportedOnlyWhenAskedFor(): void {
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('7.00', 'Spende', 'P2', 'Verein')));
+		$csv = $this->csv('08.12.2026;7,00;Verein;Spende Dez');
+		$account = (int)$this->bank->history(self::USER, $this->companyId)[0]->getBankAccountId();
+		$result = $this->bank->import(self::USER, $this->companyId, 'b.csv', $csv, self::CSV_MAPPING, false, $account);
+		self::assertSame(0, $result['import']->getEntryCount());
+		self::assertCount(1, $result['possibleDuplicates']);
+		// The user ticked it in the preview: an empty list of transactions to skip
+		$result = $this->bank->import(self::USER, $this->companyId, 'b.csv', $csv, self::CSV_MAPPING, false, $account, []);
+		self::assertSame(1, $result['import']->getEntryCount());
+		self::assertSame([], $result['possibleDuplicates']);
+	}
+
+	public function testPreviewRowsStayInFileOrder(): void {
+		$rows = $this->bank->preview(self::USER, $this->companyId, self::camt(
+			str_replace('2026-12-08', '2026-12-10', self::entry('1.00', 'neu', 'O1', 'Fremd')), self::entry('2.00', 'alt', 'O2', 'Fremd'),
+		))['rows'];
+		self::assertSame([0, 1], array_column($rows, 'index'));
+		self::assertSame([100, 200], array_column($rows, 'amount'));
+	}
+
+	public function testDeletingABankPaymentReopensTheTransaction(): void {
+		$a = $this->invoice('100');
+		$b = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('120.00', $a->getNumber(), 'D1')));
+		$payments = Server::get(PaymentService::class);
+		$payments->delete(self::USER, $this->companyId, (int)$payments->list(self::USER, $this->companyId, $a->getId())[0]->getId());
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
+		$open = $this->bank->entries(self::USER, $this->companyId, 'open');
+		self::assertCount(1, $open);
+		self::assertCount(0, $this->bank->entries(self::USER, $this->companyId, 'booked'));
+
+		// Split over two invoices: only as a whole
+		$this->bank->confirm(self::USER, $this->companyId, $open[0]['id'], [['documentId' => $a->getId(), 'amount' => '70'], ['documentId' => $b->getId(), 'amount' => '50']]);
+		try {
+			$payments->delete(self::USER, $this->companyId, (int)$payments->list(self::USER, $this->companyId, $a->getId())[0]->getId());
+			self::fail('Part of a bank transaction deleted');
+		} catch (FinalizationException $e) {
+			self::assertSame('bank_payment', $e->reason);
+		}
+		$this->bank->reopen(self::USER, $this->companyId, $open[0]['id']);
+		self::assertSame('open', $this->reload($b)->getPaymentStatus());
+	}
+
+	public function testBookedReceiptShowsWhatIsNotAssigned(): void {
+		$a = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('500.00', 'x', 'U1', 'Fremd')));
+		$id = $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id'];
+		$this->bank->confirm(self::USER, $this->companyId, $id, [['documentId' => $a->getId(), 'amount' => '120']]);
+		self::assertSame(38000, $this->bank->entries(self::USER, $this->companyId, 'booked')[0]['unassigned']);
+	}
+
+	/**
+	 * Two processes book the same transaction. Both start while this process
+	 * holds the company's lock, so both are past every check made before it.
+	 */
+	public function testConcurrentConfirmationsBookOnce(): void {
+		$db = Server::get(IDBConnection::class);
+		if ($db->getDatabaseProvider() === IDBConnection::PLATFORM_SQLITE) {
+			self::markTestSkipped('SQLite has no row locks');
+		}
+		$a = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('50.00', 'x', 'C1', 'Fremd')));
+		$id = $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id'];
+		$procs = $outputs = [];
+		$db->beginTransaction();
+		try {
+			Server::get(AuditLogService::class)->lock($this->companyId);
+			foreach ([0, 1] as $i) {
+				$procs[$i] = proc_open([PHP_BINARY, __DIR__ . '/../Fixtures/confirm.php', self::USER, (string)$this->companyId, (string)$id, (string)$a->getId()],
+					[1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $outputs[$i]);
+			}
+			sleep(4);
+		} finally {
+			$db->commit();
+		}
+		$results = [];
+		foreach ($procs as $i => $proc) {
+			$results[] = trim(stream_get_contents($outputs[$i][1]) . stream_get_contents($outputs[$i][2]));
+			proc_close($proc);
+		}
+		sort($results);
+		self::assertSame(['bank_entry_status', 'booked'], $results);
+		self::assertSame(5000, $this->reload($a)->getPaidTotal());
 	}
 }

@@ -274,13 +274,17 @@ fingerprint, with a running number for identical transactions in one file)
 or possibly imported before in another format: same bank account, booking
 day and amount and the same counterparty IBAN (or name), each stored entry
 explaining at most one transaction. Possible duplicates are left out unless
-the user ticks them (`skip` on the real import).
+the user ticks them (`skip` on the real import; without `skip`, as from the
+API, they are left out and reported).
 
 Return debits: an outgoing statement entry whose EndToEndId (or text) names
 a collected item and covers its amount is booked on import as a negative
 `direct_debit` payment with the entry's fingerprint, and the item gets
 `returned_on`, which releases the invoice for a new file. Undoing the entry
-deletes the payment and clears `returned_on`.
+deletes the payment and clears `returned_on`. By the text alone it is booked
+only with a return keyword or reason code and a fee up to 50 EUR; otherwise the
+open entry offers it (`returnOf`, `bookReturnDebit()`). Statements are processed
+oldest first, so that the credit comes before its return.
 
 The ISO reason code (`RtrInf/Rsn/Cd` in CAMT, otherwise a known code such as
 MD06 in the text) is stored on the entry and the returned item. The return

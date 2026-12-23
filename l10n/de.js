@@ -1927,6 +1927,14 @@ OC.L10N.register(
  "Only letters, digits, spaces and hyphens": "Nur Buchstaben, Ziffern, Leerzeichen und Bindestriche",
  "Costs per vehicle": "Kosten je Fahrzeug",
  "without a vehicle": "ohne Fahrzeug",
- "Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.": "Gebuchte Ausgaben mit Kennzeichen und alle übrigen Kfz-Kosten, ohne abziehbare Vorsteuer und ohne Privatanteil. Abschreibungen sind nicht enthalten."
+ "Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.": "Gebuchte Ausgaben mit Kennzeichen und alle übrigen Kfz-Kosten, ohne abziehbare Vorsteuer und ohne Privatanteil. Abschreibungen sind nicht enthalten.",
+ "No collected direct debit fits this transaction.": "Zu diesem Umsatz passt keine eingezogene Lastschrift.",
+ "This payment comes from a bank transaction. Undo it in the bank view: Booked, Undo booking.": "Diese Zahlung stammt aus einem Bankumsatz. Sie lässt sich in der Bankansicht unter „Gebucht“ mit „Buchung rückgängig machen“ zurücknehmen.",
+ "Book as return debit": "Als Rücklastschrift buchen",
+ "Return debit booked": "Rücklastschrift gebucht",
+ "The direct debit of this invoice was returned on {date}. If this is the credit of that direct debit, ignore the transaction.": "Die Lastschrift zu dieser Rechnung wurde am {date} zurückgegeben. Falls dies die Gutschrift dieser Lastschrift ist, bitte den Umsatz ignorieren.",
+ "Book this transaction as the return of the direct debit for {numbers}? The invoice is then open again, and the fee of {fee} becomes a draft expense.": "Diesen Umsatz als Rücklastschrift zu {numbers} buchen? Die Rechnung ist danach wieder offen, und die Gebühr von {fee} wird als Ausgabenentwurf angelegt.",
+ "Book this transaction as the return of the direct debit for {numbers}? The invoice is then open again.": "Diesen Umsatz als Rücklastschrift zu {numbers} buchen? Die Rechnung ist danach wieder offen.",
+ "Still in use, archived instead": "Wird noch verwendet und wurde daher archiviert"
 },
 "nplurals=2; plural=(n != 1);");

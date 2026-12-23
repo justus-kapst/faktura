@@ -254,9 +254,8 @@ export const api = {
 			if (mapping) {
 				form.append('saveMapping', saveMapping ? '1' : '0')
 			}
-			if (skip.length) {
-				form.append('skip', JSON.stringify(skip))
-			}
+			// Also when empty: without it the server leaves out all possible duplicates
+			form.append('skip', JSON.stringify(skip))
 			return request('post', `/companies/${companyId}/bank/imports`, form)
 		},
 		/**
@@ -272,6 +271,7 @@ export const api = {
 		entries: (companyId, status) => request('get', `/companies/${companyId}/bank/entries`, undefined, { status }),
 		openDocuments: (companyId) => request('get', `/companies/${companyId}/bank/open-documents`),
 		confirm: (companyId, id, allocations) => request('post', `/companies/${companyId}/bank/entries/${id}/confirm`, { allocations }),
+		returnDebit: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/return-debit`),
 		ignore: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/ignore`),
 		reopen: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/reopen`),
 		csvMapping: (companyId, bankAccountId = null) => request('get', `/companies/${companyId}/bank/csv-mapping`, undefined, bankAccountId ? { bankAccountId } : undefined),

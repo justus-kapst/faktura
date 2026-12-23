@@ -38,7 +38,7 @@ Admins choose under **Administration settings → Faktura** which groups are off
 | Expenses | off | create, change, book, reverse, delete expenses, travel allowance, import receipts from Files |
 | Receipt inbox | off | list, create, change, delete and run IMAP/folder sources, test an IMAP login, list imported items |
 | Recurring invoices | off | create, change, delete schedules |
-| Bank | off | bank accounts, statement import (CSV, CAMT.053, MT940), booking and ignoring transactions |
+| Bank | off | bank accounts, statement import (CSV, CAMT), booking and ignoring transactions |
 | SEPA direct debit | off | mandates, direct debit runs and pain.008 files |
 | Exports | off | e-invoice XML (CII, ebInterface, UBL), DATEV/RZL export, cash-basis CSV |
 | Backup | off | backup settings, back up now, list and check stored backups (docs/backup.md) |

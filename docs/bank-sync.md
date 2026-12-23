@@ -107,7 +107,8 @@ connection is fetched once a day) needs Nextcloud's background jobs set to
   incoming payments are booked when the match is unambiguous:
   1. the number of exactly one open invoice is in the payment reference and
      the amount equals its open amount – or is lower and the full number
-     (with prefix) is there: partial payment;
+     (with prefix) is there: partial payment (for numbers without letters
+     only if the payer fits too);
   2. several invoice numbers whose open amounts add up to the amount
      exactly: booked on all of them;
   3. no number, but exactly one open invoice with exactly this amount whose
@@ -116,7 +117,9 @@ connection is fetched once a day) needs Nextcloud's background jobs set to
   Everything else (overpayments, several candidates, only a similar name, …)
   waits under *Bank → To assign*. Automatic bookings are shown as
   "automatically" and can be undone with *Undo booking*. Return debits of
-  your SEPA direct debits are recognised as with the file import.
+  your SEPA direct debits are recognised as with the file import. With
+  automatic booking off, or when the text does not clearly say so, use
+  *Book as return debit* under *Bank → To assign*.
 - After the daily run you get one notification per company, e.g.
   "3 payments assigned automatically, 1 to review".
 

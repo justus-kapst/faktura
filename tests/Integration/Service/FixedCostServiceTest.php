@@ -14,6 +14,7 @@ use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\FixedCostMapper;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\FixedCostService;
@@ -278,5 +279,36 @@ final class FixedCostServiceTest extends TestCase {
 
 		$this->fixedCosts->dismissSuggestion(self::USER, $this->companyId, $suggestions[0]['key']);
 		self::assertSame([], $this->fixedCosts->suggestions(self::USER, $this->companyId));
+	}
+
+	public function testTheImportPreviewDoesNotArchiveReceipts(): void {
+		$this->phone(['startDate' => self::day('+2 days')]);
+		// The receipt is there and the debit comes early: the import would book the expense
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierVatId' => 'ATU62895905', 'issueDate' => self::day('-1 day'), 'total' => '29.90', 'invoiceNumber' => 'A1-6',
+		]);
+		self::assertFalse($result['booked']);
+		$csv = "Datum;Betrag;Name;IBAN\n" . self::day('-1 day') . ";-29,90;A1 Telekom Austria AG;AT483200000012345864\n";
+		$mapping = ['dateFormat' => 'Y-m-d', 'columns' => ['bookingDate' => 'Datum', 'amount' => 'Betrag', 'counterpartyName' => 'Name', 'counterpartyIban' => 'IBAN']];
+		$before = $this->files();
+		$rows = Server::get(BankImportService::class)->preview(self::USER, $this->companyId, $csv, $mapping)['rows'];
+		self::assertTrue($rows[0]['booked']);
+		self::assertSame($before, $this->files(), 'a preview leaves no files behind');
+
+		Server::get(BankImportService::class)->import(self::USER, $this->companyId, 'k.csv', $csv, $mapping);
+		self::assertCount(count($before) + 1, $this->files(), 'the import books and archives the receipt');
+	}
+
+	/** @return list<string> paths of all files the app stored */
+	private function files(): array {
+		$list = static function (\OCP\Files\Folder $folder) use (&$list): array {
+			$out = [];
+			foreach ($folder->getDirectoryListing() as $node) {
+				array_push($out, ...($node instanceof \OCP\Files\Folder ? $list($node) : [$node->getPath()]));
+			}
+			return $out;
+		};
+		$home = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		return $home->nodeExists('Faktura') ? $list($home->get('Faktura')) : [];
 	}
 }
