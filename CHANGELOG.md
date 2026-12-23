@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - A payment amount such as "1.200" is refused instead of taken as 1.20, since a cash payment in the book cannot be deleted.
 - Refunds of a credit note can be recorded at the credit note.
 - Income without VAT is shown separately: field 48 (DE) or KZ 020 (AT) in the VAT return, income at the German zero rate (§ 12 Abs. 3 UStG, e.g. photovoltaics) in field 87, and in the Anlage EÜR in the field for tax-free income instead of the one for income subject to VAT. For this, the VAT of a payment is split per rate in the cash-basis summary, rounded as in the VAT return.
+- Invoice list: "Open", "Of which overdue" and the filters of the same name count the invoices of all years. The chosen year applies to the rest of the list.
 
 ### Fixed
 - Requests that store files at the same moment (e.g. several receipts recorded by an automation) no longer fail with "locked", and two companies with the same archive folder and the same file name can no longer overwrite each other's file.
@@ -22,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Booking export: return debits (negative payments) and refunds from suppliers (negative expense lines) were exported on the wrong side, as if the money had moved in the usual direction.
 - Accounting export to EKR: revenue with 4.9 % VAT has an account of its own.
 - Negative lines (discounts) had two minus signs on credit notes, and a negative price in e-invoices, which is not allowed there. The e-invoice now has a negative quantity instead.
+- Invoice list: a late answer no longer shows the entries of another year or filter.
 
 ## [0.7.2] - 2026-12-23
 
