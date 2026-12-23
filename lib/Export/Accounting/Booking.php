@@ -28,7 +28,7 @@ final class Booking {
 	 * @param bool $openItem the contra account is a personal account whose open item this booking creates (RZL OP number)
 	 * @param bool $revenue the contra account is a revenue account (cash income)
 	 * @param string $taxType output | input | none
-	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | not_taxable | non_deductible
+	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | zero_rate | not_taxable | non_deductible
 	 */
 	public function __construct(
 		public readonly string $kind,

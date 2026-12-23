@@ -16,7 +16,6 @@ use OCP\AppFramework\Http\Attribute\NoAdminRequired;
 use OCP\AppFramework\Http\Attribute\NoCSRFRequired;
 use OCP\AppFramework\Http\Attribute\OpenAPI;
 use OCP\AppFramework\Http\DataDownloadResponse;
-use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use OCP\IUserSession;
@@ -82,13 +81,9 @@ class CashBookController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/cash-book/receipts')]
 	public function upload(int $companyId): Response {
 		$file = $this->request->getUploadedFile('file');
-		if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_uploaded_file((string)$file['tmp_name'])) {
-			// Mostly a file above the upload limit of the server; PHP drops it without a trace
-			$message = 'The file did not arrive. It may be too large.';
-			return new JSONResponse(['error' => 'validation', 'message' => $message, 'fields' => ['filePath' => $message]], Http::STATUS_UNPROCESSABLE_ENTITY);
-		}
+		$arrived = is_array($file) && ($file['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && is_uploaded_file((string)$file['tmp_name']);
 		return $this->handle(fn (): array => $this->cashBook->storeReceipt(
-			$this->userId(), $companyId, (string)$file['name'], (string)file_get_contents((string)$file['tmp_name']),
+			$this->userId(), $companyId, (string)($file['name'] ?? ''), $arrived ? (string)file_get_contents((string)$file['tmp_name']) : null,
 		), Http::STATUS_CREATED);
 	}
 

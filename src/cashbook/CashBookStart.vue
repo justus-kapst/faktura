@@ -7,6 +7,13 @@
 <template>
 	<div class="fk-dialog__empty cash-start">
 		<template v-if="owner">
+			<NcNoteCard type="warning" :heading="t('faktura', 'This is a cash book, not a cash register')">
+				<p>{{ t('faktura', 'It has no checkout and does not replace a cash register.') }}</p>
+				<p v-if="registerRules">
+					{{ registerRules }}
+				</p>
+				<p>{{ t('faktura', 'If you are not sure whether this applies to you, ask your tax advisor.') }}</p>
+			</NcNoteCard>
 			<p>{{ t('faktura', 'Count the cash box and enter what was in it at the start of the day. Cash payments and cash expenses recorded since that day are taken over.') }}</p>
 			<form class="cash-start__form" @submit.prevent="ask">
 				<NcTextField
@@ -39,9 +46,10 @@
 					<li><strong>{{ t('faktura', 'In the cash box at the start of {date}: {amount}', { date: formatDate(form.startDate), amount: formatMoney(amountCents(form.openingBalance), currency) }) }}</strong></li>
 					<li>{{ t('faktura', 'Everything paid in cash from that day on is added to it or taken from it.') }}</li>
 					<li>{{ t('faktura', 'Day and amount cannot be changed later.') }}</li>
+					<li>{{ t('faktura', 'The cash book does not replace a cash register.') }}</li>
 				</ul>
 			</ConfirmDialog>
-			<p>{{ t('faktura', 'Both cannot be changed later. This is a cash book, not a cash register: there is no checkout for customers.') }}</p>
+			<p>{{ t('faktura', 'Both cannot be changed later.') }}</p>
 		</template>
 		<p v-else>
 			{{ t('faktura', 'No cash book yet. An owner of the company can start it.') }}
@@ -51,7 +59,7 @@
 
 <script setup>
 import { t } from '@nextcloud/l10n'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
@@ -65,6 +73,8 @@ import { amountCents, parseAmount } from '../money.js'
 const props = defineProps({
 	companyId: { type: Number, required: true },
 	owner: { type: Boolean, default: false },
+	/** country of the company, decides which rules are named */
+	countryCode: { type: String, default: '' },
 	today: { type: String, required: true },
 	currency: { type: String, required: true },
 })
@@ -76,6 +86,11 @@ const errors = ref({})
 const message = ref('')
 const busy = ref(false)
 const confirming = ref(false)
+
+const registerRules = computed(() => ({
+	AT: t('faktura', 'Austria: a cash register with a signature (RKSV) is generally required from an annual turnover of 15,000 euros if more than 7,500 euros of it is paid in cash (net, § 131b BAO). Every cash sale needs a receipt.'),
+	DE: t('faktura', 'Germany: anyone who uses an electronic cash register needs a certified technical security device (TSE, § 146a AO). Faktura has none.'),
+})[props.countryCode] ?? '')
 
 /** Start and opening balance are final, so they are shown once more */
 function ask() {
@@ -111,6 +126,10 @@ async function start() {
 
 .cash-start p {
 	max-width: 60ch;
+}
+
+.cash-start :deep(.notecard) {
+	text-align: start;
 }
 
 .cash-start__form {

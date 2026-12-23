@@ -30,7 +30,7 @@ final class AccountingSettings {
 	public const CHARTS = ['DE' => ['SKR03', 'SKR04'], 'AT' => ['EKR']];
 
 	/** Revenue cases besides the standard rates (see BookingCollector) */
-	public const REVENUE_CASES = ['ic_supply', 'export', 'rc_eu', 'rc_domestic', 'small_business', 'exempt', 'not_taxable'];
+	public const REVENUE_CASES = ['ic_supply', 'export', 'rc_eu', 'rc_domestic', 'small_business', 'exempt', 'zero_rate', 'not_taxable'];
 
 	private const DEFAULTS = [
 		'SKR03' => [
@@ -38,7 +38,7 @@ final class AccountingSettings {
 			'private_deposit' => '1890', 'cash_transit' => '1360', 'cash_surplus' => '2709', 'cash_shortage' => '2309',
 			'revenue_19' => '8400', 'revenue_7' => '8300', 'revenue_ic_supply' => '8125', 'revenue_export' => '8120',
 			'revenue_rc_eu' => '8336', 'revenue_rc_domestic' => '8337', 'revenue_small_business' => '8195',
-			'revenue_exempt' => '8100', 'revenue_not_taxable' => '8338',
+			'revenue_exempt' => '8100', 'revenue_zero_rate' => '8290', 'revenue_not_taxable' => '8338',
 			'expense_goods' => '3200', 'expense_subcontractors' => '3100', 'expense_staff' => '4100',
 			'expense_depreciation' => '4830', 'expense_low_value_assets' => '4855', 'expense_maintenance' => '4260',
 			'expense_travel' => '4670', 'expense_vehicle' => '4500', 'expense_rent' => '4210',
@@ -52,7 +52,7 @@ final class AccountingSettings {
 			'private_deposit' => '2180', 'cash_transit' => '1460', 'cash_surplus' => '4839', 'cash_shortage' => '6969',
 			'revenue_19' => '4400', 'revenue_7' => '4300', 'revenue_ic_supply' => '4125', 'revenue_export' => '4120',
 			'revenue_rc_eu' => '4336', 'revenue_rc_domestic' => '4337', 'revenue_small_business' => '4185',
-			'revenue_exempt' => '4100', 'revenue_not_taxable' => '4338',
+			'revenue_exempt' => '4100', 'revenue_zero_rate' => '4290', 'revenue_not_taxable' => '4338',
 			'expense_goods' => '5200', 'expense_subcontractors' => '5900', 'expense_staff' => '6000',
 			'expense_depreciation' => '6220', 'expense_low_value_assets' => '6260', 'expense_maintenance' => '6335',
 			'expense_travel' => '6670', 'expense_vehicle' => '6500', 'expense_rent' => '6310',

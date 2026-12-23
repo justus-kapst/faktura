@@ -95,7 +95,7 @@ class CashEntry extends Entity implements \JsonSerializable {
 		$this->addType('createdAt', 'integer');
 	}
 
-	/** @return list<array{rate_e6: int, net: int, tax: int}> */
+	/** @return list<array{rate_e6: int, net: int, tax: int, category?: string}> */
 	public function taxRows(): array {
 		$rows = json_decode((string)$this->taxes, true);
 		return is_array($rows) ? array_values($rows) : [];

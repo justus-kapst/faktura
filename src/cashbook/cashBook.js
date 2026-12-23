@@ -2,9 +2,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getCanonicalLocale, t } from '@nextcloud/l10n'
+import { formatDecimal } from '../format.js'
 
 /** Notes and coins in cents (EUR), as in CashBookService::DENOMINATIONS */
 export const DENOMINATIONS = [50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1]
+
+/**
+ * Options for the VAT rate of an entry
+ *
+ * @param {string[]} rates from the server: "0" is without VAT, "zero" the zero rate (DE)
+ * @return {{value: string, label: string}[]}
+ */
+export function vatRateOptions(rates) {
+	const special = {
+		0: rates.includes('zero') ? t('faktura', 'tax-exempt, without VAT') : t('faktura', 'without VAT'),
+		zero: t('faktura', '0 % (zero rate, e.g. photovoltaics)'),
+	}
+	return rates.map((rate) => ({ value: rate, label: special[rate] ?? formatDecimal(rate, 0) + ' %' }))
+}
 
 /**
  * Entries that can be made by hand

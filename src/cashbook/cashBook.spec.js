@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { countedTotal, DENOMINATIONS, entryTypes, filterEntries, monthLabel, periodWarning, proposedDate, requestIds, typeLabel } from './cashBook.js'
+import { countedTotal, DENOMINATIONS, entryTypes, filterEntries, monthLabel, periodWarning, proposedDate, requestIds, typeLabel, vatRateOptions } from './cashBook.js'
 
 describe('cash book helpers', () => {
 	it('adds up notes and coins', () => {
@@ -48,6 +48,11 @@ describe('cash book helpers', () => {
 		expect(periodWarning({ ...entry, type: 'to_bank' }, '2027-01-05')).toBe('')
 		expect(periodWarning(entry, '2027-01-05')).toContain('another year')
 		expect(periodWarning({ ...entry, date: '2026-11-30' }, '2026-12-01')).toContain('VAT return')
+	})
+
+	it('tells the zero rate from income without VAT', () => {
+		expect(vatRateOptions(['19', '0', 'zero']).map((o) => o.label)).toEqual(['19 %', 'tax-exempt, without VAT', '0 % (zero rate, e.g. photovoltaics)'])
+		expect(vatRateOptions(['20', '0']).map((o) => o.label)).toEqual(['20 %', 'without VAT'])
 	})
 
 	it('keeps the request id for the same data only', () => {

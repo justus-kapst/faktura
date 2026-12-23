@@ -127,9 +127,8 @@ import AppDialog from '../components/AppDialog.vue'
 import DiscardDialog from '../components/DiscardDialog.vue'
 import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { formatMoney } from '../dunning.js'
-import { formatDecimal } from '../format.js'
 import { amountCents, centsToDecimal, parseAmount } from '../money.js'
-import { countedTotal, DENOMINATIONS, requestIds } from './cashBook.js'
+import { countedTotal, DENOMINATIONS, requestIds, vatRateOptions } from './cashBook.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -168,10 +167,7 @@ const total = computed(() => {
 })
 const difference = computed(() => total.value === null || expectedNow.value === null ? null : total.value - expectedNow.value)
 
-const rateOptions = computed(() => props.vatRates.map((rate) => ({
-	value: rate,
-	label: rate === '0' ? t('faktura', 'without VAT') : formatDecimal(rate, 0) + ' %',
-})))
+const rateOptions = computed(() => vatRateOptions(props.vatRates))
 
 const buttons = computed(() => [
 	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => close() },

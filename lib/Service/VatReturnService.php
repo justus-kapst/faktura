@@ -57,7 +57,7 @@ class VatReturnService {
 		// Cash income without an invoice is taxed on the day it was taken, with both methods
 		foreach ($this->cashEntries->findProfitAndLoss($companyId, $from, $to) as $e) {
 			foreach ($e->getType() === CashTypes::INCOME ? $e->taxRows() : [] as $t) {
-				$rows[] = ['number' => $e->getNumber(), 'type' => CashTypes::INCOME, 'date' => $e->getEntryDate(), 'category' => $t['rate_e6'] > 0 ? 'S' : 'E',
+				$rows[] = ['number' => $e->getNumber(), 'type' => CashTypes::INCOME, 'date' => $e->getEntryDate(), 'category' => $t['rate_e6'] > 0 ? 'S' : $t['category'] ?? 'E',
 					'rate_e6' => $t['rate_e6'], 'base' => $t['net'], 'tax' => $t['tax'], 'paid' => null, 'gross_total' => 0, 'buyer_country' => $company->getCountryCode()];
 			}
 		}

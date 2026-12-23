@@ -1782,7 +1782,6 @@ OC.L10N.register(
  "Cash report (PDF)": "Kassenbericht (PDF)",
  "Reason": "Grund",
  "Reason: {reason}": "Grund: {reason}",
- "Both cannot be changed later. This is a cash book, not a cash register: there is no checkout for customers.": "Beides lässt sich später nicht ändern. Das ist ein Kassenbuch, keine Registrierkasse: Es gibt keinen Kassiervorgang für Kundschaft.",
  "What to do with the difference?": "Was soll mit der Differenz geschehen?",
  "Book it as takings of the day": "Als Tageseinnahme buchen",
  "Only for sales to many unknown customers who all pay cash. Otherwise every sale has to be recorded on its own.": "Nur bei Verkäufen an viele unbekannte Personen, die alle bar zahlen. Sonst muss jeder Verkauf einzeln erfasst werden.",
@@ -1889,6 +1888,16 @@ OC.L10N.register(
  "Totals per category": "Summen je Kategorie",
  "Invoices and credit notes": "Rechnungen und Gutschriften",
  "Vehicle": "Fahrzeug",
- "At most 20 characters": "Höchstens 20 Zeichen"
+ "At most 20 characters": "Höchstens 20 Zeichen",
+ "0 % (zero rate, e.g. photovoltaics)": "0 % (Nullsteuersatz, z. B. Photovoltaik)",
+ "tax-exempt, without VAT": "steuerfrei, ohne Umsatzsteuer",
+ "Revenue 0 % (zero rate, § 12 (3) UStG)": "Erlöse 0 % (Nullsteuersatz, § 12 Abs. 3 UStG)",
+ "This is a cash book, not a cash register": "Das ist ein Kassenbuch, keine Registrierkasse",
+ "It has no checkout and does not replace a cash register.": "Es hat keinen Kassiervorgang und ersetzt keine Registrierkasse.",
+ "If you are not sure whether this applies to you, ask your tax advisor.": "Wenn unklar ist, ob das auf den Betrieb zutrifft, bitte die Steuerberatung fragen.",
+ "The cash book does not replace a cash register.": "Das Kassenbuch ersetzt keine Registrierkasse.",
+ "Both cannot be changed later.": "Beides lässt sich später nicht ändern.",
+ "Austria: a cash register with a signature (RKSV) is generally required from an annual turnover of 15,000 euros if more than 7,500 euros of it is paid in cash (net, § 131b BAO). Every cash sale needs a receipt.": "Österreich: Eine Registrierkasse mit Signatur (RKSV) ist in der Regel Pflicht, wenn der Jahresumsatz 15.000 Euro und die Barumsätze 7.500 Euro übersteigen (netto, § 131b BAO). Für jeden Barverkauf ist ein Beleg nötig.",
+ "Germany: anyone who uses an electronic cash register needs a certified technical security device (TSE, § 146a AO). Faktura has none.": "Deutschland: Wer eine elektronische Registrierkasse verwendet, braucht eine zertifizierte technische Sicherheitseinrichtung (TSE, § 146a AO). Faktura hat keine."
 },
 "nplurals=2; plural=(n != 1);");

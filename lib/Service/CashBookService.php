@@ -61,6 +61,8 @@ class CashBookService {
 	/** Notes and coins in cents (EUR) */
 	public const DENOMINATIONS = [50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20, 10, 5, 2, 1];
 
+	/** Input of the zero rate, "0" is income without VAT */
+	private const ZERO_RATE = 'zero';
 	private const EARLIEST_START = '2021-01-01';
 
 	public function __construct(
@@ -356,7 +358,7 @@ class CashBookService {
 			$counted = $v->cents('counted');
 		}
 		$bookAs = $v->oneOf('bookAs', ['none', CashTypes::DIFFERENCE, CashTypes::INCOME], 'none');
-		$rate = $bookAs === CashTypes::INCOME ? $this->vatRate($v, 'vatRate', $companyId, $date) : 0;
+		$rate = $bookAs === CashTypes::INCOME ? $this->vatRate($v, 'vatRate', $companyId, $date) : ['rate_e6' => 0];
 		$note = $v->string('note', false, 255);
 		$shown = $v->has('expected') ? $v->cents('expected') : null;
 		$v->throwIfInvalid();
@@ -535,7 +537,7 @@ class CashBookService {
 			$put([
 				$e['number'], $e['date'], CashTypes::label($e['type'], $e['direction']), $e['expenseId'] !== null ? implode(', ', array_map(self::categoryLabel(...), $e['categories'])) : '', $text($e['text']), $text($e['receiptNumber']),
 				$e['direction'] === 'in' ? $money($e['amount']) : '', $e['direction'] === 'out' ? $money(-$e['amount']) : '', $money($e['balance']),
-				implode(' | ', array_map(static fn (array $t): string => str_replace('.', ',', ScaledDecimal::toString($t['rateE6'])) . ' %: ' . $money($t['net']) . ' / ' . $money($t['tax']), $e['taxes'])),
+				implode(' | ', array_map(static fn (array $t): string => str_replace('.', ',', ScaledDecimal::toString($t['rateE6'])) . (isset($t['category']) ? ' % (Nullsteuersatz): ' : ' %: ') . $money($t['net']) . ' / ' . $money($t['tax']), $e['taxes'])),
 				$money(array_sum(array_column($e['taxes'], 'tax'))), $e['reversesId'] !== null ? $numbers[$e['reversesId']] ?? '' : '', $text($e['reason']),
 				(new DateTimeImmutable('@' . $e['createdAt']))->setTimezone(new DateTimeZone(LocalDate::TIMEZONE))->format('Y-m-d H:i:s'), $text($e['createdBy']), (string)$e['fileSha256'], $e['contentHash'],
 			]);
@@ -552,8 +554,12 @@ class CashBookService {
 	 *
 	 * @return array{path: string, name: string}
 	 */
-	public function storeReceipt(string $userId, int $companyId, string $name, string $content): array {
+	public function storeReceipt(string $userId, int $companyId, string $name, ?string $content): array {
 		$this->access->requireEditor($userId, $companyId);
+		if ($content === null) {
+			// Mostly a file above the upload limit of the server; PHP drops it without a trace
+			throw new ValidationException(['filePath' => 'The file did not arrive. It may be too large.']);
+		}
 		if ($content === '' || strlen($content) > InboundInvoiceReader::MAX_BYTES) {
 			throw new ValidationException(['filePath' => 'Invalid file size']);
 		}
@@ -675,7 +681,7 @@ class CashBookService {
 			$single = !is_array($input['lines'] ?? null);
 			foreach ($this->lines($v, $input) as $i => $line) {
 				$lv = new Validator($line);
-				$parts[] = ['amount' => $lv->cents('amount', 1), 'rate' => isset($v->errors()['date']) ? 0 : $this->vatRate($lv, 'vatRate', $companyId, $date)];
+				$parts[] = ['amount' => $lv->cents('amount', 1), 'rate' => isset($v->errors()['date']) ? ['rate_e6' => 0] : $this->vatRate($lv, 'vatRate', $companyId, $date)];
 				foreach ($lv->errors() as $field => $message) {
 					$v->addError($single ? $field : 'lines.' . $i . '.' . $field, $message);
 				}
@@ -727,45 +733,51 @@ class CashBookService {
 	}
 
 	/**
-	 * @param list<array{amount: int, rate: int}> $parts gross cents, rate ×10^6
-	 * @return list<array{rate_e6: int, net: int, tax: int}>
+	 * @param list<array{amount: int, rate: array{rate_e6: int, category?: string}}> $parts gross cents and rate, see vatRate()
+	 * @return list<array{rate_e6: int, net: int, tax: int, category?: string}>
 	 */
 	private static function splitRates(array $parts): array {
 		return VatSplit::byRate(array_map(static function (array $p): array {
-			$split = ExpenseCalculator::split($p['amount'], $p['rate'], true);
-			return ['rate_e6' => $p['rate'], 'net' => $split['net'], 'tax' => $split['tax']];
+			$split = ExpenseCalculator::split($p['amount'], $p['rate']['rate_e6'], true);
+			return $p['rate'] + ['net' => $split['net'], 'tax' => $split['tax']];
 		}, $parts));
 	}
 
-	/** @return list<string> VAT rates for cash income on that day, the usual one first */
+	/** @return list<string> VAT rates for cash income on that day, the usual one first; "0" is without VAT, "zero" the zero rate */
 	private function vatRates(int $companyId, string $date): array {
 		$company = $this->companies->find($companyId);
 		if ($company->getSmallBusiness()) {
 			return ['0'];
 		}
 		$rates = [];
-		foreach ($this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable($date)) as $rate) {
+		$country = $this->countries->get($company->getCountryCode());
+		foreach ($country->getVatRates(new DateTimeImmutable($date)) as $rate) {
 			if ($rate->category === 'S') {
 				$rates[] = $rate->rate;
 			}
 		}
-		return array_values(array_unique([...$rates, '0']));
+		$rates = array_values(array_unique([...$rates, '0']));
+		// Only where the VAT return tells the zero rate from exempt income
+		return $country->getVatReturnField(VatSplit::ZERO_RATED, 0, $company->getCountryCode()) !== null ? [...$rates, self::ZERO_RATE] : $rates;
 	}
 
-	/** @return int VAT rate ×10^6 of the input; must be given, except by small businesses */
-	private function vatRate(Validator $v, string $field, int $companyId, string $date): int {
+	/** @return array{rate_e6: int, category?: string} VAT rate of the input; must be given, except by small businesses */
+	private function vatRate(Validator $v, string $field, int $companyId, string $date): array {
 		$rates = $this->vatRates($companyId, $date);
 		if (!$v->has($field)) {
 			if ($rates !== ['0']) {
 				$v->addError($field, 'Required');
 			}
-			return 0;
+			return ['rate_e6' => 0];
 		}
-		$rate = $v->decimalE6($field, true);
-		if ($rate !== null && !in_array($rate, array_map(ScaledDecimal::toInt(...), $rates), true)) {
+		$zero = $v->string($field) === self::ZERO_RATE;
+		$rate = $zero ? 0 : $v->decimalE6($field, true);
+		$allowed = $zero ? in_array(self::ZERO_RATE, $rates, true)
+			: in_array($rate, array_map(ScaledDecimal::toInt(...), array_diff($rates, [self::ZERO_RATE])), true);
+		if ($rate !== null && !$allowed) {
 			$v->addError($field, 'This VAT rate does not apply on that day');
 		}
-		return $rate ?? 0;
+		return ['rate_e6' => $rate ?? 0] + ($zero ? ['category' => VatSplit::ZERO_RATED] : []);
 	}
 
 	/**
@@ -954,7 +966,7 @@ class CashBookService {
 		$summary = [];
 		foreach ($taxes as $direction => $list) {
 			foreach (VatSplit::byRate($direction === 'in' ? $list : VatSplit::negate($list)) as $row) {
-				$summary[] = ['direction' => $direction, 'rateE6' => $row['rate_e6'], 'net' => $row['net'], 'tax' => $row['tax']];
+				$summary[] = ['direction' => $direction, 'rateE6' => $row['rate_e6'], 'net' => $row['net'], 'tax' => $row['tax']] + array_intersect_key($row, ['category' => 1]);
 			}
 		}
 		return [
@@ -1097,7 +1109,7 @@ class CashBookService {
 			// A reversal is shown in the column of the entry it takes back, with a minus
 			'direction' => ($e->getAmount() > 0) !== $isReversal ? 'in' : 'out',
 			'balance' => $balance,
-			'taxes' => array_map(static fn (array $r): array => ['rateE6' => $r['rate_e6'], 'net' => $r['net'], 'tax' => $r['tax']], $e->taxRows()),
+			'taxes' => array_map(static fn (array $r): array => ['rateE6' => $r['rate_e6'], 'net' => $r['net'], 'tax' => $r['tax']] + array_intersect_key($r, ['category' => 1]), $e->taxRows()),
 			'documentId' => $e->getDocumentId(), 'expenseId' => $e->getExpenseId(), 'reversesId' => $e->getReversesId(), 'reversed' => $reversed, 'reason' => $e->getReason(),
 			'hasFile' => $e->getFileId() !== null, 'createdBy' => $e->getCreatedBy(), 'createdAt' => $e->getCreatedAt(), 'contentHash' => $e->getContentHash(), 'fileSha256' => $e->getFileSha256(),
 		];

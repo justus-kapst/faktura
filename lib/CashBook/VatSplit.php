@@ -9,9 +9,14 @@ namespace OCA\Faktura\CashBook;
 
 /**
  * VAT rates and amounts contained in a cash movement. They are stored with
- * the entry, so the book keeps showing what was recorded.
+ * the entry, so the book keeps showing what was recorded. A row of the zero
+ * rate (DE § 12 Abs. 3 UStG) has the category ZERO_RATED; any other row with
+ * 0 % is income without VAT.
  */
 final class VatSplit {
+	/** VAT category code of EN 16931 */
+	public const ZERO_RATED = 'Z';
+
 	/**
 	 * Share of a payment in the VAT breakdown of its document. The parts add
 	 * up to the payment exactly; rounding differences go to the last row.
@@ -43,28 +48,29 @@ final class VatSplit {
 	}
 
 	/**
-	 * Sums rows of the same rate.
+	 * Sums rows of the same rate and category.
 	 *
-	 * @param list<array{rate_e6: int, net: int, tax: int}> $rows
-	 * @return list<array{rate_e6: int, net: int, tax: int}> highest rate first
+	 * @param list<array{rate_e6: int, net: int, tax: int, category?: string}> $rows
+	 * @return list<array{rate_e6: int, net: int, tax: int, category?: string}> highest rate first
 	 */
 	public static function byRate(array $rows): array {
 		$sums = [];
 		foreach ($rows as $row) {
-			$sums[$row['rate_e6']] ??= ['rate_e6' => $row['rate_e6'], 'net' => 0, 'tax' => 0];
-			$sums[$row['rate_e6']]['net'] += $row['net'];
-			$sums[$row['rate_e6']]['tax'] += $row['tax'];
+			$key = $row['rate_e6'] . ($row['category'] ?? '');
+			$sums[$key] ??= array_replace($row, ['net' => 0, 'tax' => 0]);
+			$sums[$key]['net'] += $row['net'];
+			$sums[$key]['tax'] += $row['tax'];
 		}
-		krsort($sums);
-		return array_values($sums);
+		usort($sums, static fn (array $a, array $b): int => [$b['rate_e6'], $b['category'] ?? ''] <=> [$a['rate_e6'], $a['category'] ?? '']);
+		return $sums;
 	}
 
 	/**
-	 * @param list<array{rate_e6: int, net: int, tax: int}> $rows
-	 * @return list<array{rate_e6: int, net: int, tax: int}>
+	 * @param list<array{rate_e6: int, net: int, tax: int, category?: string}> $rows
+	 * @return list<array{rate_e6: int, net: int, tax: int, category?: string}>
 	 */
 	public static function negate(array $rows): array {
-		return array_map(static fn (array $r): array => ['rate_e6' => $r['rate_e6'], 'net' => -$r['net'], 'tax' => -$r['tax']], $rows);
+		return array_map(static fn (array $r): array => array_replace($r, ['net' => -$r['net'], 'tax' => -$r['tax']]), $rows);
 	}
 
 	/** Integer division, half away from zero. */

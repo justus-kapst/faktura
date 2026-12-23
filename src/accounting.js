@@ -58,6 +58,7 @@ function revenueLabel(key) {
 		rc_domestic: t('faktura', 'Domestic reverse charge'),
 		small_business: t('faktura', 'Small business revenue'),
 		exempt: t('faktura', 'Tax-exempt revenue'),
+		zero_rate: t('faktura', 'Revenue 0 % (zero rate, § 12 (3) UStG)'),
 		not_taxable: t('faktura', 'Not taxable here'),
 	}[key] ?? key
 }

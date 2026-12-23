@@ -92,7 +92,7 @@
 					<span v-else aria-hidden="true" />
 				</template>
 				<div v-if="withVat && vatRates.length > 1" class="cash-entry__wide cash-entry__split">
-					<NcButton v-if="lines.length < vatRates.length" variant="tertiary" @click="addLine">
+					<NcButton v-if="lines.length < rates.length" variant="tertiary" @click="addLine">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiPlus" />
 						</template>
@@ -173,9 +173,9 @@ import DiscardDialog from '../components/DiscardDialog.vue'
 import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { formatMoney } from '../dunning.js'
 import { e6ToDecimal, splitLine } from '../expenses.js'
-import { formatDecimal, inputDecimal } from '../format.js'
+import { inputDecimal } from '../format.js'
 import { amountCents, centsToDecimal, parseAmount, parseE6 } from '../money.js'
-import { entryTypes, monthLabel, periodWarning, requestIds, typeLabel } from './cashBook.js'
+import { entryTypes, monthLabel, periodWarning, requestIds, typeLabel, vatRateOptions } from './cashBook.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -224,10 +224,9 @@ const isExpense = computed(() => ['expense', 'refund'].includes(form.value.type)
 const withVat = computed(() => form.value.type === 'income' || isExpense.value)
 const lines = computed(() => withVat.value ? form.value.lines : form.value.lines.slice(0, 1))
 const split = computed(() => lines.value.length > 1)
-const rateOptions = computed(() => props.vatRates.map((rate) => ({
-	value: rate,
-	label: rate === '0' ? t('faktura', 'without VAT') : formatDecimal(rate, 0) + ' %',
-})))
+/** The zero rate matters for income only: a purchase has no input tax either way */
+const rates = computed(() => isExpense.value ? props.vatRates.filter((rate) => rate !== 'zero') : props.vatRates)
+const rateOptions = computed(() => vatRateOptions(rates.value))
 const title = computed(() => {
 	if (props.correct) {
 		return t('faktura', 'Correct {number}', { number: props.correct.number })
@@ -308,7 +307,7 @@ function corrected(entry) {
 		text: entry.text,
 		receiptNumber: entry.receiptNumber ?? '',
 		lines: entry.taxes.length > 0
-			? entry.taxes.map((x) => ({ amount: inputDecimal(centsToDecimal(x.net + x.tax)), vatRate: e6ToDecimal(x.rateE6) }))
+			? entry.taxes.map((x) => ({ amount: inputDecimal(centsToDecimal(x.net + x.tax)), vatRate: x.category === 'Z' ? 'zero' : e6ToDecimal(x.rateE6) }))
 			: [{ amount: inputDecimal(centsToDecimal(Math.abs(entry.amount))), vatRate: props.vatRates[0] }],
 	}
 }
@@ -328,7 +327,7 @@ function field(name) {
 /** One more amount, with the next VAT rate that is not used yet */
 function addLine() {
 	const used = form.value.lines.map((l) => l.vatRate)
-	form.value.lines.push({ amount: '', vatRate: props.vatRates.find((r) => !used.includes(r)) ?? props.vatRates[0] })
+	form.value.lines.push({ amount: '', vatRate: rates.value.find((r) => !used.includes(r)) ?? rates.value[0] })
 }
 
 /** @param {Event} event chosen file or photo */
@@ -424,6 +423,11 @@ watch(() => form.value.type, (type, before) => {
 	// The name of the kind was only the default text
 	if (form.value.text === typeLabel(before) || form.value.text === props.correct?.text) {
 		form.value.text = props.correct?.type === type ? props.correct.text : ''
+	}
+	for (const line of form.value.lines) {
+		if (!rates.value.includes(line.vatRate)) {
+			line.vatRate = '0'
+		}
 	}
 	// Without VAT there is one amount: the sum of what was entered
 	if (!withVat.value && form.value.lines.length > 1) {

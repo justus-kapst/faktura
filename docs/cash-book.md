@@ -4,7 +4,17 @@ Under **Payments → Cash book** a company keeps its cash book (Kassenbuch):
 every movement of cash with the balance after it, month by month.
 
 It is a **book, not a cash register**. There is no point of sale, no receipt
-printer and no TSE (DE) or RKSV signature (AT). Whether a business needs a cash register is up to its tax rules.
+printer and no TSE (DE) or RKSV signature (AT), and it does not replace a
+register where one is required. The start page says so and names the rule of
+the company's country:
+
+- AT: a register with a signature (RKSV) is generally required from an annual
+  turnover of EUR 15,000 if more than EUR 7,500 of it is paid in cash (net,
+  § 131b BAO). Every cash sale needs a receipt (§ 132a BAO).
+- DE: there is no general duty to have a register, but an electronic one needs
+  a TSE (§ 146a AO).
+
+Whether that applies to a business is a question for the tax advisor.
 
 ## Starting
 
@@ -42,8 +52,17 @@ their kind. The CSV has a column with the category.
 Cash income counts in the VAT return on its day (with both taxation methods),
 in the cash-basis summary, in the turnover of the small business limit and in
 the booking export. Allowed are the VAT rates of the country on that day and
-0 %; small businesses record without VAT. Income without VAT is shown in field
-48 (DE) or KZ 020 (AT) of the VAT return and separately in the Anlage EÜR.
+0 %; small businesses record without VAT. In the VAT return, two cases of 0 %
+have to be told apart in Germany, so the entry asks which one it is:
+
+| Choice | `vatRate` | VAT return | Account (SKR03 / SKR04) |
+|---|---|---|---|
+| tax-exempt, without VAT (e.g. § 4 UStG) | `0` | DE field 48, AT KZ 020 | 8100 / 4100 |
+| zero rate, only DE (§ 12 Abs. 3 UStG, e.g. photovoltaics) | `zero` | DE field 87 | 8290 / 4290 |
+
+The Anlage EÜR has no field of its own for the zero rate: both count as income
+without VAT there, not as income subject to VAT. The accounts can be changed
+in the settings.
 
 ## Rules
 

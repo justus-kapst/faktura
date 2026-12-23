@@ -70,6 +70,8 @@ test.beforeEach(async ({ page }) => {
 
 test('start: the amount is shown as it was understood and has to be confirmed', async ({ page }) => {
 	await openBook(page)
+	await expect(page.getByText('Das ist ein Kassenbuch, keine Registrierkasse')).toBeVisible()
+	await expect(page.getByText(/^Österreich: Eine Registrierkasse mit Signatur/)).toBeVisible()
 	const opening = page.getByRole('textbox', { name: 'Anfangsbestand' })
 	const start = page.getByRole('button', { name: 'Kassenbuch beginnen' })
 	await start.click()
@@ -82,6 +84,7 @@ test('start: the amount is shown as it was understood and has to be confirmed', 
 	await start.click()
 	const confirm = dialog(page, 'Kassenbuch beginnen?')
 	await expect(confirm.getByText(eur('1200,00'))).toBeVisible()
+	await expect(confirm.getByText('Das Kassenbuch ersetzt keine Registrierkasse.')).toBeVisible()
 	await confirm.getByRole('button', { name: 'Abbrechen' }).click()
 	await expect(opening).toHaveValue('1.200')
 	await start.click()

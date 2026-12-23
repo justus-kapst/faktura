@@ -66,7 +66,7 @@ number = digits of the invoice number).
 The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
 one account per key: money accounts, revenue per rate and per VAT case
 (intra-community supply, export, EU services, domestic reverse charge, small
-business, exempt, not taxable) and one expense account per category.
+business, exempt, German zero rate, not taxable) and one expense account per category.
 Switching the chart resets the accounts to its defaults. Only owners can
 change the settings.
 

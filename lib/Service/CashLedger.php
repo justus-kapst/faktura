@@ -264,7 +264,7 @@ class CashLedger {
 		]);
 	}
 
-	/** @param list<array{rate_e6: int, net: int, tax: int}> $rows */
+	/** @param list<array{rate_e6: int, net: int, tax: int, category?: string}> $rows */
 	public static function encodeTaxes(array $rows): ?string {
 		return $rows === [] ? null : CanonicalJson::encode($rows);
 	}

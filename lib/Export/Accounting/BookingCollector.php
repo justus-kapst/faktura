@@ -189,7 +189,7 @@ class BookingCollector {
 			if ($entry->getType() === CashTypes::INCOME) {
 				foreach ($entry->taxRows() as $t) {
 					$rate = ScaledDecimal::toString($t['rate_e6']);
-					$case = $t['rate_e6'] > 0 ? 'standard' : self::revenueCase('E', '', $company);
+					$case = $t['rate_e6'] > 0 ? 'standard' : self::revenueCase($t['category'] ?? 'E', '', $company);
 					$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', $rate) : 'revenue_' . $case;
 					$gross = $t['net'] + $t['tax'];
 					if ($gross === 0) {
@@ -262,6 +262,7 @@ class BookingCollector {
 			'AE' => $buyerCountry === $company->getCountryCode() ? 'rc_domestic' : 'rc_eu',
 			'E' => $company->getSmallBusiness() ? 'small_business' : 'exempt',
 			'O' => 'not_taxable',
+			'Z' => 'zero_rate',
 			default => 'exempt',
 		};
 	}

@@ -746,6 +746,61 @@ final class CashBookServiceTest extends TestCase {
 		self::assertSame([], $this->month()['entries']);
 	}
 
+	/** § 12 (3) UStG: taxed at 0 %, which is field 87 and not the exempt turnover of field 48. */
+	public function testZeroRateIsNotTaxExempt(): void {
+		$this->start('0', $this->m1 . '-01');
+		self::assertSame(['19', '7', '0', 'zero'], $this->book->month(self::USER, $this->companyId)['vatRates']);
+		$this->income('1000', $this->m1 . '-05', 'zero');
+		$mixed = $this->book->add(self::USER, $this->companyId, ['type' => 'income', 'date' => $this->m1 . '-06', 'text' => 'Gemischt', 'lines' => [
+			['amount' => '119', 'vatRate' => '19'], ['amount' => '40', 'vatRate' => '0'], ['amount' => '60', 'vatRate' => 'zero'],
+		]]);
+		$wrong = $this->income('5', $this->m1 . '-07', 'zero');
+		$this->book->reverse(self::USER, $this->companyId, $wrong['id'], $this->m1 . '-07', 'Tippfehler');
+		$this->book->count(self::USER, $this->companyId, ['date' => $this->m1 . '-08', 'counted' => '1229', 'bookAs' => 'income', 'vatRate' => 'zero']);
+
+		[$year, $month] = explode('-', $this->m1);
+		$vat = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)$year, $month);
+		$fields = array_column($vat['fields'], null, 'key');
+		self::assertSame([10000, 107000, 4000], [$fields['81']['base'], $fields['87']['base'], $fields['48']['base']]);
+		self::assertSame([1900, []], [$vat['outputTax'], $vat['unreported']]);
+		// The Anlage EÜR has one field for all income without VAT
+		$eur = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, (int)$year);
+		self::assertSame([121000, 111000], [$eur['income']['net'], $eur['income']['taxFree']]);
+
+		$company = Server::get(CompanyMapper::class)->find($this->companyId);
+		$bookings = Server::get(BookingCollector::class)->collect($company, AccountingSettings::of($company), $this->m1 . '-01', $this->m0 . '-01', [])['bookings'];
+		$accounts = [];
+		foreach ($bookings as $b) {
+			$accounts[$b->contraAccount] = ($accounts[$b->contraAccount] ?? 0) + ($b->debit ? $b->amount : -$b->amount);
+		}
+		ksort($accounts);
+		self::assertSame(['8100' => 4000, '8290' => 107000, '8400' => 11900], array_combine(array_map(strval(...), array_keys($accounts)), $accounts));
+
+		$rows = array_column($this->month($this->m1)['entries'], null, 'id');
+		self::assertSame([null, null, 'Z'], [$rows[$mixed['id']]['taxes'][0]['category'] ?? null, $rows[$mixed['id']]['taxes'][2]['category'] ?? null, $rows[$mixed['id']]['taxes'][1]['category'] ?? null]);
+		self::assertStringContainsString('0 % (Nullsteuersatz): 60,00 / 0,00 | 0 %: 40,00 / 0,00', $this->book->csv(self::USER, $this->companyId, $this->m1 . '-01', $this->today)['content']);
+		$pdf = (new Parser())->parseContent($this->book->pdf(self::USER, $this->companyId, $this->m1)['content'])->getText();
+		self::assertStringContainsString('Nullsteuersatz', $pdf);
+	}
+
+	public function testZeroRateIsOnlyForGermanCompaniesWithVat(): void {
+		$this->start('0', $this->m1 . '-01');
+		$companies = Server::get(CompanyMapper::class);
+		foreach ([['AT', false], ['DE', true]] as [$country, $small]) {
+			$company = $companies->find($this->companyId);
+			$company->setCountryCode($country);
+			$company->setSmallBusiness($small);
+			$companies->update($company);
+			self::assertNotContains('zero', $this->book->month(self::USER, $this->companyId)['vatRates']);
+			try {
+				$this->income('10', $this->m1 . '-05', 'zero');
+				self::fail('Accepted for ' . $country);
+			} catch (ValidationException $e) {
+				self::assertSame(['vatRate'], array_keys($e->errors));
+			}
+		}
+	}
+
 	/** Income without VAT has a field of its own in the VAT return and the yearly form. */
 	public function testIncomeWithoutVatIsReportedSeparately(): void {
 		$this->start('0', $this->m1 . '-01');

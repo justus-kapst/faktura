@@ -182,6 +182,7 @@
 				:companyId="state.companyId"
 				:viewer="!canEdit"
 				:owner="currentCompany.role === 'owner'"
+				:countryCode="currentCompany.countryCode"
 				:initialMonth="cashMonth"
 				@openDocument="(id, month) => go('invoices', id, month)"
 				@openExpense="(id, month) => go('expenses', id, month)" />

@@ -48,4 +48,13 @@ final class VatSplitTest extends TestCase {
 			['rate_e6' => 19000000, 'net' => 200, 'tax' => 38],
 		]));
 	}
+
+	public function testZeroRateStaysApartFromIncomeWithoutVat(): void {
+		$zero = ['rate_e6' => 0, 'category' => 'Z', 'net' => 100, 'tax' => 0];
+		$exempt = ['rate_e6' => 0, 'net' => 30, 'tax' => 0];
+		$rows = VatSplit::byRate([$exempt, $zero, $zero]);
+		self::assertSame([['net' => 200] + $zero, $exempt], [['net' => 200] + $rows[0], $rows[1]]);
+		self::assertSame(200, $rows[0]['net']);
+		self::assertSame(['rate_e6' => 0, 'category' => 'Z', 'net' => -200, 'tax' => 0], VatSplit::negate($rows)[0]);
+	}
 }

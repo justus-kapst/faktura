@@ -81,6 +81,7 @@
 		<CashBookStart
 			v-else-if="data && !data.book"
 			:companyId="companyId"
+			:countryCode="countryCode"
 			:owner="owner"
 			:today="data.today"
 			:currency="data.currency"
@@ -375,6 +376,8 @@ const props = defineProps({
 	companyId: { type: Number, required: true },
 	viewer: { type: Boolean, default: false },
 	owner: { type: Boolean, default: false },
+	/** country of the company */
+	countryCode: { type: String, default: '' },
 	/** month to show first "YYYY-MM", e.g. when coming back from an entry */
 	initialMonth: { type: String, default: null },
 })

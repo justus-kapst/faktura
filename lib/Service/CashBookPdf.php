@@ -117,7 +117,7 @@ class CashBookPdf {
 			['Verwendungszweck', $e['text']],
 		];
 		foreach ($e['taxes'] as $t) {
-			$rows[] = ['Enthaltene Umsatzsteuer', self::rate($t['rateE6']) . ': ' . $money(abs($t['tax'])) . ' (netto ' . $money(abs($t['net'])) . ')'];
+			$rows[] = ['Enthaltene Umsatzsteuer', self::rate($t) . ': ' . $money(abs($t['tax'])) . ' (netto ' . $money(abs($t['net'])) . ')'];
 		}
 		foreach (['Fremdbeleg' => (string)$e['receiptNumber'], 'Stornogrund' => (string)$e['reason']] as $label => $value) {
 			if ($value !== '') {
@@ -154,7 +154,7 @@ class CashBookPdf {
 			'closingBalance' => $money($report['closingBalance']),
 			'entries' => $this->entryRows($company, $report['entries']),
 			'taxes' => array_map(static fn (array $t): array => [
-				'label' => $t['direction'] === 'in' ? 'Einnahmen (abzüglich Gutschriften)' : 'Ausgaben (abzüglich Erstattungen)', 'rate' => self::rate($t['rateE6']),
+				'label' => $t['direction'] === 'in' ? 'Einnahmen (abzüglich Gutschriften)' : 'Ausgaben (abzüglich Erstattungen)', 'rate' => self::rate($t),
 				'net' => $money($t['net']), 'tax' => $money($t['tax']), 'gross' => $money($t['net'] + $t['tax']),
 			], $report['taxes']),
 			'categories' => array_map(static fn (array $c): array => [
@@ -192,7 +192,7 @@ class CashBookPdf {
 		return array_map(static fn (array $e): array => [
 			'date' => self::date($e['date']), 'number' => $e['number'], 'receipt' => (string)$e['receiptNumber'], 'text' => $e['text'],
 			'type' => CashTypes::label($e['type'], $e['direction']),
-			'taxes' => array_map(static fn (array $t): array => ['rate' => self::rate($t['rateE6']), 'tax' => $money($e['direction'] === 'in' ? $t['tax'] : -$t['tax'])], $e['taxes']),
+			'taxes' => array_map(static fn (array $t): array => ['rate' => self::rate($t), 'tax' => $money($e['direction'] === 'in' ? $t['tax'] : -$t['tax'])], $e['taxes']),
 			'in' => $e['direction'] === 'in' ? $money($e['amount']) : '', 'out' => $e['direction'] === 'out' ? $money(-$e['amount']) : '',
 			'balance' => $money($e['balance']), 'reversed' => $e['reversed'], 'reason' => (string)$e['reason'],
 			'recorded' => self::time($e['createdAt']) . ((string)$e['createdBy'] !== '' ? ' von ' . $e['createdBy'] : ''),
@@ -214,7 +214,8 @@ class CashBookPdf {
 		return (new DateTimeImmutable('@' . $timestamp))->setTimezone(new DateTimeZone(LocalDate::TIMEZONE))->format('d.m.Y H:i');
 	}
 
-	private static function rate(int $e6): string {
-		return (new Formatter('de'))->percent(ScaledDecimal::toString($e6));
+	/** @param array{rateE6: int, category?: string} $tax */
+	private static function rate(array $tax): string {
+		return (new Formatter('de'))->percent(ScaledDecimal::toString($tax['rateE6'])) . (isset($tax['category']) ? ' (Nullsteuersatz)' : '');
 	}
 }
