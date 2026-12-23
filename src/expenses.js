@@ -125,6 +125,7 @@ export function scanText(invoice, linesTaken) {
 		no_breakdown: t('faktura', 'The invoice has no VAT breakdown; please enter the amounts.'),
 		own_invoice: t('faktura', 'The seller is your own company. Is this really an incoming invoice?'),
 		several_rates: t('faktura', 'The receipt has several VAT rates; split the amount into one line per rate.'),
+		ambiguous_total: t('faktura', 'The receipt names several totals; please check which amount applies.'),
 		no_total: t('faktura', 'No total found; please enter the amounts.'),
 		duplicate: t('faktura', 'An expense with this supplier and receipt number already exists.'),
 		learned: t('faktura', 'Supplier name, categories and split were taken from the last checked expense of this supplier.'),

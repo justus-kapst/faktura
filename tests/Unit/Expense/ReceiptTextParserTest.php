@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Unit\Expense;
 
 use OCA\Faktura\Expense\ReceiptTextParser;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class ReceiptTextParserTest extends TestCase {
@@ -107,5 +108,45 @@ final class ReceiptTextParserTest extends TestCase {
 		$r = (new ReceiptTextParser())->parse("Shop GmbH\nLieferung 01.12.2026\nRechnungsdatum: 03.12.2026\nSumme 3,00", self::AT_RATES, null);
 		$this->assertSame('2026-12-03', $r['issueDate']);
 		$this->assertSame('Shop GmbH', $r['supplierName']);
+	}
+
+	/** @return array<string, array{string, ?string, list<string>}> text, total, warnings besides "guessed" */
+	public static function totals(): array {
+		return [
+			'debit date' => ["Rechnungsbetrag 9,99\nDer Rechnungsbetrag wird am 15.12.2026 abgebucht", '9.99', []],
+			'pay until' => ['Zu zahlen bis 31.12.2026: 29,90', '29.90', []],
+			'date without a year' => ['Zu zahlen bis 31.12.: 29,90', '29.90', []],
+			'service period' => ["Gesamtbetrag für November (01.11.2026 - 30.11.2026)\n9,99", '9.99', []],
+			'short service period' => ['Gesamtbetrag 15.11 - 14.12.2026 9,99', '9.99', []],
+			'ISO and slashed dates' => ['Summe 2026-12-31 31/12/2026 12.12.26 9,99', '9.99', []],
+			'only a date' => ['Der Betrag wird am 15.12.2026 abgebucht', null, ['no_total']],
+			'net sum, then gross' => ["Summe 100,00\ninkl. MwSt. 119,00", '119.00', []],
+			'contained VAT is no total' => ["Summe 100,00\ninkl. 19 % MwSt 15,97", '100.00', []],
+			'total that names its VAT' => ['Gesamtbetrag inkl. 19 % MwSt 119,00 EUR', '119.00', []],
+			'VAT sum' => ["Summe MwSt 19,00\nGesamtbetrag 119,00", '119.00', []],
+			'subtotal' => ["Summe 100,00\nVersand 5,00\nGesamtbetrag 105,00", '105.00', []],
+			'English thousands' => ["Tax 200.00\nTotal €1,234.56", '1234.56', []],
+			'Swiss thousands' => ["Total 1'234.50 EUR", '1234.50', []],
+			'quantity before the amount' => ['Gesamt 3 149,90', '3149.90', ['ambiguous_total']],
+			'balance of older invoices' => ["Gesamtbetrag 29,90\nBisher offener Gesamtbetrag 89,70", '89.70', ['ambiguous_total']],
+			'unequal sums' => ["Summe 100,00\nGesamt 130,00", '130.00', ['ambiguous_total']],
+			'dollar' => ['Total $20.00', '20.00', ['currency']],
+			'pound' => ['Total GBP 20.00', '20.00', ['currency']],
+			'euro total beside a foreign price' => ["Preis 21.00 USD\nGesamtbetrag 20,00 €", '20.00', []],
+			'credit note' => ["Gutschrift Nr. 12\nGesamtbetrag 29,90", '-29.90', ['credit_note']],
+			'negative total' => ['Gesamtbetrag -29,90', '-29.90', ['credit_note']],
+			'cancellation' => ["Stornorechnung\nGesamtbetrag 29,90", '-29.90', ['credit_note']],
+			'credited part of an invoice' => ["Gutschrift aus dem Vormonat -5,00\nGesamtbetrag 24,90", '24.90', []],
+		];
+	}
+
+	/** @param list<string> $warnings */
+	#[DataProvider('totals')]
+	public function testTotal(string $text, ?string $total, array $warnings): void {
+		$r = (new ReceiptTextParser())->parse("Rechnung Nr. 4711\nDatum: 01.12.2026\n" . $text, ['19', '7', '0'], null);
+		$this->assertNotNull($r);
+		$this->assertSame($total, $r['total']);
+		$this->assertSame($total === null ? [] : [$total], array_column($r['lines'], 'amount'));
+		$this->assertSame(['guessed', ...$warnings], $r['warnings']);
 	}
 }

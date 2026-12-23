@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Bank: equal transactions on two own accounts (such as the same monthly fee), or with a placeholder like NONREF as bank reference, were skipped as duplicates. They are now imported.
 - CSV import: amounts that do not fit the chosen separators are refused instead of being read 100 times too high; amounts with a currency sign no longer lead to the wrong separators, and two-digit years are refused in a four-digit format.
 - Bank sync: if the bank has more transactions than can be fetched, the sync reports an error instead of leaving some out silently.
+- Receipts: dates such as "payable by 31.12.2026" are no longer read as amounts, amounts such as 1,234.56 are read correctly, and "total incl. 19 % VAT" is recognised.
 
 ## [0.7.2] - 2026-12-23
 
