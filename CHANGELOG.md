@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Negative lines (discounts) had two minus signs on credit notes, and a negative price in e-invoices, which is not allowed there. The e-invoice now has a negative quantity instead.
+
 ## [0.7.2] - 2026-12-23
 
 Thanks to @justus-kapst for the fixes in this release.

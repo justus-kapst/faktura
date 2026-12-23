@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\EInvoice;
 
+use OCA\Faktura\Money\Money;
 use OCA\Faktura\Payment\Sepa\Iban;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Dompdf\Dompdf;
@@ -317,7 +318,8 @@ class InvoicePdfRenderer {
 		// Credit notes are stored and exported with positive amounts (type
 		// 381); on paper they show with a minus sign so the reader sees at a
 		// glance that the amount reduces what is owed.
-		$sign = $d->type === 'credit_note' ? static fn (string $v): string => self::minus($v) : static fn (string $v): string => $v;
+		$credit = $d->type === 'credit_note';
+		$money = static fn (Money $m): string => $credit ? self::minus($f->money($m->negated())) : $f->money($m);
 
 		$lines = [];
 		foreach ($d->lines as $line) {
@@ -329,10 +331,10 @@ class InvoicePdfRenderer {
 				'description' => $line->description,
 				'quantity' => $f->number($line->quantity),
 				'unit' => PdfTexts::unit($line->unitCode, $d->language, $line->quantity),
-				'unitPrice' => $sign($f->number($line->unitPrice, 2, 6)),
+				'unitPrice' => $credit ? self::minus($f->number((string)BigDecimal::of($line->unitPrice)->negated(), 2, 6)) : $f->number($line->unitPrice, 2, 6),
 				'discount' => $discount ? $f->percent($line->discountPercent) : '',
 				'vatRate' => $line->vatCategory === 'S' ? $f->percent($line->vatRate) : '0 %',
-				'amount' => $sign($f->money($line->netAmount)),
+				'amount' => $money($line->netAmount),
 			];
 		}
 
@@ -341,8 +343,8 @@ class InvoicePdfRenderer {
 		foreach ($d->taxes as $tax) {
 			if ($tax['category'] === 'S') {
 				$taxes[] = [
-					'label' => sprintf($t['vat_on'], $f->percent($tax['rate']), $sign($f->money($tax['base']))),
-					'amount' => $sign($f->money($tax['tax'])),
+					'label' => sprintf($t['vat_on'], $f->percent($tax['rate']), $money($tax['base'])),
+					'amount' => $money($tax['tax']),
 				];
 			} elseif (($reason = $tax['exemption'] ?? null) !== null && $reason !== '') {
 				$exemptions[] = $reason;
@@ -410,23 +412,19 @@ class InvoicePdfRenderer {
 			'outroText' => $d->outroText,
 			'lines' => $lines,
 			'hasDiscount' => $hasDiscount,
-			'netTotal' => $sign($f->money($d->netTotal)),
+			'netTotal' => $money($d->netTotal),
 			'taxes' => $taxes,
 			'grossLabel' => $d->type === 'credit_note' ? $t['credit_total'] : $t['gross_total'],
-			'grossTotal' => $sign($f->money($d->grossTotal)),
+			'grossTotal' => $money($d->grossTotal),
 			'exemptions' => array_values(array_unique($exemptions)),
 			'payment' => $payment,
 			'paymentDetails' => $paymentDetails,
 		];
 	}
 
-	/** Prefixes a formatted non-zero amount with a minus sign (U+2212). */
+	/** Prints the minus of a formatted amount in front, also of a currency symbol ("€ -10.00" -> "−€ 10.00"), as U+2212. */
 	private static function minus(string $formatted): string {
-		if (preg_match('/[1-9]/', $formatted) !== 1 || str_starts_with($formatted, '-')) {
-			return $formatted;
-		}
-		// English puts the currency symbol first: "€ 10.00" -> "−€ 10.00"
-		return "\u{2212}" . $formatted;
+		return str_contains($formatted, '-') ? "\u{2212}" . str_replace('-', '', $formatted) : $formatted;
 	}
 
 	private static function formatIban(string $iban): string {

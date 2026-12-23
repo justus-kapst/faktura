@@ -119,7 +119,7 @@ final class UblXmlBuilder {
 		$this->amount($totals, 'PayableAmount', $d->grossTotal);
 
 		foreach ($d->lines as $line) {
-			$this->line($root, $line, $creditNote);
+			$this->line($root, $line->withPositivePrice(), $creditNote);
 		}
 
 		return (string)$this->dom->saveXML();
