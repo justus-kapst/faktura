@@ -60,7 +60,8 @@ class CompanyService {
 	 */
 	public function create(string $userId, array $input): Company {
 		$company = new Company();
-		$this->apply($company, $input);
+		// New companies are offered the cash book unless it was deselected
+		$this->apply($company, $input + ['cashBook' => true]);
 		$now = $this->time->getTime();
 		$company->setCreatedAt($now);
 		$company->setUpdatedAt($now);
@@ -132,7 +133,8 @@ class CompanyService {
 	}
 
 	/**
-	 * Full replacement: fields missing from the input are cleared.
+	 * Full replacement: fields missing from the input are cleared, except
+	 * cashBook, which stays as it is.
 	 *
 	 * @param array<string, mixed> $input
 	 */
@@ -163,6 +165,9 @@ class CompanyService {
 		$c->setSmallBusiness($v->bool('smallBusiness'));
 		$c->setVatCashBasis($v->bool('vatCashBasis'));
 		$c->setShowVatReturn($v->bool('showVatReturn'));
+		if (array_key_exists('cashBook', $input)) {
+			$c->setCashBook($v->bool('cashBook'));
+		}
 		$currency = strtoupper((string)($v->string('currency', false, 3) ?? 'EUR'));
 		if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
 			$v->addError('currency', 'Invalid currency');

@@ -59,7 +59,11 @@ class AnnualReportService {
 		$date = static fn (?string $d): string => $d === null || $d === '' ? '' : $f->date(new DateTimeImmutable(substr($d, 0, 10)));
 		$gross = $report['vatMethod'] === 'gross';
 
-		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net']), 'kind' => 'income']];
+		$separate = $report['income']['taxFreeField'] !== '' && $report['income']['taxFree'] !== 0;
+		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net'] - ($separate ? $report['income']['taxFree'] : 0)), 'kind' => 'income']];
+		if ($separate) {
+			$form[] = ['field' => $report['income']['taxFreeField'], 'amount' => $money($report['income']['taxFree']), 'kind' => 'income'];
+		}
 		if ($gross) {
 			$form[] = ['field' => $report['vat']['incomeField'], 'amount' => $money($report['vat']['received']), 'kind' => 'income'];
 		}

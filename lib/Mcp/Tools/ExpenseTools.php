@@ -66,8 +66,8 @@ class ExpenseTools implements ToolProvider {
 				}, destructive: true),
 			new Tool('reverse_expense', 'expenses', 'Reverse expense',
 				'Reverses a booked expense with a counter-entry.',
-				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today')], ['id']),
-				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->reverse($u, $a->companyId(), $a->int('id'), $a->optString('date'))->getId()),
+				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today'), 'reason' => Schema::string('Why it is reversed; required for a cash expense that is in the cash book')], ['id']),
+				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->reverse($u, $a->companyId(), $a->int('id'), $a->optString('date'), $a->optString('reason'))->getId()),
 				destructive: true),
 			new Tool('delete_expense', 'expenses', 'Delete expense', 'Deletes a draft expense.', $id,
 				function (Args $a, string $u): array {

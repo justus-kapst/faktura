@@ -27,7 +27,7 @@ use OCP\Files\NotFoundException;
 class ExpenseImportService {
 	public const MAX_FILES = 50;
 	public const INBOX = 'Eingang';
-	private const MIME = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/tiff', 'application/xml', 'text/xml'];
+	public const MIME = ['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/tiff', 'application/xml', 'text/xml'];
 
 	public function __construct(
 		private CompanyAccess $access,

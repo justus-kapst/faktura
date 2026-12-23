@@ -15,6 +15,7 @@ vi.mock('./api.js', () => ({
 		documents: { list: vi.fn(), pdfUrl: () => '/pdf' },
 		dunning: { overdue: vi.fn(() => Promise.resolve([])) },
 		bank: { entries: vi.fn(() => Promise.resolve([])) },
+		cashBook: { income: vi.fn(() => Promise.resolve({})) },
 		fixedCosts: { missing: vi.fn(() => Promise.resolve([])) },
 	},
 }))
@@ -37,6 +38,18 @@ describe('App', () => {
 		expect(wrapper.text()).toContain('Set up your own company')
 		expect(wrapper.text()).not.toContain('Invoices')
 		expect(wrapper.text()).not.toContain('Company settings')
+		const cashBook = wrapper.findAllComponents({ name: 'NcCheckboxRadioSwitch' }).find((c) => c.text().includes('Use the cash book'))
+		expect(cashBook.props('modelValue')).toBe(true)
+	})
+
+	it.each([[true], [false]])('shows the cash book only to companies that use it (%s)', async (cashBook) => {
+		api.companies.list.mockResolvedValue([{ id: 7, name: 'Muster IT', countryCode: 'AT', currency: 'EUR', role: 'owner', cashBook }])
+		api.companies.options.mockResolvedValue({ vatRates: [], units: {} })
+		api.documents.list.mockResolvedValue([])
+		const wrapper = mountApp()
+		await flushPromises()
+		expect(wrapper.text()).toContain('Direct debits')
+		expect(wrapper.text().includes('Cash book')).toBe(cashBook)
 	})
 
 	it('shows the customer list of the selected company', async () => {

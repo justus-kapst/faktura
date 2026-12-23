@@ -134,6 +134,7 @@ final class DatevWriter {
 			'payment' => 'Zahlung ' . $b->number . ' ' . $b->text,
 			'expense_payment' => 'Zahlung ' . $b->text . ($b->reference !== null && $b->reference !== '' ? ' ' . $b->reference : ''),
 			'private' => 'Privatanteil ' . $b->text,
+			'cash' => 'Kasse ' . $b->text,
 			'expense' => $b->text . ($b->reference !== null && $b->reference !== '' ? ' ' . $b->reference : ''),
 			default => $b->text,
 		};

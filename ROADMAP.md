@@ -62,6 +62,8 @@
 - [ ] AI reading: test the Claude API with a real API key (released in 0.7.0 untested), test with real local models (llm2) and collect receipts where the rules fail as test fixtures
 - [x] Asset register (Bookkeeping → Fixed assets): linear, declining balance and immediate write-off by the country rules, taken over from booked receipts; depreciation replaces the receipt in the cash-basis summary
 - [x] Year-end report as PDF: values per field of the Beilage E 1a / Anlage EÜR, expenses by category, asset register, small-business turnover, single entries
+- [x] Cash book (docs/cash-book.md): automatic entries from cash payments and expenses, cash income with VAT, purchases, private and bank transfers, corrections and reversals with reason, cash count, daily cash report, own receipts, CSV, monthly closing with carry-over and PDF, DATEV/RZL export, MCP tools
+- [ ] Cash book follow-ups: several cash boxes
 - [ ] Manual income entries (e.g. interest, sale of assets), VAT payments to / refunds from the tax office (DE gross method), depreciation in the DATEV/RZL booking export
 ## Phase 3 – Payments (CSV, CAMT.053, PayPal, SEPA pain.008)
 - [x] CAMT.052/053/054 parser
@@ -153,6 +155,7 @@
 - Peppol UBL: when no Peppol ID is stored, the endpoint is derived from the VAT ID (AT 9915, DE 9930, BE 9925, NL 9944, FR 9957, LU 9938). Whether the recipient is registered under that ID can only be checked in the Peppol directory; sending is not implemented yet.
 - EU ViDA (e-invoicing and digital reporting for intra-Community supplies, expected from July 2030): timeline and the Austrian implementation are not yet confirmed; track the final rules.
 - Booking export: default first creditor accounts (DATEV 70001, RZL 33001) follow common practice; check against the numbering the client's books already use. With creditor accounts, expenses are booked by receipt date and payments by payment date, while the EÜR / E/A summary in Faktura stays on cash basis; whether DATEV/RZL treat the open items as intended for cash-basis clients is untested.
+- Cash book: default accounts for private deposits, cash in transit, cash surplus and shortage (SKR03 1890/1360/2709/2309, SKR04 2180/1460/4839/6969, EKR 9600/2880/4880/7890) are a suggestion, to be agreed with the tax advisor; the use for § 146 AO / GoBD and § 131 BAO to be reviewed.
 - Booking export (Phase 4): the default accounts of SKR03, SKR04 and EKR are a suggestion and have to be agreed with the tax advisor. DATEV BU-Schlüssel are only set for input tax on expense lines (default 9 for 19 %, 8 for 7 %); revenue accounts are expected to be automatic accounts. The DATEV specification shows the BU field as four digits, common usage is one digit: to be confirmed with a DATEV import. RZL VAT codes (USt-Code 1/2, special codes 14/22/13, open item clearing 99) follow the RZL import manual; private shares are written without VAT key. Both formats are untested against a real import.
 
 - SEPA: verify against the current EPC SDD rulebook: pre-notification 14 days default, D-1 for all sequence types, start of the 36-month expiry for never-used mandates (we count from signature).

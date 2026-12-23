@@ -34,8 +34,8 @@
 		</div>
 		<NcNoteCard
 			v-if="smallBusiness && kind === 'invoices'"
-			:type="{ ok: 'info', warning: 'warning', exceeded: 'error' }[smallBusiness.level]"
-			:text="smallBusinessText" />
+			:type="SMALL_BUSINESS_CARD[smallBusiness.level]"
+			:text="smallBusinessText(smallBusiness)" />
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
 		<NcEmptyContent
@@ -166,6 +166,7 @@ import { api, errorText } from '../api.js'
 import { formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
+import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
 import { currentCompany, isViewer } from '../store.js'
 
 const props = defineProps({
@@ -178,21 +179,6 @@ const emit = defineEmits(['open'])
 
 const rows = ref([])
 const smallBusiness = ref(null)
-const smallBusinessText = computed(() => {
-	const s = smallBusiness.value
-	if (!s) {
-		return ''
-	}
-	const amounts = {
-		year: s.year,
-		turnover: formatDecimal(centsToDecimal(s.turnover)),
-		limit: formatDecimal(centsToDecimal(s.limit)),
-	}
-	if (s.level === 'exceeded') {
-		return t('faktura', 'Turnover {year}: {turnover} EUR. The small business limit is exceeded (this or last year). Invoices must show VAT: please check with your tax advisor and turn off "Small business".', amounts)
-	}
-	return t('faktura', 'Small business turnover {year}: {turnover} of {limit} EUR (as invoiced in Faktura).', amounts)
-})
 const loading = ref(false)
 const busy = ref(false)
 const error = ref('')

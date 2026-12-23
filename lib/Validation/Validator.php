@@ -146,6 +146,23 @@ final class Validator {
 		return $scaled;
 	}
 
+	/**
+	 * Amount of money in cents. Three or more decimal places are refused even
+	 * if they are zeros: "1.200" may well mean one thousand two hundred.
+	 */
+	public function cents(string $field, int $min = 0): int {
+		$e6 = $this->decimalE6($field, true, true);
+		if ($e6 === null) {
+			return 0;
+		}
+		if (preg_match('/[.,]\d{3,}\s*$/', (string)$this->input[$field]) === 1) {
+			$this->addError($field, 'At most 2 decimal places');
+		} elseif (intdiv($e6, 10000) < $min) {
+			$this->addError($field, $min > 0 ? 'Must be greater than zero' : 'Must not be negative');
+		}
+		return intdiv($e6, 10000);
+	}
+
 	/** @param list<string> $allowed */
 	public function oneOf(string $field, array $allowed, ?string $default = null): ?string {
 		$value = $this->string($field) ?? $default;

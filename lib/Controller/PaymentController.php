@@ -58,11 +58,23 @@ class PaymentController extends Controller {
 		});
 	}
 
-	/** @return array{payments: list<mixed>, paidTotal: int, paymentStatus: string, openAmount: int} */
+	/** Takes back a payment that is in the cash book. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/payments/{paymentId}/reverse')]
+	public function reverse(int $companyId, int $id, int $paymentId, ?string $date = null, ?string $reason = null): Response {
+		return $this->handle(function () use ($companyId, $id, $paymentId, $date, $reason): array {
+			$this->payments->reverse($this->userId(), $companyId, $id, $paymentId, $date, $reason ?: null);
+			return $this->state($companyId, $id);
+		}, Http::STATUS_CREATED);
+	}
+
+	/** @return array{payments: list<mixed>, cashBookIds: list<int>, paidTotal: int, paymentStatus: string, openAmount: int} */
 	private function state(int $companyId, int $id): array {
 		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
 		return [
 			'payments' => $this->payments->list($this->userId(), $companyId, $id),
+			// Payments in the cash book are reversed, not deleted
+			'cashBookIds' => $this->payments->cashBookIds($this->userId(), $companyId, $id),
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),

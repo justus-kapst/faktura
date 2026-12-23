@@ -21,13 +21,20 @@
 						{{ paymentMethodLabel(p.method) }}
 						<span v-if="accounts.length > 1 && accountName(p.bankAccountId)" class="payments__account">· {{ accountName(p.bankAccountId) }}</span>
 					</td>
-					<td>{{ p.reference }}</td>
+					<td>{{ p.reference }}<span v-if="isReversed(p)" class="payments__account"> {{ t('faktura', 'Reversed') }}</span></td>
 					<td class="num">
 						{{ formatMoney(p.amount, document.currency) }}
 					</td>
 					<td class="payments__remove">
 						<NcButton
-							v-if="!isViewer"
+							v-if="!isViewer && inCashBook(p) && !p.reversesId && !isReversed(p)"
+							variant="tertiary"
+							:disabled="busy"
+							@click="reversing = { payment: p, reason: '', error: '' }">
+							{{ t('faktura', 'Reverse') }}
+						</NcButton>
+						<NcButton
+							v-else-if="!isViewer && !inCashBook(p)"
 							variant="tertiary"
 							:aria-label="t('faktura', 'Delete payment')"
 							:disabled="busy"
@@ -42,7 +49,10 @@
 			{{ t('faktura', 'Corrections (credit notes) settle {amount} of this invoice.', { amount: formatMoney(credited, document.currency) }) }}
 		</p>
 
-		<form v-if="!isViewer && document.type === 'invoice' && state.openAmount > 0" class="payments__form" @submit.prevent="add">
+		<p v-if="!isViewer && document.type === 'credit_note' && state.openAmount > 0" class="payments__hint">
+			{{ t('faktura', 'Only if money was paid back to the customer: record it here. In cash, it also gets into the cash book.') }}
+		</p>
+		<form v-if="!isViewer && state.openAmount > 0" class="payments__form" @submit.prevent="add">
 			<NcTextField
 				v-model="form.amount"
 				:label="t('faktura', 'Amount')"
@@ -52,7 +62,8 @@
 				v-model="form.paidOn"
 				type="date"
 				:label="t('faktura', 'Paid on')"
-				:error="!!fieldErrors.paidOn" />
+				:error="!!fieldErrors.paidOn"
+				:helperText="fieldErrors.paidOn ? t('faktura', fieldErrors.paidOn) : ''" />
 			<NcSelect
 				v-model="form.method"
 				class="payments__method"
@@ -70,7 +81,7 @@
 				:reduce="(o) => o.value" />
 			<NcTextField v-model="form.reference" :label="t('faktura', 'Reference')" />
 			<NcButton type="submit" :disabled="busy">
-				{{ t('faktura', 'Record payment') }}
+				{{ document.type === 'credit_note' ? t('faktura', 'Record refund') : t('faktura', 'Record payment') }}
 			</NcButton>
 		</form>
 
@@ -99,6 +110,22 @@
 			</NcButton>
 		</template>
 
+		<ConfirmDialog
+			v-if="reversing"
+			:name="t('faktura', 'Reverse cash payment?')"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { reversing = null } },
+				{ label: t('faktura', 'Reverse'), variant: 'primary', disabled: busy, callback: () => { reverse(); return false } },
+			]"
+			@update:open="(open) => { if (!open) reversing = null }">
+			<p>{{ t('faktura', 'Payment and reversal stay in the cash book.') }}</p>
+			<NcTextField
+				v-model="reversing.reason"
+				maxlength="255"
+				:label="t('faktura', 'Reason')"
+				:error="!!reversing.error"
+				:helperText="reversing.error ? t('faktura', reversing.error) : ''" />
+		</ConfirmDialog>
 		<SendMailDialog
 			v-if="mailing"
 			:companyId="companyId"
@@ -115,6 +142,7 @@ import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { formatDate, localToday } from '../documents.js'
@@ -148,6 +176,8 @@ function accountName(id) {
 }
 const fieldErrors = ref({})
 const busy = ref(false)
+/** open reversal of a cash payment: { payment, reason, error } */
+const reversing = ref(null)
 const mailing = ref(null)
 
 const credited = computed(() => state.value.paidTotal - state.value.payments.reduce((sum, p) => sum + p.amount, 0))
@@ -190,6 +220,7 @@ async function load() {
 async function add() {
 	busy.value = true
 	fieldErrors.value = {}
+	const before = state.value.payments.map((p) => p.id)
 	try {
 		const data = { ...form.value }
 		if (data.method === 'cash') {
@@ -197,7 +228,8 @@ async function add() {
 		}
 		apply(await api.payments.create(props.companyId, props.document.id, data))
 		form.value.reference = ''
-		showSuccess(t('faktura', 'Payment recorded'))
+		const entered = data.method === 'cash' && state.value.payments.some((p) => inCashBook(p) && !before.includes(p.id))
+		showSuccess(entered ? t('faktura', 'Payment recorded and entered in the cash book') : t('faktura', 'Payment recorded'))
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
 		if (!hasFieldErrors(e)) {
@@ -218,6 +250,35 @@ async function remove(payment) {
 		apply(await api.payments.remove(props.companyId, props.document.id, payment.id))
 	} catch (e) {
 		showError(errorText(e))
+	} finally {
+		busy.value = false
+	}
+}
+
+/** @param {object} payment payment of the list */
+function inCashBook(payment) {
+	return state.value.cashBookIds?.includes(payment.id) ?? false
+}
+
+/** @param {object} payment payment of the list */
+function isReversed(payment) {
+	return state.value.payments.some((p) => p.reversesId === payment.id)
+}
+
+/** Takes back the cash payment of the open dialog; it stays in the cash book */
+async function reverse() {
+	const open = reversing.value
+	busy.value = true
+	try {
+		apply(await api.payments.reverse(props.companyId, props.document.id, open.payment.id, open.reason))
+		reversing.value = null
+		showSuccess(t('faktura', 'Payment reversed'))
+	} catch (e) {
+		if (hasFieldErrors(e)) {
+			open.error = Object.values(e.fields)[0]
+		} else {
+			showError(errorText(e))
+		}
 	} finally {
 		busy.value = false
 	}

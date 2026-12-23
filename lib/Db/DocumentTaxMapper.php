@@ -69,7 +69,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	 */
 	public function findPaidForVatReturn(int $companyId, string $from, string $to): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('t.document_id', 'd.type', 'd.number', 'p.paid_on', 'd.customer_snapshot', 'd.gross_total', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount', 'p.amount')
+		$qb->select('p.id AS payment_id', 't.document_id', 'd.type', 'd.number', 'p.paid_on', 'd.customer_snapshot', 'd.gross_total', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount', 'p.amount')
 			->from('faktura_payments', 'p')
 			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX(
 				$qb->expr()->eq('d.id', 'p.document_id'),
@@ -134,7 +134,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 				'buyer_country' => is_array($snapshot) ? (string)($snapshot['country_code'] ?? '') : '',
 				'gross_total' => (int)$row['gross_total'], 'category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'],
 				'base' => (int)$row['base_amount'], 'tax' => (int)$row['tax_amount'],
-				'paid' => $paidColumn !== null ? (int)$row[$paidColumn] : null,
+				'paid' => $paidColumn !== null ? (int)$row[$paidColumn] : null, 'payment_id' => isset($row['payment_id']) ? (int)$row['payment_id'] : null,
 			];
 		}
 		$result->closeCursor();

@@ -43,7 +43,7 @@ class AuditLogService {
 		if (!$this->db->inTransaction()) {
 			throw new LogicException('Audit entries must be written inside the transaction of the change');
 		}
-		$this->lockChain($companyId);
+		$this->lock($companyId);
 
 		$entry = new AuditLogEntry();
 		$entry->setCompanyId($companyId);
@@ -100,8 +100,9 @@ class AuditLogService {
 	 * Serializes writers per company so two requests cannot both append to
 	 * the same predecessor. A no-op UPDATE takes a row lock on the company
 	 * until commit (PostgreSQL, MySQL); SQLite locks the whole database.
+	 * Also useful to check something before the change that is logged.
 	 */
-	private function lockChain(int $companyId): void {
+	public function lock(int $companyId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->update('faktura_companies')
 			->set('updated_at', $qb->createFunction($qb->getColumnName('updated_at')))

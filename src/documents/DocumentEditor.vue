@@ -6,7 +6,7 @@
 <template>
 	<div class="editor">
 		<EditorBar
-			:backLabel="isTemplate ? t('faktura', 'Recurring invoices') : t('faktura', 'Back')"
+			:backLabel="backLabel || (isTemplate ? t('faktura', 'Recurring invoices') : t('faktura', 'Back'))"
 			:title="barTitle"
 			:status="doc && !isTemplate ? statusLabel(doc.status) : ''"
 			:statusClass="doc?.status === 'final' ? 'final' : ''"
@@ -487,6 +487,8 @@ const props = defineProps({
 	/** { vatRates, units } of the company */
 	options: { type: Object, required: true },
 	smallBusiness: { type: Boolean, default: false },
+	/** where the back button leads to, if not to the list */
+	backLabel: { type: String, default: '' },
 })
 
 const emit = defineEmits(['close', 'open'])

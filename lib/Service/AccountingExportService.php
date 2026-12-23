@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
+use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Creditor;
 use OCA\Faktura\Db\CreditorMapper;
@@ -26,6 +27,7 @@ use OCA\Faktura\Export\Accounting\DatevWriter;
 use OCA\Faktura\Export\Accounting\RzlWriter;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\File;
 use OCP\IDBConnection;
 use OCP\ITempManager;
 use ZipArchive;
@@ -52,6 +54,7 @@ class AccountingExportService {
 		private ITimeFactory $time,
 		private IDBConnection $db,
 		private ExpenseMapper $expenses,
+		private CashEntryMapper $cashEntries,
 		private DocumentExportService $files,
 		private ITempManager $temp,
 	) {
@@ -144,9 +147,11 @@ class AccountingExportService {
 			[$kind, $id] = explode(':', $b->receipt);
 			try {
 				// Invoices: the archived PDF, created now if it was never rendered
-				$file = $kind === 'document'
-					? $this->files->export($companyId, (int)$id, $userId)['pdf']
-					: $this->files->archivedFile($companyId, $this->expenses->findInCompany($companyId, (int)$id)->getFileId());
+				$file = match ($kind) {
+					'document' => $this->files->export($companyId, (int)$id, $userId)['pdf'],
+					'cash' => $this->cashReceipt($companyId, (int)$id),
+					default => $this->files->archivedFile($companyId, $this->expenses->findInCompany($companyId, (int)$id)->getFileId()),
+				};
 			} catch (EInvoiceException) {
 				$file = null;
 			}
@@ -168,7 +173,7 @@ class AccountingExportService {
 			fclose($out);
 			$guid = DatevReceiptArchive::guid($companyId, $b->receipt, (string)hash_file('sha256', $path));
 			$ext = strtolower(pathinfo($file->getName(), PATHINFO_EXTENSION));
-			$archive->add($guid, $b->number . ($ext !== '' ? '.' . $ext : ''), $path, $kind === 'document' ? DatevReceiptArchive::TYPE_OUTGOING : DatevReceiptArchive::TYPE_INCOMING);
+			$archive->add($guid, $b->number . ($ext !== '' ? '.' . $ext : ''), $path, $kind === 'document' || $b->revenue ? DatevReceiptArchive::TYPE_OUTGOING : DatevReceiptArchive::TYPE_INCOMING);
 			$links[$b->receipt] = $guid;
 		}
 		$links = array_filter($links);
@@ -367,5 +372,11 @@ class AccountingExportService {
 			}
 		}
 		return $result;
+	}
+
+	/** Null as well when the file in the archive was changed later. */
+	private function cashReceipt(int $companyId, int $id): ?File {
+		$entry = $this->cashEntries->findInCompany($companyId, $id);
+		return $this->files->unchangedFile($companyId, $entry->getFileId(), $entry->getFileSha256());
 	}
 }

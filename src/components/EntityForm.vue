@@ -6,7 +6,7 @@
 <!--
   Renders a form from a field list, so the master data forms share layout,
   error display and input handling.
-  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'bankAccounts'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper }
+  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'bankAccounts'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper, description (always shown below a switch) }
 -->
 <template>
 	<div class="entity-form" :class="{ 'entity-form--sectioned': sectioned }">
@@ -60,14 +60,18 @@
 							:clearable="!field.required"
 							label="label"
 							@update:modelValue="set(field.key, $event?.value ?? null)" />
-						<NcCheckboxRadioSwitch
-							v-else-if="field.type === 'switch'"
-							class="entity-form__field entity-form__field--wide"
-							type="switch"
-							:modelValue="!!modelValue[field.key]"
-							@update:modelValue="set(field.key, $event)">
-							{{ field.label }}
-						</NcCheckboxRadioSwitch>
+						<div v-else-if="field.type === 'switch'" class="entity-form__field entity-form__field--wide">
+							<NcCheckboxRadioSwitch
+								class="entity-form__switch"
+								type="switch"
+								:modelValue="!!modelValue[field.key]"
+								@update:modelValue="set(field.key, $event)">
+								{{ field.label }}
+							</NcCheckboxRadioSwitch>
+							<p v-if="field.description" class="entity-form__description">
+								{{ field.description }}
+							</p>
+						</div>
 						<BankAccountsField
 							v-else-if="field.type === 'bankAccounts'"
 							class="entity-form__field entity-form__field--wide"
@@ -254,6 +258,15 @@ function errorText(field) {
 </script>
 
 <style scoped>
+.entity-form__switch {
+	margin: 0 !important;
+}
+
+.entity-form__description {
+	color: var(--color-text-maxcontrast);
+	max-width: 80ch;
+}
+
 .entity-form {
 	/* room for the floating label of a first input; the dialog content clips at its top edge */
 	padding-top: 8px;

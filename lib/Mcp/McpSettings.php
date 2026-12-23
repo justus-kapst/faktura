@@ -27,6 +27,7 @@ class McpSettings {
 		'documents' => ['Issue and cancel documents', 'Finalize invoices and credit notes (assigns the number, cannot be undone), cancel invoices with a credit note, set quote status, delete drafts.', false],
 		'mail' => ['Send e-mails', 'Send invoices, quotes and reminders to customers by e-mail.', false],
 		'payments' => ['Payments and reminders', 'Record and delete payments, issue reminders (dunning).', false],
+		'cash_book' => ['Cash book', 'List the entries and the balance, record cash income, purchases, private deposits and withdrawals and transfers from and to the bank, correct and reverse entries, record cash counts, get PDF and CSV files. A purchase is booked as an expense, and receipts are taken from Nextcloud Files. Entries of payments and expenses can only be reversed if their group is enabled too. Starting the book and closing a month stay in the app.', false],
 		'master_data' => ['Customers and articles', 'Create, change, archive and delete customers and articles, check VAT IDs with VIES.', false],
 		'expenses' => ['Expenses', 'Create, change, book, reverse and delete expenses, travel allowances, receipt import from Nextcloud Files.', false],
 		'inbox' => ['Receipt inbox', 'Mailboxes and folders checked for incoming invoices: list, set up, change, delete and check them now.', false],

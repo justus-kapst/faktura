@@ -22,7 +22,7 @@
 			</NcButton>
 		</div>
 		<NcNoteCard type="warning">
-			{{ t('faktura', 'This summary helps to fill in the tax form but is not a tax return. Income is taken from recorded payments, expenses from booked receipts by payment date. Please check the figures and the form fields, ideally with a tax advisor.') }}
+			{{ t('faktura', 'This summary helps to fill in the tax form but is not a tax return. Income is taken from recorded payments and the cash book, expenses from booked receipts by payment date. Please check the figures and the form fields, ideally with a tax advisor.') }}
 		</NcNoteCard>
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
@@ -54,13 +54,21 @@
 							</td>
 						</tr>
 						<tr>
-							<td>{{ t('faktura', 'Payments received (net)') }}</td>
+							<td>{{ report.income.taxFreeField ? t('faktura', 'Income subject to VAT (net)') : t('faktura', 'Income (net)') }}</td>
 							<td>{{ report.income.field }}</td>
 							<td class="num">
 								{{ report.income.count }}
 							</td>
 							<td class="num">
-								{{ money(report.income.net) }}
+								{{ money(report.income.taxFreeField ? report.income.net - report.income.taxFree : report.income.net) }}
+							</td>
+						</tr>
+						<tr v-if="report.income.taxFreeField && report.income.taxFree !== 0">
+							<td>{{ t('faktura', 'Income without VAT') }}</td>
+							<td>{{ report.income.taxFreeField }}</td>
+							<td />
+							<td class="num">
+								{{ money(report.income.taxFree) }}
 							</td>
 						</tr>
 						<tr v-if="report.vatMethod === 'gross'">
@@ -207,6 +215,7 @@ onMounted(load)
 .cash-basis__table td {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
+	white-space: normal;
 }
 
 .cash-basis__section td {
@@ -226,6 +235,7 @@ onMounted(load)
 
 .num {
 	text-align: end !important;
+	white-space: nowrap !important;
 	font-variant-numeric: tabular-nums;
 }
 </style>
