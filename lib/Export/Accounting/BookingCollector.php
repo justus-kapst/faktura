@@ -124,11 +124,12 @@ class BookingCollector {
 					$case = $tax !== 0 ? 'non_deductible' : 'standard';
 				}
 				$private = abs($net + $tax) - $business;
+				$text = self::expenseText($expense->getSupplierName(), $line->getVehicle());
 				// Reversals and refunds of a supplier: money or debt goes the other way
 				$negative = $net + $tax < 0;
 				$common = [
 					'date' => $date, 'number' => (string)$expense->getNumber(), 'contraAccount' => $contra, 'debit' => !$negative,
-					'text' => $expense->getSupplierName(), 'vatId' => self::vatId($expense->getSupplierVatId()),
+					'text' => $text, 'vatId' => self::vatId($expense->getSupplierVatId()),
 					'reference' => $expense->getReceiptNumber(), 'reversal' => $negative, 'openItem' => $creditor !== null,
 					'receipt' => 'expense:' . $expense->getId(),
 				];
@@ -265,6 +266,15 @@ class BookingCollector {
 			'Z' => 'zero_rate',
 			default => 'exempt',
 		};
+	}
+
+	/**
+	 * Supplier and licence plate. A long name is shortened, so that the plate
+	 * is not cut off by the writers (RZL: 40 characters, DATEV: 60 with
+	 * "Privatanteil" in front).
+	 */
+	public static function expenseText(string $supplier, ?string $plate): string {
+		return $plate === null ? $supplier : trim(mb_substr($supplier, 0, 39 - mb_strlen($plate))) . ' ' . $plate;
 	}
 
 	private static function vatId(mixed $value): ?string {

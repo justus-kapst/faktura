@@ -16,13 +16,15 @@ use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\ArticleService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\VatIdCheckService;
+use OCA\Faktura\Service\VehicleService;
 
-/** Customers and articles. */
+/** Customers, articles and vehicles. */
 class MasterDataTools implements ToolProvider {
 	public function __construct(
 		private CustomerService $customers,
 		private ArticleService $articles,
 		private VatIdCheckService $vatIds,
+		private VehicleService $vehicles,
 	) {
 	}
 
@@ -80,6 +82,32 @@ class MasterDataTools implements ToolProvider {
 					$this->articles->delete($u, $a->companyId(), $a->int('id'));
 					return ['deleted' => true];
 				}, destructive: true, idempotent: true),
+			new Tool('list_vehicles', 'read', 'List vehicles',
+				'Vehicles of a company with their licence plates, for the "vehicle" of expense lines and cash book entries.', $search,
+				fn (Args $a, string $u) => $this->vehicles->search($u, $a->companyId(), $a->optString('query'), $a->bool('includeArchived')),
+				readOnly: true, idempotent: true),
+			new Tool('create_vehicle', 'master_data', 'Create vehicle', 'Adds a vehicle with its licence plate.',
+				Schema::company([
+					'plate' => Schema::string('Licence plate, e.g. "B-AB 123"'),
+					'name' => Schema::string('Name, e.g. "VW Crafter"'),
+				], ['plate']),
+				fn (Args $a, string $u) => $this->vehicles->create($u, $a->companyId(), $a->input())),
+			new Tool('update_vehicle', 'master_data', 'Update vehicle',
+				'Changes a vehicle; only the given fields change. The plate of a vehicle used on expenses cannot change.',
+				Schema::company([
+					'id' => Schema::int('ID of the vehicle'),
+					'plate' => Schema::string('Licence plate, e.g. "B-AB 123"'),
+					'name' => Schema::string('Name, e.g. "VW Crafter"'),
+					'archived' => Schema::bool('No longer offered for new expenses'),
+				], ['id']),
+				function (Args $a, string $u) {
+					$current = $this->vehicles->get($u, $a->companyId(), $a->int('id'))->jsonSerialize();
+					return $this->vehicles->update($u, $a->companyId(), $a->int('id'), array_merge($current, $a->input()));
+				}, idempotent: true),
+			new Tool('delete_vehicle', 'master_data', 'Delete or archive vehicle',
+				'Deletes a vehicle; one used on expenses is archived instead.', $id('vehicle'),
+				fn (Args $a, string $u) => ['deleted' => $this->vehicles->delete($u, $a->companyId(), $a->int('id'))],
+				destructive: true, idempotent: true),
 		];
 	}
 

@@ -81,6 +81,14 @@ final class UblXmlBuilderTest extends TestCase {
 		$this->assertSame('100', $this->value($xml, '//cac:InvoiceLine[2]/cac:Price/cac:AllowanceCharge/cbc:BaseAmount'));
 	}
 
+	public function testNegativePriceBecomesNegativeQuantity(): void {
+		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::withDiscountLine()));
+		$line = '//cac:InvoiceLine[2]';
+		$this->assertSame(25.0, (float)$this->value($xml, $line . '/cac:Price/cbc:PriceAmount'));
+		$this->assertSame(-2.0, (float)$this->value($xml, $line . '/cbc:InvoicedQuantity'));
+		$this->assertSame('-50.00', $this->value($xml, $line . '/cbc:LineExtensionAmount'));
+	}
+
 	public function testCreditNoteReferencesInvoice(): void {
 		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::invoice('credit_note')));
 		$this->assertSame('CreditNote', $xml->getName());

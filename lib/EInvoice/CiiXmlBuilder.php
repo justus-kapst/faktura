@@ -112,6 +112,7 @@ final class CiiXmlBuilder {
 
 		// Lines (BG-25)
 		foreach ($d->lines as $line) {
+			$line = $line->withPositivePrice();
 			$doc->addNewPosition((string)$line->position)
 				->setDocumentPositionProductDetails($line->name, $line->description)
 				->setDocumentPositionNetPrice((float)$line->netUnitPrice())

@@ -31,6 +31,7 @@ All tables are prefixed `faktura_`.
 | `company_users` | Which Nextcloud user may access which company, with role |
 | `customers` | Customer number, B2B/B2C/public sector, address, VAT id, buyer reference / Leitweg-ID, payment terms |
 | `articles` | Name, unit (UN/ECE Rec 20), unit price (`_e6`), VAT rate key |
+| `vehicles` | Licence plate (once per company), name; expense lines keep a copy of the plate |
 | `number_ranges` | Per document type and year: pattern (e.g. `RE-{YYYY}-{NNNN}`) and next value |
 | `documents` | Quotes, invoices and correction documents (`type`), status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
 | `document_lines` | Position, quantity, unit, unit price, discount, VAT category and rate (all `_e6`), net amount in cents |

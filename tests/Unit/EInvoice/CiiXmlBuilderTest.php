@@ -80,6 +80,14 @@ final class CiiXmlBuilderTest extends TestCase {
 		$this->assertSame('450.00', $this->value($xml, $line . '//ram:LineTotalAmount'));
 	}
 
+	public function testNegativePriceBecomesNegativeQuantity(): void {
+		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::withDiscountLine()));
+		$line = '//ram:IncludedSupplyChainTradeLineItem[2]';
+		$this->assertSame('25.00', $this->value($xml, $line . '//ram:NetPriceProductTradePrice/ram:ChargeAmount'));
+		$this->assertSame(-2.0, (float)$this->value($xml, $line . '//ram:BilledQuantity'));
+		$this->assertSame('-50.00', $this->value($xml, $line . '//ram:LineTotalAmount'));
+	}
+
 	public function testCreditNoteReferencesInvoiceWithPositiveAmounts(): void {
 		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::invoice('credit_note')));
 		$this->assertSame('381', $this->value($xml, '//rsm:ExchangedDocument/ram:TypeCode'));

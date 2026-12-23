@@ -31,6 +31,8 @@ namespace OCA\Faktura\Expense;
  */
 class ReceiptTextParser {
 	private const TOTAL_WORDS = '(?:gesamtbetrag|rechnungsbetrag|endbetrag|bruttobetrag|zu\s+zahlen|zahlbetrag|summe|gesamt|total|betrag)';
+	/** Words that name the amount to pay, not just any sum */
+	private const STRONG_TOTAL_WORDS = '(?:gesamtbetrag|rechnungsbetrag|endbetrag|bruttobetrag|zu\s+zahlen|zahlbetrag)';
 	private const NUMBER_WORDS = '(?:^nummer|rechnungs?\s*-?\s*(?:nr|nummer|no)|re\s*-?\s*nr|beleg\s*-?\s*(?:nr|nummer)|bon\s*-?\s*(?:nr|nummer)|invoice\s*(?:no|number|\#))';
 	private const DATE_WORDS = '(?:rechnungs\s*-?\s*datum|beleg\s*-?\s*datum|ausstellungs\s*-?\s*datum|invoice\s+date|datum|date)';
 	/** EU VAT ID prefixes (incl. XI for Northern Ireland, EL for Greece) */
@@ -58,7 +60,10 @@ class ReceiptTextParser {
 			return null;
 		}
 
-		$total = $this->total($lines);
+		[$cents, $ambiguous, $negative] = $this->total($lines, $knownRates);
+		$credit = $negative || $this->isCreditNote($lines);
+		$total = $cents !== null ? ($credit ? '-' : '') . intdiv($cents, 100) . '.' . str_pad((string)($cents % 100), 2, '0', STR_PAD_LEFT) : null;
+		$currency = $this->foreignCurrency($lines);
 		$date = $this->labelledDate($lines) ?? $this->date($text);
 		$vatId = $this->vatId($text, $ownVatId);
 		$number = $this->number($lines);
@@ -74,6 +79,15 @@ class ReceiptTextParser {
 		if ($total === null) {
 			$warnings[] = 'no_total';
 		}
+		if ($ambiguous) {
+			$warnings[] = 'ambiguous_total';
+		}
+		if ($currency !== null) {
+			$warnings[] = 'currency';
+		}
+		if ($credit) {
+			$warnings[] = 'credit_note';
+		}
 		return [
 			'format' => $format,
 			'invoiceNumber' => $number,
@@ -82,8 +96,8 @@ class ReceiptTextParser {
 			'supplierName' => $this->supplierName($lines, $vatId, $ownNames),
 			'supplierVatId' => $vatId,
 			'supplierCountry' => $vatId !== null ? (substr($vatId, 0, 2) === 'EL' ? 'GR' : substr($vatId, 0, 2)) : null,
-			'currency' => null,
-			'creditNote' => false,
+			'currency' => $currency,
+			'creditNote' => $credit,
 			'paymentMethod' => null,
 			'total' => $total,
 			'amountsAreGross' => true,
@@ -100,39 +114,145 @@ class ReceiptTextParser {
 	/**
 	 * The largest amount on a line with a total keyword; amounts on such
 	 * lines are usually the gross total (the net or VAT sums are smaller).
+	 * A line about VAT counts only when it says that the VAT is included.
+	 *
+	 * The total is ambiguous when lines of the same weight name different
+	 * amounts (unless one is the other plus a known VAT rate), e.g. the
+	 * invoice total and the balance of older invoices.
 	 *
 	 * @param list<string> $lines
+	 * @param list<string> $knownRates
+	 * @return array{0: ?int, 1: bool, 2: bool} cents, ambiguous, printed as a negative amount
 	 */
-	private function total(array $lines): ?string {
-		$best = null;
+	private function total(array $lines, array $knownRates): array {
+		$strong = $weak = $all = $gross = [];
+		/** @var array<int, bool> $negative amount => whether every line prints it with a minus */
+		$negative = [];
+		$unclear = false;
 		foreach ($lines as $i => $line) {
-			if (preg_match('/\b' . self::TOTAL_WORDS . '\b/iu', $line) !== 1 || preg_match('/\b(?:netto|mwst|ust|vat|steuer)\b/iu', $line) === 1) {
+			$included = preg_match('/\b(?:inkl|incl|enth)\p{L}*\b/iu', $line) === 1;
+			$vat = preg_match('/\b(?:mwst|ust|vat|steuer)\b/iu', $line) === 1;
+			if (preg_match('/\bnetto\b/iu', $line) === 1 || ($vat && !$included)) {
+				continue;
+			}
+			$amounts = $this->amounts($line);
+			if (preg_match('/\b' . self::TOTAL_WORDS . '\b/iu', $line) !== 1) {
+				if ($vat && $amounts !== []) {
+					$amount = max($amounts);
+					$gross[] = $amount;
+					$negative[$amount] = ($negative[$amount] ?? true) && $this->isNegative($line, $amount);
+				}
 				continue;
 			}
 			// The amount may be on the next line in column layouts
-			$candidates = $this->amounts($line);
-			if ($candidates === [] && isset($lines[$i + 1])) {
-				$candidates = $this->amounts($lines[$i + 1]);
+			if ($amounts === [] && isset($lines[$i + 1])) {
+				$line .= ' ' . $lines[$i + 1];
+				$amounts = $this->amounts($lines[$i + 1]);
 			}
-			foreach ($candidates as $cents) {
-				if ($best === null || $cents > $best) {
-					$best = $cents;
-				}
-			}
-		}
-		return $best !== null && $best > 0 ? intdiv($best, 100) . '.' . str_pad((string)($best % 100), 2, '0', STR_PAD_LEFT) : null;
-	}
-
-	/** @return list<int> amounts in cents: 1.234,56 / 1 234,56 / 1234,56 / 1234.56 */
-	private function amounts(string $line): array {
-		preg_match_all('/(?<![\d.,])(\d{1,3}(?:[.\' ]\d{3})+|\d+)([.,])(\d{2})(?![\d%])/u', $line, $m, PREG_SET_ORDER);
-		$out = [];
-		foreach ($m as $match) {
-			$int = preg_replace('/[.\' ]/', '', $match[1]);
-			if ($int === null || strlen($int) > 9) {
+			if ($amounts === []) {
 				continue;
 			}
-			$out[] = (int)$int * 100 + (int)$match[3];
+			$amount = max($amounts);
+			$all[] = $amount;
+			if (preg_match('/\b' . self::STRONG_TOTAL_WORDS . '\b/iu', $line) === 1) {
+				$strong[] = $amount;
+			} elseif (preg_match('/\b(?:summe|gesamt|total)\b/iu', $line) === 1) {
+				$weak[] = $amount;
+			}
+			$negative[$amount] = ($negative[$amount] ?? true) && $this->isNegative($line, $amount);
+			// "3 149,90": one amount or a quantity and an amount?
+			$unclear = $unclear || preg_match('/(?<![\d.,])\d{1,3} \d{3}[.,]\d{2}(?!\d)/', self::withoutDates($line)) === 1;
+		}
+		if ($all === [] || max($all) === 0) {
+			return [null, false, false];
+		}
+		// "Summe 100,00" followed by "inkl. MwSt. 119,00"; the VAT contained in the total is smaller
+		$best = max([...$all, ...$gross]);
+		foreach ($strong !== [] ? $strong : $weak as $amount) {
+			$unclear = $unclear || !self::sameTotal($amount, $best, $knownRates);
+		}
+		// Only the sign of the total counts: "Summe Rabatte -3,20" does not make the receipt a credit note
+		return [$best, $unclear, $negative[$best] ?? false];
+	}
+
+	/** Whether the line prints the amount as "-29,90", but not "EUR - 29,90" or "2026-29,90" */
+	private function isNegative(string $line, int $cents): bool {
+		preg_match_all('/(?<![\p{L}\d])[-−](?:€|EUR)?\s?(\d[\d.,\' ]*[.,]\d{2})(?!\d)/u', self::withoutDates($line), $m);
+		foreach ($m[1] as $printed) {
+			if (in_array($cents, $this->amounts($printed), true)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** @param list<string> $knownRates */
+	private static function sameTotal(int $amount, int $best, array $knownRates): bool {
+		foreach (['0', ...$knownRates] as $rate) {
+			if (abs((int)round($amount * (100 + (float)$rate) / 100) - $best) <= ($rate === '0' ? 0 : 1)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * The foreign currency of the total: named on a total line, or anywhere
+	 * on a receipt that does not mention euros at all.
+	 *
+	 * @param list<string> $lines
+	 */
+	private function foreignCurrency(array $lines): ?string {
+		$totals = implode("\n", array_filter($lines, fn (string $l) => preg_match('/\b' . self::TOTAL_WORDS . '\b/iu', $l) === 1 && $this->amounts($l) !== []));
+		foreach ([$totals, implode("\n", $lines)] as $text) {
+			if (preg_match('/€|\b(?:EUR|Euro)/iu', $text) === 1) {
+				return null;
+			}
+			if (preg_match('/(\$|£|(?<!\p{L})(?:USD|GBP|CHF)(?!\p{L}))/u', $text, $m) === 1) {
+				return ['$' => 'USD', '£' => 'GBP'][$m[1]] ?? $m[1];
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether the document is titled as a credit note or cancellation; a
+	 * credited amount ("Gutschrift 5,00") or a cancelled item ("Storno 2 x
+	 * Kaffee") on a normal invoice is no title.
+	 *
+	 * @param list<string> $lines
+	 */
+	private function isCreditNote(array $lines): bool {
+		$title = '/^(?:gutschrift|storno(?:rechnung)?|rechnungskorrektur|korrekturrechnung|credit\s+note)';
+		if (preg_grep($title . '(?:\s*(?:nr|nummer|no|number|zu|zur|vom|for|[#:]).*)?$/iu', $lines) !== []) {
+			return true;
+		}
+		$numbered = preg_grep($title . '\s*\d(?!\d*\s*(?:(?:x|stk|stück)\b|×)).*$/iu', $lines) ?: [];
+		return array_filter($numbered, fn (string $l): bool => $this->amounts($l) === []) !== [];
+	}
+
+	/** Dates (also ranges, "31.12." and times) are never amounts */
+	private static function withoutDates(string $line): string {
+		$day = '(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])';
+		return (string)preg_replace([
+			'/(?<![\d.,])' . $day . '\.?\s*(?:-|–|bis)\s*(?=' . $day . '\.)/u',
+			'/(?<![\d.,])' . $day . '\.(?:\d{4}|\d{2})?(?!\d)/',
+			'/(?<!\d)\d{1,2}\.\s\d{1,2}\.\s?\d{4}(?!\d)/',
+			'/(?<![\d.,])\d{1,2}[.:]\d{2}\s*Uhr\b/iu',
+		], ' ', $line);
+	}
+
+	/** @return list<int> amounts in cents: 1.234,56 / 1 234,56 / 1234,56 / 1234.56 / 1,234.56 */
+	private function amounts(string $line): array {
+		preg_match_all('/(?<![\d.,])(\d{1,3}(?:[.\' ]\d{3})+(?=[.,]\d{2}(?!\d))|\d{1,3}(?:,\d{3})+(?=\.)|\d+)[.,](\d{2})(?!\d|\s?%|[.,]\d)/u', self::withoutDates($line), $m, PREG_SET_ORDER);
+		$out = [];
+		foreach ($m as $match) {
+			$int = (string)preg_replace('/[.,\' ]/', '', $match[1]);
+			// "01.11" is what is left of a date
+			if (strlen($int) > 9 || preg_match('/^0\d/', $int) === 1) {
+				continue;
+			}
+			$out[] = (int)$int * 100 + (int)$match[2];
 		}
 		return $out;
 	}

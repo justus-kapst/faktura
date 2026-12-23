@@ -15,6 +15,7 @@ use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\Db\VehicleMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
@@ -37,6 +38,7 @@ class CashBasisService {
 		private AssetService $assets,
 		private CashEntryMapper $cashEntries,
 		private DocumentTaxMapper $taxes,
+		private VehicleMapper $vehicles,
 	) {
 	}
 
@@ -48,7 +50,8 @@ class CashBasisService {
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
-	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int}>
+	 *   vehicles: list<array{plate: string, name: string, amount: int, count: int}>,
+	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int, vehicle?: string}>
 	 * }
 	 */
 	public function year(string $userId, int $companyId, int $year): array {
@@ -110,6 +113,7 @@ class CashBasisService {
 		$booked = $this->expenses->findBookedPaidIn($companyId, $year);
 		$linesByExpense = $this->lines->findByExpenses($companyId, array_map(static fn ($e): int => (int)$e->getId(), $booked));
 		$categories = [];
+		$perVehicle = [];
 		$nonDeductible = [];
 		$inputTax = 0;
 		foreach ($booked as $expense) {
@@ -131,6 +135,12 @@ class CashBasisService {
 				$amount = ExpenseCalculator::businessShare($line->getNet() + $line->getTax(), $private) - $deductible;
 				$inputTax += $deductible;
 				$key = $line->getCategory();
+				$plate = (string)$line->getVehicle();
+				if ($plate !== '' || $key === 'vehicle') {
+					$perVehicle[$plate] ??= ['amount' => 0, 'count' => 0];
+					$perVehicle[$plate]['amount'] += $amount;
+					$perVehicle[$plate]['count']++;
+				}
 				if (isset($limited[$key])) {
 					// Only partly deductible (entertainment); the input tax stays deductible
 					$full = $amount;
@@ -144,7 +154,7 @@ class CashBasisService {
 				$categories[$key]['count']++;
 				$entries[] = ['date' => substr((string)$expense->getPaidOn(), 0, 10), 'kind' => 'expense',
 					'reference' => trim($expense->getNumber() . ' ' . $expense->getSupplierName()), 'category' => $key,
-					'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => $deductible, 'amount' => $gross ? $amount + $deductible : $amount];
+					'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => $deductible, 'amount' => $gross ? $amount + $deductible : $amount, 'vehicle' => $plate];
 			}
 		}
 		foreach ($shortages as $s) {
@@ -183,20 +193,42 @@ class CashBasisService {
 			'expenseTotal' => $expenseTotal,
 			'nonDeductible' => array_values($nonDeductible),
 			'profit' => $profit,
+			'vehicles' => $this->vehicleCosts($companyId, $perVehicle),
 			'entries' => $entries,
 		];
+	}
+
+	/**
+	 * @param array<string, array{amount: int, count: int}> $perVehicle by plate; "" = vehicle costs without one
+	 * @return list<array{plate: string, name: string, amount: int, count: int}> costs without a plate last
+	 */
+	private function vehicleCosts(int $companyId, array $perVehicle): array {
+		if ($perVehicle === []) {
+			return [];
+		}
+		$names = [];
+		foreach ($this->vehicles->search($companyId, null, true) as $vehicle) {
+			$names[$vehicle->getPlate()] = (string)$vehicle->getName();
+		}
+		$costs = [];
+		foreach ($perVehicle as $plate => $cost) {
+			// A plate of digits only is an integer as array key
+			$costs[] = ['plate' => (string)$plate, 'name' => $names[$plate] ?? ''] + $cost;
+		}
+		usort($costs, static fn (array $a, array $b): int => [$a['plate'] === '', $a['plate']] <=> [$b['plate'] === '', $b['plate']]);
+		return $costs;
 	}
 
 	/** CSV (semicolon, decimal comma) of the single entries for the tax advisor. */
 	public function csv(string $userId, int $companyId, int $year): string {
 		$report = $this->year($userId, $companyId, $year);
 		$out = fopen('php://temp', 'r+');
-		fputcsv($out, ['Datum', 'Art', 'Beleg', 'Kategorie', 'Formularfeld', 'Netto', 'USt/Vorsteuer', 'Betrag'], ';', '"', '');
+		fputcsv($out, ['Datum', 'Art', 'Beleg', 'Kategorie', 'Formularfeld', 'Netto', 'USt/Vorsteuer', 'Betrag', 'Kennzeichen'], ';', '"', '');
 		foreach ($report['entries'] as $e) {
 			fputcsv($out, [
 				$e['date'], $e['kind'] === 'income' ? 'Einnahme' : 'Ausgabe', self::cell($e['reference']),
 				$e['category'] !== '' ? ExpenseCategories::label($e['category']) : '', $e['field'],
-				self::money($e['net']), self::money($e['tax']), self::money($e['amount']),
+				self::money($e['net']), self::money($e['tax']), self::money($e['amount']), self::cell($e['vehicle'] ?? ''),
 			], ';', '"', '');
 		}
 		rewind($out);

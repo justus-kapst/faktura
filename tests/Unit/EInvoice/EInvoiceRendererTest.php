@@ -103,6 +103,18 @@ final class EInvoiceRendererTest extends TestCase {
 		$this->assertStringNotContainsString("\u{2212}20 %", $html);
 	}
 
+	public function testDiscountOnACreditNoteIsPositive(): void {
+		$html = $this->pdf->renderHtml(InvoiceFixtures::withDiscountLine('credit_note'));
+		$this->assertStringContainsString("\u{2212}1.200,00 €", $html);
+		$this->assertMatchesRegularExpression('/>\s*25,00/', $html);
+		$this->assertMatchesRegularExpression('/>\s*50,00 €/', $html);
+		$this->assertStringNotContainsString("\u{2212}50,00", $html);
+		$this->assertStringNotContainsString('-50,00', $html);
+		$html = $this->pdf->renderHtml(InvoiceFixtures::withDiscountLine('credit_note', ['language' => 'en']));
+		$this->assertStringContainsString("\u{2212}€ 1,200.00", $html);
+		$this->assertMatchesRegularExpression('/>\s*€ 50.00/', $html);
+	}
+
 	public function testInvoiceAmountsHaveNoMinus(): void {
 		$this->assertStringNotContainsString("\u{2212}", $this->pdf->renderHtml(InvoiceFixtures::invoice()));
 	}

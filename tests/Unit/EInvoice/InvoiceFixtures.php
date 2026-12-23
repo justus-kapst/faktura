@@ -72,6 +72,20 @@ final class InvoiceFixtures {
 		return new InvoiceData(...$args);
 	}
 
+	/** Like invoice(), with a discount of 50.00 entered as a negative price. */
+	public static function withDiscountLine(string $type = 'invoice', array $overrides = []): InvoiceData {
+		return self::invoice($type, $overrides + [
+			'lines' => [
+				new InvoiceLine(1, 'Beratung', null, '8', 'HUR', '150', '0', 'S', '20', Money::of('1200.00')),
+				new InvoiceLine(2, 'Rabatt', null, '2', 'C62', '-25', '0', 'S', '20', Money::of('-50.00')),
+			],
+			'taxes' => [['category' => 'S', 'rate' => '20', 'base' => Money::of('1150.00'), 'tax' => Money::of('230.00')]],
+			'netTotal' => Money::of('1150.00'),
+			'taxTotal' => Money::of('230.00'),
+			'grossTotal' => Money::of('1380.00'),
+		]);
+	}
+
 	public static function smallBusiness(): InvoiceData {
 		$note = 'Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.';
 		return new InvoiceData(

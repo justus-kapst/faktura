@@ -60,6 +60,13 @@ final class CamtArchiveTest extends TestCase {
 		$this->assertNull($statement->accountIban, 'different accounts');
 	}
 
+	public function testEqualTransactionsOfTwoAccountsAreBothTaken(): void {
+		$a = self::fixture('camt053_v02.xml');
+		$b = str_replace('AT611904300234573201', 'DE02120300000000202051', $a);
+		self::assertNotSame($a, $b);
+		$this->assertCount(4, (new CamtArchive())->parse(self::zip(['a.xml' => $a, 'b.xml' => $b]))->transactions);
+	}
+
 	public function testArchiveWithoutCamt(): void {
 		$this->expectException(ImportException::class);
 		$this->expectExceptionMessage('The ZIP archive contains no CAMT file.');

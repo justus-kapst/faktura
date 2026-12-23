@@ -28,13 +28,13 @@ Admins choose under **Administration settings → Faktura** which groups are off
 
 | Group | Default | Tools |
 |---|---|---|
-| Read data | on | companies, customers, articles, documents (with PDF), payments, open items, overdue invoices, reminders, revenue, cash-basis report, VAT report, small business status, expenses, recurring invoices |
+| Read data | on | companies, customers, articles, documents (with PDF), payments, open items, overdue invoices, reminders, revenue, cash-basis report, VAT report, small business status, expenses, vehicles, recurring invoices |
 | Create drafts | on | create and update drafts of quotes and invoices, check a draft, invoice draft from a quote |
 | Issue and cancel documents | off | finalize, credit note (cancellation) draft, quote status, delete drafts |
 | Send e-mails | off | send documents and reminders |
 | Payments and reminders | off | record/delete payments, reverse cash payments, issue reminders, reminder PDF, dunning settings |
 | Cash book | off | list entries and balance, cash income, purchases, private deposits/withdrawals, transfers from/to the bank, correct and reverse entries, cash count, PDF of a month, daily cash report, CSV; `requestId` protects against recording twice (docs/cash-book.md) |
-| Customers and articles | off | create, change, delete customers and articles, VIES check |
+| Customers and articles | off | create, change, delete customers, articles and vehicles, VIES check |
 | Expenses | off | create, change, book, reverse, delete expenses, travel allowance, import receipts from Files |
 | Receipt inbox | off | list, create, change, delete and run IMAP/folder sources, test an IMAP login, list imported items |
 | Recurring invoices | off | create, change, delete schedules |

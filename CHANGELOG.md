@@ -9,18 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Cash book (Payments → Cash book, docs/cash-book.md): opening balance, entries with running balance, months closed one after the other with carry-over and an archived PDF. Cash payments of invoices and expenses paid in cash are entered automatically; cash income without an invoice (with VAT, also split over several rates), purchases, private deposits and withdrawals and transfers from and to the bank by hand, with a photo or file as receipt. The balance can never become negative, entries are only corrected by reversal with a reason, or by "Correct" in one step. Cash count by total or by notes and coins, with the difference left open, booked as difference or as takings of the day. PDFs for the month, the daily cash report (Kassenbericht) and own receipts (Eigenbeleg), CSV of a month or year. Money back for a purchase is recorded as a refund, and each month is added up per category. Entries of other users and automations appear by themselves. Cash income counts in the VAT return, the cash-basis summary and the small business turnover. Entries made by hand are part of the DATEV and RZL export (new accounts: private deposits, cash in transit, cash surplus and shortage), and an MCP tool group "Cash book" (off by default) lists, records, corrects and reverses entries. docs/verfahrensdokumentation-kasse.md is a German template for the process documentation. It is a book, not a cash register (no TSE / RKSV); the start page says so and names the rule of the country.
 - "Use the cash book" in the company settings and when creating a company, where it is preselected. For existing companies it is off until an owner turns it on. Turning it off hides the cash book but keeps its entries and their effect on the reports.
+- Vehicles (Master data → Vehicles): a list of licence plates. Expenses and fixed costs can name the vehicle a cost belongs to, chosen from the list or added by typing it. The plate appears in the accounting export and in the CSV of the cash-basis summary, and the summary adds up the costs per vehicle, on the screen and in the PDF. New MCP tools for the list.
 
 ### Changed
 - With a cash book, cash payments can no longer be deleted, only reversed.
 - A payment amount such as "1.200" is refused instead of taken as 1.20, since a cash payment in the book cannot be deleted.
 - Refunds of a credit note can be recorded at the credit note.
 - Income without VAT is shown separately: field 48 (DE) or KZ 020 (AT) in the VAT return, income at the German zero rate (§ 12 Abs. 3 UStG, e.g. photovoltaics) in field 87, and in the Anlage EÜR in the field for tax-free income instead of the one for income subject to VAT. For this, the VAT of a payment is split per rate in the cash-basis summary, rounded as in the VAT return.
+- Invoice list: "Open", "Of which overdue" and the filters of the same name count the invoices of all years. The chosen year applies to the rest of the list.
+- Bank sync: a partial payment is booked by a number without letters (such as 1001) only if the payer fits too. Before, a customer number could be taken for an invoice.
 
 ### Fixed
 - Requests that store files at the same moment (e.g. several receipts recorded by an automation) no longer fail with "locked", and two companies with the same archive folder and the same file name can no longer overwrite each other's file.
 - An invalid date in a payment or expense gives a message instead of a server error.
 - Booking export: return debits (negative payments) and refunds from suppliers (negative expense lines) were exported on the wrong side, as if the money had moved in the usual direction.
 - Accounting export to EKR: revenue with 4.9 % VAT has an account of its own.
+- Negative lines (discounts) had two minus signs on credit notes, and a negative price in e-invoices, which is not allowed there. The e-invoice now has a negative quantity instead.
+- Invoice list: a late answer no longer shows the entries of another year or filter.
+- SEPA: "Book as paid" leaves out returned direct debits, and a file with a return can no longer be cancelled.
+- SEPA: invoices to be paid by transfer are now refused on the server as well when a direct debit file is created.
+- Bank: equal transactions on two own accounts (such as the same monthly fee), or with a placeholder like NONREF as bank reference, were skipped as duplicates. They are now imported.
+- CSV import: amounts that do not fit the chosen separators are refused instead of being read 100 times too high; amounts with a currency sign no longer lead to the wrong separators, and two-digit years are refused in a four-digit format.
+- Bank sync: if the bank has more transactions than can be fetched, the sync reports an error instead of leaving some out silently.
+- Receipts: dates such as "payable by 31.12.2026" are no longer read as amounts, amounts such as 1,234.56 are read correctly, and "total incl. 19 % VAT" is recognised. Foreign currencies, credit notes and several contradicting totals are pointed out.
 
 ## [0.7.2] - 2026-12-23
 

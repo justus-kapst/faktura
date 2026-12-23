@@ -29,6 +29,19 @@ class ExpenseLineMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	public function usesVehicle(int $companyId, string $plate): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('vehicle', $qb->createNamedParameter($plate)))
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+
 	public function deleteByExpense(int $companyId, int $expenseId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())

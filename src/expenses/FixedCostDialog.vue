@@ -92,6 +92,14 @@
 							<NcIconSvgWrapper :path="mdiClose" />
 						</template>
 					</NcButton>
+					<VehicleSelect
+						v-if="offersVehicle(line)"
+						v-model="line.vehicle"
+						class="fc-line__vehicle"
+						:companyId="companyId"
+						:wanted="wantsVehicle(line.category)"
+						:error="fields['lines.' + i + '.vehicle'] ?? ''"
+						@busy="(value) => { busy = value }" />
 				</div>
 				<div class="fc-dialog__total">
 					<NcButton variant="secondary" :disabled="form.variableAmount" @click="form.lines.push(emptyExpenseLine())">
@@ -202,6 +210,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
+import VehicleSelect from '../components/VehicleSelect.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
@@ -209,6 +218,7 @@ import { emptyExpenseLine, splitLine } from '../expenses.js'
 import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
 import { parseE6 } from '../money.js'
 import { frequencyOptions } from '../recurring.js'
+import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -353,6 +363,16 @@ async function save() {
 	align-items: start;
 	padding: 8px 0;
 	border-bottom: 1px solid var(--color-border);
+}
+
+/* The select has a minimum width that is wider than its column */
+.fc-line .fc-line__category.v-select.select {
+	min-width: 0;
+	margin: 6px 0 0;
+}
+
+.fc-line__vehicle {
+	grid-column: 1 / -1;
 }
 
 @media (max-width: 900px) {

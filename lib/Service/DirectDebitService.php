@@ -177,6 +177,7 @@ class DirectDebitService {
 		$ids = array_values(array_unique(array_map('intval', (array)$ids)));
 
 		return $this->atomic(function () use ($userId, $companyId, $collectionDate, $version, $ids, $bankAccountId): array {
+			$this->audit->lock($companyId);
 			$company = $this->companies->find($companyId);
 			$account = $bankAccountId !== null ? $this->bankAccounts->activeAccount($companyId, $bankAccountId) : $this->defaultAccount($company);
 			if ($account !== null && ($account->getIban() ?? '') === '') {
@@ -201,6 +202,7 @@ class DirectDebitService {
 				$error = match (true) {
 					$document->getType() !== 'invoice' || $document->getStatus() !== 'final' || $document->getNumber() === null => 'Not an issued invoice',
 					$document->getCurrency() !== 'EUR' => 'SEPA direct debits are only possible in EUR',
+					$document->getPaymentMeans() === 'transfer' => 'Invoice to be paid by transfer',
 					PaymentService::openAmount($document) <= 0 => 'Already paid',
 					isset($pending[$id]) => 'Already in a direct debit file that was not cancelled',
 					$customerId === null => 'No customer',
@@ -362,6 +364,7 @@ class DirectDebitService {
 	public function cancel(string $userId, int $companyId, int $runId): array {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $runId): array {
+			$this->audit->lock($companyId);
 			/** @var SepaRun $run */
 			$run = $this->runs->findInCompany($companyId, $runId);
 			if ($run->getStatus() !== SepaRun::STATUS_CREATED) {
@@ -369,6 +372,9 @@ class DirectDebitService {
 			}
 			$restore = [];
 			foreach ($this->runItems->findByRun($companyId, $runId) as $item) {
+				if ($item->getReturnedOn() !== null) {
+					throw new FinalizationException('sepa_run_returned', 'The bank has returned a direct debit of this file, so it was collected and cannot be cancelled.');
+				}
 				$restore[$item->getMandateId()] ??= $item;
 			}
 			foreach ($restore as $mandateId => $item) {
@@ -410,6 +416,7 @@ class DirectDebitService {
 	/**
 	 * Books the collected amounts as payments (for banks that show the whole
 	 * file as one booking, which the statement import cannot split).
+	 * Returned items are left out.
 	 *
 	 * @param array<string, mixed> $input paidOn "Y-m-d" (default: collection date)
 	 * @return array<string, mixed>
@@ -417,6 +424,7 @@ class DirectDebitService {
 	public function markPaid(string $userId, int $companyId, int $runId, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $runId, $input): array {
+			$this->audit->lock($companyId);
 			/** @var SepaRun $run */
 			$run = $this->runs->findInCompany($companyId, $runId);
 			if ($run->getStatus() !== SepaRun::STATUS_CREATED) {
@@ -430,6 +438,9 @@ class DirectDebitService {
 			}
 			$v->throwIfInvalid();
 			foreach ($this->runItems->findByRun($companyId, $runId) as $item) {
+				if ($item->getReturnedOn() !== null) {
+					continue; // the bank took the money back: the invoice stays open
+				}
 				/** @var Document $document */
 				$document = $this->documents->findInCompany($companyId, $item->getDocumentId());
 				$amount = min($item->getAmount(), PaymentService::openAmount($document));

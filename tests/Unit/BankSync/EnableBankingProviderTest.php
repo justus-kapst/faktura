@@ -146,4 +146,10 @@ final class EnableBankingProviderTest extends TestCase {
 		}
 		self::assertSame('Enable Banking: EXPIRED_SESSION: Session is expired', EnableBankingProvider::error(401, $cases[0][1])->getMessage());
 	}
+
+	public function testMorePagesThanCanBeReadAreAnError(): void {
+		$this->responses = array_fill(0, EnableBankingProvider::MAX_PAGES, [200, ['transactions' => [], 'continuation_key' => 'more']]);
+		$this->expectException(\OCA\Faktura\BankSync\BankSyncException::class);
+		$this->provider()->transactions($this->credentials(), 'sess', 'acc', null, '2026-09-01');
+	}
 }

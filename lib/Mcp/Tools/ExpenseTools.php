@@ -102,6 +102,7 @@ class ExpenseTools implements ToolProvider {
 			'vatRate' => Schema::decimal('VAT rate in percent, e.g. "20".'),
 			'deductible' => Schema::bool('Input tax deductible, default true'),
 			'privatePercent' => Schema::decimal('Private share in percent.'),
+			'vehicle' => Schema::string('Licence plate of the vehicle the cost belongs to, from list_vehicles. Set it for vehicle costs (fuel, repair, washing); ask when unknown.'),
 		], ['category', 'amount']);
 		$properties = [
 			'supplierName' => Schema::string('Supplier'),
