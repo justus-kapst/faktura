@@ -21,6 +21,7 @@ use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DunningMapper;
 use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
+use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BankImportService;
@@ -190,6 +191,32 @@ final class DunningAutoServiceTest extends TestCase {
 		// Approving again does not issue a second reminder
 		self::assertFalse($this->dunning->approve(self::USER, $this->companyId, [$invoice->getId()])[0]['sent']);
 		self::assertCount(1, $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
+	}
+
+	public function testChangedFilesAreNotSentAndDoNotStopTheOthers(): void {
+		$this->mode('approve');
+		[$changed, $good] = [$this->invoice(40), $this->invoice(40)];
+		$files = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		$pdf = Server::get(DocumentExportService::class)->export($this->companyId, $changed->getId(), self::USER)['pdf'];
+		$original = $pdf->getContent();
+		$files->getFirstNodeById($pdf->getId())->putContent('changed');
+
+		$results = $this->dunning->approve(self::USER, $this->companyId, [$changed->getId(), $good->getId()]);
+		self::assertSame([false, true], array_column($results, 'sent'));
+		self::assertStringContainsString('was changed after it was issued', (string)$results[0]['error']);
+		self::assertSame([], $this->dunning->history(self::USER, $this->companyId, $changed->getId()), 'No reminder without sending it');
+
+		$files->getFirstNodeById($pdf->getId())->putContent($original);
+		$dunning = $this->dunning->create(self::USER, $this->companyId, $changed->getId());
+		$mail = ['to' => 'buchhaltung@example.org', 'subject' => 'Mahnung', 'body' => 'Text'];
+		$files->getFirstNodeById((int)$dunning->getPdfFileId())->putContent('changed');
+		try {
+			$this->dunning->send(self::USER, $this->companyId, $dunning->getId(), $mail);
+			self::fail('Changed letter sent');
+		} catch (EInvoiceException $e) {
+			self::assertSame('file_changed', $e->reason);
+		}
+		self::assertCount(1, $this->sent);
 	}
 
 	public function testSendModeRemindsAndRespectsBlocksAndDeadlines(): void {

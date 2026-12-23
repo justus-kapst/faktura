@@ -23,6 +23,7 @@ use OCA\Faktura\Service\BackupService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -138,6 +139,25 @@ final class BackupServiceTest extends TestCase {
 	public function testOnlyOwnersSeeBackups(): void {
 		$this->expectException(ForbiddenException::class);
 		$this->backups->get(self::OTHER, $this->companyId);
+	}
+
+	/** The file id comes from the request, so it must not reach any other file. */
+	public function testOnlyListedBackupsAreVerified(): void {
+		$own = $this->files->newFile('private.zip', 'PK');
+		$foreign = Server::get(IRootFolder::class)->getUserFolder(self::OTHER)->newFile('private-other.zip', 'PK');
+		try {
+			foreach ([$own, $foreign] as $file) {
+				try {
+					$this->backups->verify(self::USER, $this->companyId, $file->getId());
+					self::fail('Opened ' . $file->getName());
+				} catch (DoesNotExistException) {
+					self::addToAssertionCount(1);
+				}
+			}
+		} finally {
+			$own->delete();
+			$foreign->delete();
+		}
 	}
 
 	public function testBackupHoldsDataAndFilesAndVerifies(): void {

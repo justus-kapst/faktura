@@ -7,9 +7,11 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Tests\Integration\Service;
 
+use OCA\Faktura\Backup\BackupWriter;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\AuditAnchorService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentExportService;
@@ -18,6 +20,7 @@ use OCA\Faktura\Service\MemberService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
+use OCP\IUserSession;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -150,5 +153,51 @@ final class MemberServiceTest extends TestCase {
 			$qb = $db->getQueryBuilder();
 			$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($second->getId())))->executeStatement();
 		}
+	}
+
+	private function exportedInvoice(): array {
+		$customerId = Server::get(CustomerService::class)->create(self::OWNER, $this->companyId, [
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020',
+		])->getId();
+		$documents = Server::get(DocumentService::class);
+		$draft = $documents->create(self::OWNER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $customerId,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
+		]);
+		$invoice = $documents->finalize(self::OWNER, $this->companyId, $draft->getId());
+		return [$invoice->getId(), Server::get(DocumentExportService::class)->export($this->companyId, $invoice->getId(), self::OWNER)];
+	}
+
+	/** Also when the previous holder has left the company, and in a request of the new one. */
+	public function testArchivedInvoiceStaysTheSameFileAfterAHandover(): void {
+		[$id, $files] = $this->exportedInvoice();
+		$this->members->add(self::OWNER, $this->companyId, self::OTHER, 'owner');
+		$this->members->setArchiveUser(self::OTHER, $this->companyId, self::OTHER);
+		$this->members->remove(self::OWNER, $this->companyId, self::OWNER);
+		$export = Server::get(DocumentExportService::class);
+		$session = Server::get(IUserSession::class);
+		// A new request: the files of the previous holder are not mounted
+		Server::get(\OC\Files\SetupManager::class)->tearDown();
+		$session->setUser(Server::get(IUserManager::class)->get(self::OTHER));
+		try {
+			$backup = Server::get(BackupWriter::class)->write($this->companyId, self::OTHER);
+			self::assertSame([2, 0], [$backup['files'], $backup['missingFiles']]);
+			$again = $export->export($this->companyId, $id, self::OTHER);
+			self::assertSame($files['pdf']->getId(), $again['pdf']->getId());
+			self::assertSame($files['xml']->getId(), $again['xml']->getId());
+			self::assertSame($files['pdf']->getId(), $export->archivedFile($this->companyId, $files['pdf']->getId())?->getId());
+		} finally {
+			$session->setUser(null);
+		}
+	}
+
+	public function testAuditAnchorsAreCheckedAfterAHandover(): void {
+		$anchors = Server::get(AuditAnchorService::class);
+		self::assertNotNull($anchors->anchor($this->companyId));
+		$this->members->add(self::OWNER, $this->companyId, self::OTHER, 'owner');
+		$this->members->setArchiveUser(self::OTHER, $this->companyId, self::OTHER);
+		self::assertSame(['brokenEntry' => null, 'anchors' => 1, 'mismatches' => [], 'archiveError' => null], $anchors->verify($this->companyId));
+		self::assertNotNull($anchors->anchor($this->companyId));
+		self::assertSame(2, $anchors->verify($this->companyId)['anchors']);
 	}
 }

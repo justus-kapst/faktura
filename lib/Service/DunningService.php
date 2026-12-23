@@ -23,6 +23,7 @@ use OCA\Faktura\Dunning\Interest;
 use OCA\Faktura\EInvoice\Formatter;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
 use OCA\Faktura\EInvoice\PdfTexts;
+use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Money\Money;
@@ -369,7 +370,11 @@ class DunningService {
 		/** @var Dunning $dunning */
 		$dunning = $this->dunnings->findInCompany($companyId, $dunningId);
 		$letter = $this->pdf($userId, $companyId, $dunningId);
-		$invoice = $this->export->export($companyId, $dunning->getDocumentId(), $userId)['pdf'];
+		$file = $this->export->archivedFile($companyId, $dunning->getPdfFileId());
+		if ($file !== null && !$this->export->isAsRecorded($companyId, $dunning->getDocumentId(), 'dunning_export', 'pdf_sha256', $file)) {
+			throw new EInvoiceException('file_changed', 'The stored reminder letter was changed after it was issued, so it is not sent. Please restore the original version in Files, or delete the changed file: the letter is then created again.');
+		}
+		$invoice = $this->export->exportUnchanged($companyId, $dunning->getDocumentId(), $userId)['pdf'];
 		$attachments = [
 			['name' => $letter['filename'], 'content' => $letter['pdf'], 'mime' => 'application/pdf'],
 			['name' => $invoice->getName(), 'content' => $invoice->getContent(), 'mime' => 'application/pdf'],
@@ -397,6 +402,13 @@ class DunningService {
 	 * @return array{dunning: Dunning, sent: bool, error: ?string}
 	 */
 	public function remindAndSend(string $userId, int $companyId, int $documentId, bool $automatic = false): array {
+		$this->access->requireEditor($userId, $companyId);
+		try {
+			// Before the reminder is issued: without the invoice it could not be sent
+			$this->export->exportUnchanged($companyId, $documentId, $userId);
+		} catch (EInvoiceException $e) {
+			throw new FinalizationException($e->reason, $e->getMessage());
+		}
 		$dunning = $this->create($userId, $companyId, $documentId, $automatic);
 		try {
 			$suggestion = $this->mailSuggestion($userId, $companyId, (int)$dunning->getId());
@@ -406,7 +418,7 @@ class DunningService {
 				'copyToCompany' => ($company->getEmail() ?? '') !== '',
 			], $automatic);
 			return ['dunning' => $sent, 'sent' => true, 'error' => null];
-		} catch (FinalizationException|ValidationException $e) {
+		} catch (EInvoiceException|FinalizationException|ValidationException $e) {
 			return ['dunning' => $dunning, 'sent' => false, 'error' => $e->getMessage()];
 		}
 	}

@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- If only the PDF or only the e-invoice was deleted from the archive, both were created again. Now only the missing file is.
+- An archived PDF, e-invoice or reminder letter that was changed afterwards is no longer sent by e-mail; a message says what to do. Automatic and approved reminders check this before the reminder is issued.
+- After the archive was handed to another owner, opening an older invoice created a new PDF instead of showing the archived one, and backups lacked the older files. The original files are found now, also receipts that are still in the files of another member, and the audit log anchors stored before the handover are checked too.
+- Two companies using the same invoice folder no longer report each other's audit log anchors as manipulated.
 
 ## [0.11.0] - 2026-12-24
 
