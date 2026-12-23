@@ -235,21 +235,31 @@ function soon(date) {
 	return days >= 0 && days <= 30
 }
 
+let requestId = 0
+
 async function load() {
+	const id = ++requestId
 	loading.value = true
+	error.value = ''
 	try {
 		const [list, missingList, suggestionList] = await Promise.all([
 			api.fixedCosts.list(props.companyId),
 			api.fixedCosts.missing(props.companyId),
 			props.viewer ? Promise.resolve([]) : api.fixedCosts.suggestions(props.companyId),
 		])
-		rows.value = list
-		missing.value = missingList
-		suggestions.value = suggestionList
+		if (id === requestId) {
+			rows.value = list
+			missing.value = missingList
+			suggestions.value = suggestionList
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 

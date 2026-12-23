@@ -48,7 +48,7 @@
 					:label="t('faktura', 'Collection date')"
 					:error="!!fieldErrors.collectionDate"
 					:helperText="fieldErrors.collectionDate ? t('faktura', fieldErrors.collectionDate) : ''"
-					@update:modelValue="loadCandidates" />
+					@update:modelValue="changeDate" />
 				<NcSelect
 					v-model="painVersion"
 					class="sepa__version"
@@ -334,11 +334,28 @@ function formatTimestamp(ts) {
 	return new Date(ts * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
+let candidatesId = 0
+
 async function loadCandidates() {
+	// Also while a date is being typed: a late answer must not overwrite it
+	const id = ++candidatesId
 	if (collectionDate.value && !/^\d{4}-\d{2}-\d{2}$/.test(collectionDate.value)) {
 		return
 	}
-	const data = await api.sepa.candidates(props.companyId, collectionDate.value || undefined)
+	let data
+	try {
+		data = await api.sepa.candidates(props.companyId, collectionDate.value || undefined)
+	} catch (e) {
+		if (id === candidatesId) {
+			// Not the invoices of another date
+			candidates.value = []
+			selected.value = []
+			throw e
+		}
+	}
+	if (id !== candidatesId) {
+		return
+	}
 	collectionDate.value = data.collectionDate
 	candidates.value = data.items
 	creditorMissing.value = data.creditorMissing
@@ -348,7 +365,20 @@ async function loadCandidates() {
 	selected.value = defaultSelection(data.items, collectionDate.value)
 }
 
+/** Another collection date: other invoices can be collected */
+async function changeDate() {
+	error.value = ''
+	try {
+		await loadCandidates()
+	} catch (e) {
+		error.value = errorText(e)
+	}
+}
+
+let requestId = 0
+
 async function load() {
+	const id = ++requestId
 	loading.value = true
 	error.value = ''
 	try {
@@ -359,14 +389,24 @@ async function load() {
 			if (accounts.value.length === 0) {
 				accounts.value = await api.bank.accounts(props.companyId).catch(() => [])
 			}
-			runs.value = await api.sepa.runs(props.companyId)
+			const data = await api.sepa.runs(props.companyId)
+			if (id === requestId) {
+				runs.value = data
+			}
 		} else {
-			mandates.value = await api.sepa.mandates(props.companyId)
+			const data = await api.sepa.mandates(props.companyId)
+			if (id === requestId) {
+				mandates.value = data
+			}
 		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 watch(tab, load)

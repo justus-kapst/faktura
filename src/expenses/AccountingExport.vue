@@ -306,15 +306,26 @@ async function saveCreditor(c) {
 	}
 }
 
+let previewId = 0
+
 async function loadPreview() {
 	if (!format.value) {
 		return
 	}
+	const id = ++previewId
+	// The figures of the period before must not stand next to the new one
+	preview.value = null
+	error.value = ''
 	try {
-		preview.value = await api.accounting.preview(props.companyId, format.value, year.value, period.value)
+		const data = await api.accounting.preview(props.companyId, format.value, year.value, period.value)
+		if (id === previewId) {
+			preview.value = data
+		}
 	} catch (e) {
-		preview.value = null
-		error.value = errorText(e)
+		if (id === previewId) {
+			preview.value = null
+			error.value = errorText(e)
+		}
 	}
 }
 

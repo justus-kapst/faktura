@@ -48,6 +48,11 @@ function matches(category, label, search) {
 </script>
 
 <style scoped>
+/* As wide as its column, not at least 260px */
+.category-select.v-select.select {
+	min-width: 0;
+}
+
 /* The list is attached to the body, so the lines are styled themselves */
 .category-select__option {
 	display: block;

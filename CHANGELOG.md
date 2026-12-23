@@ -6,8 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Expenses and fixed costs: the list of categories shows every name in full, with the field of the tax form below; before, long names were cut off.
+- The year-end report (PDF) opens in a new tab, like the other PDFs, instead of being downloaded.
+- Company settings: switching "Small business" or cash-basis VAT shows that this also changes the reports and exports of earlier periods.
+
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- Invoice editor: on medium-wide screens, the buttons of the customer card were cut off.
+- Lists, VAT return, cash-basis summary, accounting export and direct debits: a late answer no longer shows the figures of another year, period or filter, and old error messages disappear.
+- Many messages that appeared in English are now in German.
 
 ## [0.11.0] - 2026-12-24
 

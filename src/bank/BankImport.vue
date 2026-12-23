@@ -408,15 +408,24 @@ function level(score) {
 	return score >= 80 ? 'high' : score >= 50 ? 'medium' : 'low'
 }
 
+let requestId = 0
 async function load() {
+	const id = ++requestId
 	loading.value = true
 	error.value = ''
 	try {
-		entries.value = await api.bank.entries(props.companyId, status.value)
+		const result = await api.bank.entries(props.companyId, status.value)
+		if (id === requestId) {
+			entries.value = result
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 watch(status, () => {
@@ -513,7 +522,7 @@ async function confirm(entry, proposal) {
 		showSuccess(t('faktura', 'Payment booked'))
 		await load()
 	} catch (e) {
-		showError(Object.values(e.fields ?? {}).join(' ') || errorText(e))
+		showError(Object.values(e.fields ?? {}).map((m) => t('faktura', m)).join(' ') || errorText(e))
 	} finally {
 		busy.value = null
 	}
