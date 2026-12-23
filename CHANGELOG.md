@@ -6,6 +6,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Bank sync: a partial payment is booked by a number without letters (such as 1001) only if the payer fits too. Before, a customer number could be taken for an invoice.
+
+### Fixed
+- SEPA: "Book as paid" leaves out returned direct debits, and a file with a return can no longer be cancelled.
+- SEPA: invoices to be paid by transfer are now refused on the server as well when a direct debit file is created.
+- Bank: equal transactions on two own accounts (such as the same monthly fee), or with a placeholder like NONREF as bank reference, were skipped as duplicates. They are now imported.
+- CSV import: amounts that do not fit the chosen separators are refused instead of being read 100 times too high; amounts with a currency sign no longer lead to the wrong separators, and two-digit years are refused in a four-digit format.
+- Bank sync: if the bank has more transactions than can be fetched, the sync reports an error instead of leaving some out silently.
+
 ## [0.7.2] - 2026-12-23
 
 Thanks to @justus-kapst for the fixes in this release.
