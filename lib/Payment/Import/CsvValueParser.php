@@ -36,13 +36,13 @@ final class CsvValueParser {
 			$negative = $negative || $m[2] === '-';
 			$value = $m[1];
 		}
-		$value = str_replace($thousandsSeparator, '', $value);
-		if ($decimalSeparator !== '.') {
-			$value = str_replace($decimalSeparator, '.', $value);
-		}
-		if (!preg_match('/^\d+(\.\d+)?$/', $value)) {
+		// Thousands separators only between groups of three digits: with the wrong
+		// separators "12,50" must not become 1250
+		$pattern = sprintf('/^(\d+|\d{1,3}(?:%s\d{3})+)(?:%s(\d+))?$/', preg_quote($thousandsSeparator, '/'), preg_quote($decimalSeparator, '/'));
+		if (!preg_match($pattern, $value, $m)) {
 			throw new InvalidValueException('Invalid amount "%1$s"', [$raw]);
 		}
+		$value = str_replace($thousandsSeparator, '', $m[1]) . (isset($m[2]) ? '.' . $m[2] : '');
 		$money = Money::of($value, $currency);
 		return $negative ? $money->negated() : $money;
 	}
@@ -56,7 +56,8 @@ final class CsvValueParser {
 		// "!" resets all fields not in the format, so no current time leaks in.
 		$date = DateTimeImmutable::createFromFormat('!' . $format, $raw);
 		$errors = DateTimeImmutable::getLastErrors();
-		if ($date === false || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+		// "Y" also reads "26" as the year 26
+		if ($date === false || (int)$date->format('Y') < 1900 || ($errors !== false && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
 			throw new InvalidValueException('Invalid date "%1$s" (expected %2$s)', [$raw, $format]);
 		}
 		return $date->format('Y-m-d');
