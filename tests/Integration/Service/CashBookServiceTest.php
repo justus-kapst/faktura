@@ -147,6 +147,37 @@ final class CashBookServiceTest extends TestCase {
 		$this->assertRefused('cash_book', fn () => $this->add('private_deposit', '1', $this->today));
 	}
 
+	private function useCashBook(bool $on): void {
+		$companies = Server::get(CompanyMapper::class);
+		$company = $companies->find($this->companyId);
+		$company->setCashBook($on);
+		$companies->update($company);
+	}
+
+	public function testTurnedOffItCannotBeStarted(): void {
+		$this->useCashBook(false);
+		$this->assertRefused('cash_book', fn () => $this->start());
+		self::assertNull($this->month()['book']);
+	}
+
+	/** Turning it off hides the book; the figures and later cash payments must not get lost. */
+	public function testTurningItOffLosesNothing(): void {
+		$this->start('0', $this->m1 . '-01');
+		$this->income('119', $this->m1 . '-05');
+		[$year, $month] = explode('-', $this->m1);
+		$figures = fn (): array => [
+			Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)$year, $month)['outputTax'],
+			Server::get(CashBasisService::class)->year(self::USER, $this->companyId, (int)$year)['income'],
+		];
+		$before = $figures();
+		self::assertSame(1900, $before[0]);
+		$this->useCashBook(false);
+		self::assertSame($before, $figures());
+		$this->pay($this->invoice('100'), '50', $this->today);
+		$this->useCashBook(true);
+		self::assertSame([16900, true], [$this->month()['balance'], $this->month()['complete']]);
+	}
+
 	public function testStartTakesOverWhatWasRecordedSince(): void {
 		$invoice = $this->invoice('100');
 		$this->pay($invoice, '19', $this->m2 . '-20'); // before the start: part of the opening balance

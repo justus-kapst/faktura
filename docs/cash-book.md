@@ -16,6 +16,16 @@ the company's country:
 
 Whether that applies to a business is a question for the tax advisor.
 
+## Turning it on and off
+
+"Use the cash book" is an option when a company is created (preselected) and
+later under **Company settings → Company**. Companies that existed before the
+cash book was added start with it off. The option decides whether the cash book
+is shown and can be started. Turning it off deletes nothing: a cash book that
+was started already keeps its entries, still takes in cash payments and cash
+expenses, so that it has no gaps, and still counts in the VAT return, the
+cash-basis summary and the export.
+
 ## Starting
 
 An owner enters the first day and the opening balance (the counted cash box).

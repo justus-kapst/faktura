@@ -104,7 +104,7 @@ const activeTab = computed(() => (tabs.some((tab) => tab.value === props.tab) ? 
 const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 
 watch(() => props.company, (company) => {
-	form.value = company ? { ...company } : { countryCode: 'AT', currency: 'EUR', smallBusiness: false }
+	form.value = company ? { ...company } : { countryCode: 'AT', currency: 'EUR', smallBusiness: false, cashBook: true }
 	errors.value = {}
 	message.value = null
 }, { immediate: true })

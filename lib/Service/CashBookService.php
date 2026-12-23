@@ -182,6 +182,9 @@ class CashBookService {
 	 */
 	public function start(string $userId, int $companyId, array $input): array {
 		$this->access->requireOwner($userId, $companyId);
+		if (!$this->companies->find($companyId)->getCashBook()) {
+			throw new FinalizationException('cash_book', 'The cash book is turned off for this company. Turn it on in the company settings first.');
+		}
 		$v = new Validator($input);
 		$startDate = (string)$v->string('startDate', true, 10);
 		if ($startDate !== '') {

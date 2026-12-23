@@ -1897,7 +1897,10 @@
   "The cash book does not replace a cash register.": "Das Kassenbuch ersetzt keine Registrierkasse.",
   "Both cannot be changed later.": "Beides lässt sich später nicht ändern.",
   "Austria: a cash register with a signature (RKSV) is generally required from an annual turnover of 15,000 euros if more than 7,500 euros of it is paid in cash (net, § 131b BAO). Every cash sale needs a receipt.": "Österreich: Eine Registrierkasse mit Signatur (RKSV) ist in der Regel Pflicht, wenn der Jahresumsatz 15.000 Euro und die Barumsätze 7.500 Euro übersteigen (netto, § 131b BAO). Für jeden Barverkauf ist ein Beleg nötig.",
-  "Germany: anyone who uses an electronic cash register needs a certified technical security device (TSE, § 146a AO). Faktura has none.": "Deutschland: Wer eine elektronische Registrierkasse verwendet, braucht eine zertifizierte technische Sicherheitseinrichtung (TSE, § 146a AO). Faktura hat keine."
+  "Germany: anyone who uses an electronic cash register needs a certified technical security device (TSE, § 146a AO). Faktura has none.": "Deutschland: Wer eine elektronische Registrierkasse verwendet, braucht eine zertifizierte technische Sicherheitseinrichtung (TSE, § 146a AO). Faktura hat keine.",
+  "Use the cash book": "Kassenbuch verwenden",
+  "For businesses that take or pay cash; found under Payments. Turning it off only hides it: a cash book already started keeps its entries, still takes in cash payments and still counts in the reports.": "Für Betriebe mit Bargeld, zu finden unter „Zahlungen“. Ausschalten blendet es nur aus: Ein bereits begonnenes Kassenbuch behält seine Buchungen, nimmt Barzahlungen weiter auf und zählt weiter in den Auswertungen.",
+  "The cash book is turned off for this company. Turn it on in the company settings first.": "Das Kassenbuch ist für diese Firma ausgeschaltet. Bitte zuerst in den Firmeneinstellungen einschalten."
  },
  "pluralForm": "nplurals=2; plural=(n != 1);"
 }

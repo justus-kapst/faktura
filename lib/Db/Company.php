@@ -46,6 +46,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setVatCashBasis(?bool $vatCashBasis)
  * @method ?bool getShowVatReturn() show the advance VAT return although the company is a small business
  * @method void setShowVatReturn(?bool $showVatReturn)
+ * @method ?bool getCashBook() offer the cash book; a book already started goes on without it
+ * @method void setCashBook(?bool $cashBook)
  * @method string getCurrency()
  * @method void setCurrency(string $currency)
  * @method ?string getIban()
@@ -103,6 +105,7 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?bool $smallBusiness = false;
 	protected ?bool $vatCashBasis = false;
 	protected ?bool $showVatReturn = false;
+	protected ?bool $cashBook = false;
 	protected string $currency = '';
 	protected ?string $iban = null;
 	protected ?string $bic = null;
@@ -141,6 +144,7 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('smallBusiness', 'boolean');
 		$this->addType('vatCashBasis', 'boolean');
 		$this->addType('showVatReturn', 'boolean');
+		$this->addType('cashBook', 'boolean');
 		$this->addType('currency', 'string');
 		$this->addType('iban', 'string');
 		$this->addType('bic', 'string');

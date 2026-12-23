@@ -300,14 +300,15 @@ const allNavigation = [
 
 /**
  * Small businesses usually file no advance VAT return, so its entry is hidden
- * unless the company settings ask for it (e.g. reverse charge as recipient)
+ * unless the company settings ask for it (e.g. reverse charge as recipient).
+ * The cash book is shown to companies that use it.
  */
 const navigation = computed(() => {
 	const company = currentCompany.value
 	const hideVatReturn = !!company?.smallBusiness && !company?.showVatReturn
 	return allNavigation.map((group) => ({
 		...group,
-		items: group.items.filter((item) => !(hideVatReturn && item.view === 'vat-return')),
+		items: group.items.filter((item) => !(hideVatReturn && item.view === 'vat-return') && !(item.view === 'cash-book' && !company?.cashBook)),
 	}))
 })
 

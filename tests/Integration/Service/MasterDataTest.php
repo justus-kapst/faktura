@@ -94,6 +94,20 @@ final class MasterDataTest extends TestCase {
 		self::assertTrue($json['showVatReturn']);
 	}
 
+	public function testCashBookIsPreselectedAndCanBeTurnedOff(): void {
+		$input = ['name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien'];
+		$id = $this->company()->getId();
+		$stored = static fn (): bool => (bool)Server::get(CompanyMapper::class)->find($id)->getCashBook();
+		self::assertTrue($stored());
+		$this->companies->update('alice', $id, ['cashBook' => false] + $input);
+		self::assertFalse($stored());
+		// A client that does not know the option leaves it as it is
+		$this->companies->update('alice', $id, ['phone' => '1'] + $input);
+		self::assertFalse($stored());
+		$this->companies->update('alice', $id, ['cashBook' => true] + $input);
+		self::assertTrue($stored());
+	}
+
 	public function testOtherUsersCannotSeeOrChangeCompany(): void {
 		$company = $this->company();
 		$this->expectException(ForbiddenException::class);

@@ -445,3 +445,20 @@ test('two equal sales one after the other are two entries', async ({ page }) => 
 		expect((await entries(page)).filter((e) => e.text === 'Kaffee & Kuchen')).toHaveLength(count)
 	}
 })
+
+test('the cash book can be turned off and on in the settings without losing entries', async ({ page }) => {
+	const before = await entries(page)
+	const link = page.getByRole('link', { name: 'Kassenbuch', exact: true })
+	for (const shown of [false, true]) {
+		await page.goto(app + '#/settings/company')
+		await page.getByText('Kassenbuch verwenden', { exact: true }).click()
+		await page.getByRole('button', { name: 'Speichern' }).click()
+		await expect(page.getByText('Gespeichert', { exact: true }).first()).toBeVisible()
+		await expect(link).toHaveCount(shown ? 1 : 0)
+		// A full reload, so that the next round starts from what was stored
+		await page.reload()
+		await expect(page.getByText('Kassenbuch verwenden', { exact: true })).toBeVisible()
+		await expect(link).toHaveCount(shown ? 1 : 0)
+	}
+	expect(await entries(page)).toEqual(before)
+})
