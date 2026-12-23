@@ -1,0 +1,12 @@
+{# Own receipt (Eigenbeleg) for one entry, see CashBookPdf::voucherModel(). #}
+{% extends "cash-layout.html.twig" %}
+{% block content %}
+<h1>{{ title }}</h1>
+<div class="subtitle muted">erstellt am {{ created }}</div>
+<table class="t">
+	<tbody>
+	{% for r in rows %}<tr><td class="nowrap" style="width: 45mm;"><strong>{{ r.label }}</strong></td><td>{{ r.value }}</td></tr>{% endfor %}
+	</tbody>
+</table>
+<div class="sign">Datum, Unterschrift</div>
+{% endblock %}

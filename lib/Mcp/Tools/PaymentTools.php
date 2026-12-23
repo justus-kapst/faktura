@@ -44,13 +44,25 @@ class PaymentTools implements ToolProvider {
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}),
 			new Tool('delete_payment', 'payments', 'Delete payment',
-				'Deletes a recorded payment.',
+				'Deletes a recorded payment. Cash payments that are in the cash book cannot be deleted; use reverse_payment.',
 				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)')], ['id', 'paymentId']),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
 					$this->payments->delete($u, $companyId, $a->int('paymentId'));
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}, destructive: true, idempotent: true),
+			new Tool('reverse_payment', 'payments', 'Reverse cash payment',
+				'Takes back a cash payment that is in the cash book with a second payment of the opposite amount. Both stay visible; this cannot be undone.',
+				Schema::company($document + [
+					'paymentId' => Schema::int('ID of the payment (see list_payments)'),
+					'date' => Schema::date('Date of the reversal, default the payment date, or today if that month is closed'),
+					'reason' => Schema::string('Why it is reversed'),
+				], ['id', 'paymentId', 'reason']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->payments->reverse($u, $companyId, $a->int('id'), $a->int('paymentId'), $a->optString('date'), $a->string('reason'));
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}, destructive: true),
 			new Tool('create_reminder', 'payments', 'Issue reminder',
 				'Issues the next reminder level (payment reminder, then dunning letters with fees/interest as configured) for an overdue invoice. It is not sent; use send_reminder.',
 				Schema::company($document, ['id']),

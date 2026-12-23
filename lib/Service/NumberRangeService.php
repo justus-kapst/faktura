@@ -41,6 +41,7 @@ class NumberRangeService {
 		'credit_note' => 'RK-{YYYY}-{NNNN}',
 		'quote' => 'AN-{YYYY}-{NNNN}',
 		'expense' => 'AB-{YYYY}-{NNNN}',
+		'cash' => 'KB-{YYYY}-{NNNN}',
 		// Not legally required to be gapless, but sequential numbers are expected
 		self::TYPE_CUSTOMER => 'K-{NNNNN}',
 	];
@@ -79,6 +80,22 @@ class NumberRangeService {
 
 		$counter = $this->increment($range->getId());
 		return $pattern->format($counter, $date);
+	}
+
+	/** How many numbers of a type have been assigned so far, over all years. */
+	public function assigned(int $companyId, string $documentType): int {
+		$qb = $this->db->getQueryBuilder();
+		$result = $qb->select('next_value')
+			->from('faktura_number_ranges')
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('document_type', $qb->createNamedParameter($documentType)))
+			->executeQuery();
+		$sum = 0;
+		while (($next = $result->fetchOne()) !== false) {
+			$sum += (int)$next - 1;
+		}
+		$result->closeCursor();
+		return $sum;
 	}
 
 	/** Sets the pattern for a document type (only affects numbers assigned afterwards). */

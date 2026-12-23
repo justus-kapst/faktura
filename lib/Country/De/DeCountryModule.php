@@ -54,8 +54,10 @@ final class DeCountryModule extends AbstractCountryModule {
 			'fields' => [
 				'81' => 'Kz 81 Steuerpflichtige Umsätze 19 %',
 				'86' => 'Kz 86 Steuerpflichtige Umsätze 7 %',
+				'87' => 'Kz 87 Steuerpflichtige Umsätze 0 % (§ 12 Abs. 3 UStG)',
 				'41' => 'Kz 41 Innergemeinschaftliche Lieferungen an Abnehmer mit USt-IdNr.',
 				'43' => 'Kz 43 Weitere steuerfreie Umsätze mit Vorsteuerabzug (z. B. Ausfuhrlieferungen)',
+				'48' => 'Kz 48 Steuerfreie Umsätze ohne Vorsteuerabzug (z. B. § 4 Nr. 8 bis 29 UStG)',
 				'21' => 'Kz 21 Nicht steuerbare sonstige Leistungen (EU, § 18b UStG)',
 				'60' => 'Kz 60 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
 				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
@@ -74,9 +76,12 @@ final class DeCountryModule extends AbstractCountryModule {
 				7_000_000 => '86',
 				default => null,
 			},
+			// Zero rate for photovoltaics, not to be mixed up with exempt income
+			'Z' => '87',
 			'K' => '41',
 			'G' => '43',
 			'AE' => $buyerCountry === 'DE' ? '60' : '21',
+			'E' => '48',
 			default => null,
 		};
 	}
@@ -109,6 +114,7 @@ final class DeCountryModule extends AbstractCountryModule {
 			'vatMethod' => $smallBusiness ? 'net' : 'gross',
 			'vatIncomeField' => $smallBusiness ? '' : 'Vereinnahmte Umsatzsteuer',
 			'inputTaxField' => $smallBusiness ? '' : 'Gezahlte Vorsteuerbeträge',
+			'taxFreeField' => $smallBusiness ? '' : 'Umsatzsteuerfreie und nicht umsatzsteuerbare Betriebseinnahmen',
 		];
 	}
 

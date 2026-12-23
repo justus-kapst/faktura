@@ -34,8 +34,8 @@
 			</NcNoteCard>
 			<p class="muted">
 				{{ report.cashBasis
-					? t('faktura', 'VAT on payments received (cash basis) from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) })
-					: t('faktura', 'VAT on invoices issued from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) }) }}
+					? t('faktura', 'VAT on payments received (cash basis) and cash sales from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) })
+					: t('faktura', 'VAT on invoices issued and cash sales from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) }) }}
 			</p>
 			<div class="vat-return__scroll">
 				<table v-stack-table class="vat-return__table">

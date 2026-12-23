@@ -11,6 +11,8 @@ use OCA\Faktura\Payment\Sepa\Iban;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Dompdf\Dompdf;
 use OCA\Faktura\Vendor\Dompdf\Options;
+use OCA\Faktura\Vendor\setasign\Fpdi\Fpdi;
+use OCA\Faktura\Vendor\setasign\Fpdi\PdfParser\StreamReader;
 use OCA\Faktura\Vendor\Twig\Environment;
 use OCA\Faktura\Vendor\Twig\Error\Error as TwigError;
 use OCA\Faktura\Vendor\Twig\Extension\SandboxExtension;
@@ -34,6 +36,8 @@ class InvoicePdfRenderer {
 	/** Layout name of a company's own template (design.customTemplate). */
 	public const CUSTOM = 'custom';
 	public const MAX_CUSTOM_TEMPLATE = 65536;
+	/** Entries of a cash book rendered at once */
+	public const CASH_ROWS_PER_PART = 200;
 	private const CUSTOM_NAME = 'invoice-custom.html.twig';
 
 	/** What a custom template may use; everything else is a security error. */
@@ -165,6 +169,56 @@ class InvoicePdfRenderer {
 	}
 
 	/**
+	 * Cash book of a month (templates/pdf/cash-book.html.twig).
+	 *
+	 * @param array<string, mixed> $vm
+	 * @param array<string, ?string> $design
+	 */
+	public function renderCashBook(array $vm, array $design = [], string $template = 'cash-book'): string {
+		$design = self::normalizeDesign($design);
+		$vars = $this->designVars($design);
+		$label = $this->pageLabel('Seite', $design);
+		// dompdf needs some 300 KB per row until the document is finished, so
+		// a month with many entries is rendered in parts
+		$parts = $template === 'cash-book' ? array_chunk($vm['entries'], self::CASH_ROWS_PER_PART) : [$vm['entries'] ?? []];
+		$files = [];
+		foreach ($parts ?: [[]] as $i => $entries) {
+			$part = [
+				'entries' => $entries, 'firstPart' => $i === 0, 'lastPart' => $i >= count($parts) - 1,
+				'carriedOver' => $i === 0 ? '' : $parts[$i - 1][count($parts[$i - 1]) - 1]['balance'],
+			];
+			$html = $this->twig->render($template . '.html.twig', $part + $vm + $vars);
+			$files[] = $this->toPdf($html, (string)$vm['title'], (string)$vm['seller']['name'], count($parts) > 1 ? null : $label);
+			gc_collect_cycles();
+		}
+		return count($files) === 1 ? $files[0] : self::merge($files, (string)$vm['title'], (string)$vm['seller']['name']);
+	}
+
+	/**
+	 * Joins PDF files and numbers the pages.
+	 *
+	 * @param list<string> $files contents
+	 */
+	private static function merge(array $files, string $title, string $author): string {
+		$pdf = new Fpdi('P', 'pt', 'A4');
+		$pdf->SetAutoPageBreak(false);
+		$pdf->SetTitle($title, true);
+		$pdf->SetAuthor($author, true);
+		$pdf->AliasNbPages();
+		$pdf->SetFont('Helvetica', '', 6.5);
+		$pdf->SetTextColor(102, 102, 102);
+		foreach ($files as $content) {
+			$pages = $pdf->setSourceFile(StreamReader::createByString($content));
+			for ($page = 1; $page <= $pages; $page++) {
+				$pdf->AddPage();
+				$pdf->useTemplate($pdf->importPage($page));
+				$pdf->Text($pdf->GetPageWidth() - 100, $pdf->GetPageHeight() - 22, 'Seite ' . $pdf->PageNo() . ' / {nb}');
+			}
+		}
+		return $pdf->Output('S');
+	}
+
+	/**
 	 * @param array<string, ?string> $design
 	 * @return array<string, ?string>
 	 */
@@ -240,7 +294,7 @@ class InvoicePdfRenderer {
 	}
 
 	/** @param array{label: string, font: string} $page */
-	private function toPdf(string $html, string $title, string $author, array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans']): string {
+	private function toPdf(string $html, string $title, string $author, ?array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans']): string {
 		if (!is_dir($this->fontCacheDir)) {
 			mkdir($this->fontCacheDir, 0770, true);
 		}
@@ -265,7 +319,7 @@ class InvoicePdfRenderer {
 		$dompdf->render();
 		// Page numbers only on documents with more than one page
 		$dompdf->getCanvas()->page_script(static function (int $number, int $count, $canvas, $metrics) use ($page): void {
-			if ($count < 2) {
+			if ($count < 2 || $page === null) {
 				return;
 			}
 			$font = $metrics->getFont($page['font']) ?? $metrics->getFont('DejaVu Sans');

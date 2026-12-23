@@ -20,6 +20,15 @@ to the audit log with its SHA-256.
 | Finalized credit note | the same, Haben on the debtor side |
 | Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; reversals with the opposite sign |
 | Payment received | bank or cash to debtors (credit-note refunds the other way round); payments with a bank account (bank import, chosen on a manual payment, or the account a direct debit file collects to) use the G/L account of that bank account if one is set (Bank → Bank accounts) |
+| Cash income without an invoice (cash book) | cash to the revenue account, one booking per VAT rate; no debtor |
+| Other cash book entry made by hand, cash difference | cash to private deposits, private withdrawals, cash in transit (from/to the bank) or cash surplus/shortage; only with a [cash book](cash-book.md) |
+
+Cash payments and cash expenses are in the cash book too, but are exported
+only once, as payment and expense. With a cash book, a cash expense paid on
+another day than its receipt date is booked against cash in transit on the
+receipt date, and from there to cash on the payment date, so the cash account
+matches the cash book. The bank side of a transfer has to be booked against
+the same transit account.
 
 Dates: invoices by issue date, expenses by receipt date (reversals by their
 date), payments by payment date, the same as the VAT return.
@@ -57,7 +66,7 @@ number = digits of the invoice number).
 The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
 one account per key: money accounts, revenue per rate and per VAT case
 (intra-community supply, export, EU services, domestic reverse charge, small
-business, exempt, not taxable) and one expense account per category.
+business, exempt, German zero rate, not taxable) and one expense account per category.
 Switching the chart resets the accounts to its defaults. Only owners can
 change the settings.
 

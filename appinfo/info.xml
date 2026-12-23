@@ -29,6 +29,7 @@
 - **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically); plain PDFs are read by rules that learn per supplier, optionally by an AI (Nextcloud Assistant or Claude API, off by default)
 - **Fixed costs** (phone contract, rent, subscriptions): the expense is created on each due date, the arriving invoice is attached and booked, the bank debit assigned; reminders for missing receipts, invoices to fetch from a portal and notice periods
 - **Cash-basis accounting** (Einnahmen-Ausgaben-Rechnung, E1a / EÜR) and **VAT returns** (UVA U30 / UStVA) as values to transfer
+- **Cash book** (Kassenbuch) with automatic entries from cash payments and expenses, cash count, monthly closing and PDF
 - **Asset register** with depreciation by Austrian and German rules (low-value assets, half-year rule, declining balance)
 - **Year-end report as PDF** with the values for Beilage E 1a / Anlage EÜR, expenses by category and the asset register
 - **Accounting export** for DATEV (with receipt images) and RZL

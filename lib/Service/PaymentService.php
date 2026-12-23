@@ -7,12 +7,13 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
-use DateTimeImmutable;
+use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -37,6 +38,8 @@ class PaymentService {
 		private ITimeFactory $time,
 		private IDBConnection $db,
 		private BankAccountService $bankAccounts,
+		private CashLedger $cash,
+		private CashEntryMapper $cashEntries,
 	) {
 	}
 
@@ -51,14 +54,9 @@ class PaymentService {
 	public function add(string $userId, int $companyId, int $documentId, array $input): Payment {
 		$this->access->requireEditor($userId, $companyId);
 		$v = new Validator($input);
-		$amountE6 = $v->decimalE6('amount', true);
-		if ($amountE6 !== null && $amountE6 <= 0) {
-			$v->addError('amount', 'Must be greater than zero');
-		} elseif ($amountE6 !== null && $amountE6 % 10000 !== 0) {
-			$v->addError('amount', 'At most 2 decimal places');
-		}
+		$amount = $v->cents('amount', 1);
 		$paidOn = $v->string('paidOn', true, 10);
-		if ($paidOn !== null && (DateTimeImmutable::createFromFormat('!Y-m-d', $paidOn)?->format('Y-m-d') ?? '') !== $paidOn) {
+		if ($paidOn !== null && !LocalDate::isDate($paidOn)) {
 			$v->addError('paidOn', 'Invalid date');
 		}
 		$method = (string)$v->oneOf('method', Payment::METHODS, 'transfer');
@@ -71,16 +69,23 @@ class PaymentService {
 		if ($bankAccountId !== null) {
 			$this->bankAccounts->activeAccount($companyId, $bankAccountId);
 		}
-		return $this->record($companyId, $documentId, intdiv((int)$amountE6, 10000), (string)$paidOn, $method, $reference, null, $userId, $bankAccountId);
+		return $this->record($companyId, $documentId, $amount, (string)$paidOn, $method, $reference, null, $userId, $bankAccountId);
 	}
 
 	/**
-	 * Records a payment and updates the document's payment status.
+	 * Records a payment and updates the document's payment status. A cash
+	 * payment is entered in the cash book as well, if the company keeps one.
 	 *
-	 * @param int $amount cents, positive
+	 * @param int $amount cents; negative for return debits and reversals
+	 * @param ?int $reversesId cash payment taken back by this one
 	 */
-	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null): Payment {
-		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId): Payment {
+	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null, ?int $reversesId = null, ?string $reason = null): Payment {
+		if ($method === 'cash') {
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			$this->cash->prepare($companyId, $paidOn, $document->getType() === 'credit_note' ? -$amount : $amount);
+		}
+		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason): Payment {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getStatus() !== 'final' || !in_array($document->getType(), ['invoice', 'credit_note'], true)) {
@@ -95,15 +100,53 @@ class PaymentService {
 			$payment->setReference($reference);
 			$payment->setTransactionFingerprint($fingerprint);
 			$payment->setBankAccountId($bankAccountId);
+			$payment->setReversesId($reversesId);
 			$payment->setCreatedBy($userId);
 			$payment->setCreatedAt($this->time->getTime());
 			$payment = $this->payments->insert($payment);
-			$this->audit->record($companyId, $userId, 'document', $documentId, 'payment', [
+			$this->audit->record($companyId, $userId, 'document', $documentId, $reversesId !== null ? 'payment_reverse' : 'payment', [
 				'payment_id' => $payment->getId(), 'amount' => $amount, 'paid_on' => $paidOn, 'method' => $method,
-			]);
+			] + ($reversesId !== null ? ['reverses' => $reversesId] : []));
+			$this->cash->recordPayment($payment, $document, $userId, true, $reason);
 			$this->recalculate($companyId, $documentId);
 			return $payment;
 		}, $this->db);
+	}
+
+	/**
+	 * Takes back a cash payment that is in the cash book: both the payment and
+	 * its reversal stay visible there and in the booking export.
+	 *
+	 * @param ?string $date default: the day of the payment, or today if its month is closed
+	 * @param ?string $reason why; required, as for every reversal in the cash book
+	 */
+	public function reverse(string $userId, int $companyId, int $documentId, int $paymentId, ?string $date = null, ?string $reason = null): Payment {
+		$this->access->requireEditor($userId, $companyId);
+		/** @var Payment $payment */
+		$payment = $this->payments->findInCompany($companyId, $paymentId);
+		$entry = $this->cashEntries->findByPayment($companyId, $paymentId);
+		if ($entry === null || $payment->getDocumentId() !== $documentId) {
+			throw new FinalizationException('payment', 'Only payments in the cash book are reversed. Delete the payment instead.');
+		}
+		if ($payment->getReversesId() !== null) {
+			throw new FinalizationException('payment', 'A reversal cannot be reversed. Record the payment again.');
+		}
+		if ($this->cashEntries->findReversalOf($companyId, (int)$entry->getId()) !== null) {
+			throw new FinalizationException('payment', 'This payment has already been reversed.');
+		}
+		$paidOn = substr($payment->getPaidOn(), 0, 10);
+		if ($date !== null && !LocalDate::isDate($date)) {
+			throw new ValidationException(['date' => 'Invalid date']);
+		}
+		$date ??= $this->cash->isClosed($companyId, $paidOn) ? $this->cash->today() : $paidOn;
+		$this->cash->prepareReversal($entry, $date, $reason);
+		return $this->record($companyId, $documentId, -$payment->getAmount(), $date, 'cash', 'Storno', null, $userId, null, $paymentId, $reason);
+	}
+
+	/** @return list<int> payments of the document that are in the cash book (reversed instead of deleted) */
+	public function cashBookIds(string $userId, int $companyId, int $documentId): array {
+		$this->access->requireMember($userId, $companyId);
+		return $this->cashEntries->paymentIdsOfDocument($companyId, $documentId);
 	}
 
 	public function delete(string $userId, int $companyId, int $paymentId): void {
@@ -111,6 +154,9 @@ class PaymentService {
 		$this->atomic(function () use ($userId, $companyId, $paymentId): void {
 			/** @var Payment $payment */
 			$payment = $this->payments->findInCompany($companyId, $paymentId);
+			if ($this->cashEntries->findByPayment($companyId, $paymentId) !== null) {
+				throw new FinalizationException('cash_book', 'This payment is in the cash book and cannot be deleted. Reverse it instead.');
+			}
 			$this->payments->delete($payment);
 			$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
 				'payment_id' => $paymentId, 'amount' => $payment->getAmount(), 'paid_on' => substr($payment->getPaidOn(), 0, 10),

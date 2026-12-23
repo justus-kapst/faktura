@@ -1,0 +1,44 @@
+{# Page frame of the cash book, the daily cash report and own receipts. Values arrive pre-formatted from CashBookPdf. #}
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>
+	@page { margin: 18mm 15mm 22mm 15mm; }
+	{{ fontFaces|raw }}
+	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.35; }
+	.muted { color: {{ design.muted }}; }
+	.logo { position: absolute; top: -4mm; right: 0; }
+	.logo img { max-height: 16mm; max-width: 55mm; }
+	.company { margin-bottom: 8mm; }
+	.company strong { font-size: 10.5pt; }
+	h1 { font-size: 16pt; color: {{ design.accent }}; margin: 0 0 1mm; }
+	.subtitle { font-size: 10pt; margin-bottom: 5mm; }
+	h2 { font-size: 11pt; color: {{ design.accent }}; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 0.8pt solid {{ design.accent }}; page-break-after: avoid; }
+	.keep { page-break-inside: avoid; }
+	table.t { width: 100%; border-collapse: collapse; }
+	table.t th { text-align: left; font-weight: bold; font-size: 8pt; padding: 1mm; border-bottom: 0.5pt solid {{ design.muted }}; }
+	table.t td { font-size: 8pt; padding: 1mm; border-bottom: 0.3pt solid #dddddd; vertical-align: top; }
+	table.t tr { page-break-inside: avoid; }
+	table.t tr.carry td { font-weight: bold; background: {{ design.accentTint }}; }
+	table.t tr.sum td { font-weight: bold; border-top: 0.8pt solid {{ design.text }}; border-bottom: none; }
+	.r, table.t th.r { text-align: right; }
+	.nowrap { white-space: nowrap; }
+	.note { font-size: 8pt; color: {{ design.muted }}; margin: 2mm 0; }
+	.preliminary { color: #b00020; font-weight: bold; }
+	.sign { margin-top: 16mm; width: 70mm; border-top: 0.5pt solid {{ design.text }}; padding-top: 1mm; font-size: 8pt; }
+</style>
+</head>
+<body>
+{% if design.logo %}<div class="logo"><img src="{{ design.logo }}" alt=""></div>{% endif %}
+
+<div class="company">
+	<strong>{{ company.name }}</strong><br>
+	{% if company.address %}{{ company.address }}<br>{% endif %}
+	{% if company.taxNumber %}Steuernummer: {{ company.taxNumber }}{% endif %}{% if company.taxNumber and company.vatId %} · {% endif %}{% if company.vatId %}{{ company.vatLabel }}: {{ company.vatId }}{% endif %}
+</div>
+
+{% block content %}{% endblock %}
+</body>
+</html>

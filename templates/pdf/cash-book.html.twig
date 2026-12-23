@@ -1,0 +1,60 @@
+{# Cash book of a month, see CashBookPdf::viewModel(). #}
+{% extends "cash-layout.html.twig" %}
+{% block content %}
+{% if firstPart %}
+<h1>{{ title }}</h1>
+<div class="subtitle muted">Zeitraum {{ period }} · Beträge in {{ currency }} · erstellt am {{ created }}</div>
+{% if damaged %}<p class="preliminary">Achtung: Die Prüfung ist fehlgeschlagen. Buchungen wurden außerhalb von Faktura geändert oder entfernt.</p>{% endif %}
+{% if not closing %}<p class="preliminary">Vorläufig: Der Monat ist noch nicht abgeschlossen.</p>{% endif %}
+{% endif %}
+
+<table class="t">
+	<thead><tr><th>Datum</th><th>Nr.</th><th>Beleg</th><th>Text</th><th class="r">USt</th><th class="r">Einnahme</th><th class="r">Ausgabe</th><th class="r">Bestand</th></tr></thead>
+	<tbody>
+	<tr class="carry"><td colspan="7">{{ firstPart ? 'Anfangsbestand / Übertrag aus dem Vormonat' : 'Übertrag' }}</td><td class="r nowrap">{{ firstPart ? opening : carriedOver }}</td></tr>
+	{% for e in entries %}<tr>
+		<td class="nowrap">{{ e.date }}</td><td class="nowrap">{{ e.number }}</td><td{% if e.receipt|length < 16 %} class="nowrap"{% endif %}>{{ e.receipt }}</td>
+		<td>{{ e.text }}{% if e.type not in e.text %}<br><span class="muted">{{ e.type }}</span>{% endif %}{% if e.reversed %} <span class="muted">(storniert)</span>{% endif %}{% if e.reason %}<br><span class="muted">Grund: {{ e.reason }}</span>{% endif %}<br><span class="muted">erfasst {{ e.recorded }}</span></td>
+		<td class="r nowrap">{% for x in e.taxes %}{{ x.rate }}: {{ x.tax }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+		<td class="r nowrap">{{ e.in }}</td><td class="r nowrap">{{ e.out }}</td><td class="r nowrap">{{ e.balance }}</td>
+	</tr>{% else %}<tr><td colspan="8" class="muted">Keine Kassenbewegungen in diesem Monat.</td></tr>{% endfor %}
+	{% if lastPart %}<tr class="sum"><td colspan="5">Summe</td><td class="r nowrap">{{ income }}</td><td class="r nowrap">{{ expenses }}</td><td></td></tr>
+	<tr class="carry"><td colspan="7">Endbestand / Übertrag in den Folgemonat</td><td class="r nowrap">{{ closingBalance }}</td></tr>{% endif %}
+	</tbody>
+</table>
+
+{% if lastPart %}
+{% if categories is not empty %}
+<div class="keep"><h2>Summen je Kategorie</h2>
+<table class="t">
+	<thead><tr><th>Kategorie</th><th class="r">Buchungen</th><th class="r">Einnahme</th><th class="r">Ausgabe</th></tr></thead>
+	<tbody>{% for c in categories %}<tr><td>{{ c.label }}</td><td class="r">{{ c.count }}</td><td class="r nowrap">{{ c.in }}</td><td class="r nowrap">{{ c.out }}</td></tr>{% endfor %}
+	<tr class="sum"><td colspan="2">Summe</td><td class="r nowrap">{{ income }}</td><td class="r nowrap">{{ expenses }}</td></tr></tbody>
+</table></div>
+{% endif %}
+{% if taxes is not empty %}
+<div class="keep"><h2>Enthaltene Umsatzsteuer</h2>
+<table class="t">
+	<thead><tr><th></th><th class="r">Steuersatz</th><th class="r">Netto</th><th class="r">Steuer</th><th class="r">Brutto</th></tr></thead>
+	<tbody>{% for x in taxes %}<tr><td>{{ x.label }}</td><td class="r">{{ x.rate }}</td><td class="r nowrap">{{ x.net }}</td><td class="r nowrap">{{ x.tax }}</td><td class="r nowrap">{{ x.gross }}</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+{# A month of daily counts may need more than a page #}
+<div{% if counts|length < 12 %} class="keep"{% endif %}><h2>Kassensturz</h2>
+{% if counts is empty %}
+<p class="muted">In diesem Monat wurde kein Kassensturz erfasst.</p>
+{% else %}
+<table class="t">
+	<thead><tr><th>Datum</th><th class="r">Gezählt</th><th class="r">Laut Kassenbuch</th><th class="r">Differenz</th><th>Vermerk</th><th>Erfasst von</th></tr></thead>
+	<tbody>{% for c in counts %}<tr><td class="nowrap">{{ c.date }}</td><td class="r nowrap">{{ c.counted }}</td><td class="r nowrap">{{ c.expected }}</td><td class="r nowrap">{{ c.difference }}{% if c.booked %}<br><span class="muted">gebucht</span>{% endif %}</td><td>{{ c.note }}</td><td>{{ c.by }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+</div>
+
+{% if closing %}
+<p class="note">Abgeschlossen am {{ closing.at }}{% if closing.by %} von {{ closing.by }}{% endif %}. Prüfsumme {{ closing.hash }}</p>
+{% endif %}
+<div class="sign">Datum, Unterschrift</div>
+{% endif %}
+{% endblock %}

@@ -85,6 +85,7 @@ final class AtCountryModule extends AbstractCountryModule {
 				'011' => 'KZ 011 Ausfuhrlieferungen',
 				'017' => 'KZ 017 Innergemeinschaftliche Lieferungen',
 				'021' => 'KZ 021 Umsätze, für die die Steuerschuld auf den Leistungsempfänger übergeht',
+				'020' => 'KZ 020 Übrige steuerfreie Umsätze ohne Vorsteuerabzug',
 				'022' => 'KZ 022 Normalsteuersatz 20 %',
 				'029' => 'KZ 029 Ermäßigter Steuersatz 10 %',
 				'006' => 'KZ 006 Ermäßigter Steuersatz 13 %',
@@ -111,6 +112,7 @@ final class AtCountryModule extends AbstractCountryModule {
 			'G' => '011',
 			// Domestic reverse charge (e.g. construction); EU services are not in the U 30
 			'AE' => $buyerCountry === 'AT' ? '021' : null,
+			'E' => '020',
 			default => null,
 		};
 	}
@@ -142,6 +144,7 @@ final class AtCountryModule extends AbstractCountryModule {
 			'vatMethod' => 'net',
 			'vatIncomeField' => '',
 			'inputTaxField' => '',
+			'taxFreeField' => '',
 		];
 	}
 

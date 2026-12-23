@@ -7,7 +7,9 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
+use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseMapper;
@@ -29,6 +31,7 @@ class VatReturnService {
 		private DocumentTaxMapper $taxes,
 		private ExpenseMapper $expenses,
 		private CountryRegistry $countries,
+		private CashEntryMapper $cashEntries,
 	) {
 	}
 
@@ -51,6 +54,13 @@ class VatReturnService {
 		$unreported = [];
 		$outputTax = 0;
 		$rows = $cash ? $this->taxes->findPaidForVatReturn($companyId, $from, $to) : $this->taxes->findIssuedForVatReturn($companyId, $from, $to);
+		// Cash income without an invoice is taxed on the day it was taken, with both methods
+		foreach ($this->cashEntries->findProfitAndLoss($companyId, $from, $to) as $e) {
+			foreach ($e->getType() === CashTypes::INCOME ? $e->taxRows() : [] as $t) {
+				$rows[] = ['number' => $e->getNumber(), 'type' => CashTypes::INCOME, 'date' => $e->getEntryDate(), 'category' => $t['rate_e6'] > 0 ? 'S' : $t['category'] ?? 'E',
+					'rate_e6' => $t['rate_e6'], 'base' => $t['net'], 'tax' => $t['tax'], 'paid' => null, 'gross_total' => 0, 'buyer_country' => $company->getCountryCode()];
+			}
+		}
 		foreach ($rows as $r) {
 			$sign = $r['type'] === 'credit_note' ? -1 : 1;
 			[$base, $tax] = [$r['base'], $r['tax']];
@@ -60,7 +70,8 @@ class VatReturnService {
 			}
 			$base *= $sign;
 			$tax *= $sign;
-			$key = $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
+			// Turnover of a small business is exempt, but has no field of its own here
+			$key = $r['category'] === 'E' && $company->getSmallBusiness() ? null : $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
 			if ($key === null || !isset($fields[$key])) {
 				$unreported[] = ['document' => $r['number'], 'date' => $r['date'], 'category' => $r['category'], 'base' => $base];
 				continue;
