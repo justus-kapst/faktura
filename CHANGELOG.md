@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Lists, sums and selections are complete: only the latest 200 documents, the first 200 customers and articles and the latest 500 expenses were used, so with more of them the overview showed sums that were too low and customers were missing when writing an invoice.
+
 ## [0.7.1] - 2026-12-23
 
 ### Security

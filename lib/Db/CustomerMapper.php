@@ -23,7 +23,7 @@ class CustomerMapper extends CompanyScopedMapper {
 	 *
 	 * @return list<Customer>
 	 */
-	public function search(int $companyId, ?string $query, bool $includeArchived, int $limit = 200, int $offset = 0): array {
+	public function search(int $companyId, ?string $query, bool $includeArchived): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')
 			->from($this->getTableName())
@@ -42,9 +42,7 @@ class CustomerMapper extends CompanyScopedMapper {
 			}
 			$qb->andWhere($qb->expr()->orX(...$or));
 		}
-		$qb->orderBy('archived', 'ASC')->addOrderBy('name', 'ASC')
-			->setMaxResults($limit)
-			->setFirstResult($offset);
+		$qb->orderBy('archived', 'ASC')->addOrderBy('name', 'ASC');
 		return $this->findEntities($qb);
 	}
 }
