@@ -113,7 +113,7 @@
 				</table>
 			</div>
 			<p v-for="nd in report.nonDeductible ?? []" :key="nd.category" class="muted">
-				{{ t('faktura', '{category}: only {percent} % of {full} count as expense ({law}); {amount} are not deductible. The input tax stays deductible.', { category: nd.label, percent: nd.percent, full: money(nd.full), law: nd.law, amount: money(nd.amount) }) }}
+				{{ nd.percent === 0 ? t('faktura', '{category}: {amount} do not count as expense ({law}). They may belong into another part of the tax return.', { category: nd.label, law: nd.law, amount: money(nd.amount) }) : t('faktura', '{category}: only {percent} % of {full} count as expense ({law}); {amount} are not deductible. The input tax stays deductible.', { category: nd.label, percent: nd.percent, full: money(nd.full), law: nd.law, amount: money(nd.amount) }) }}
 			</p>
 			<p v-if="report.vatMethod === 'net'" class="muted">
 				{{ t('faktura', 'For information: VAT received {received}, deductible input tax {inputTax}.', { received: money(report.vat.received), inputTax: money(report.vat.inputTax) }) }}

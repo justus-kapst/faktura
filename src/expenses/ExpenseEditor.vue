@@ -177,7 +177,7 @@
 								{{ t('faktura', 'Input tax deductible') }}
 							</NcCheckboxRadioSwitch>
 							<p v-if="limitedShare(line)" class="eline__note">
-								{{ t('faktura', 'Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.', { percent: limitedShare(line).deductiblePercent, law: limitedShare(line).law }) }}
+								{{ limitedShare(line).deductiblePercent === 0 ? t('faktura', 'Does not count as expense in the cash-basis summary ({law}).', { law: limitedShare(line).law }) : t('faktura', 'Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.', { percent: limitedShare(line).deductiblePercent, law: limitedShare(line).law }) }}
 							</p>
 							<span class="eline__tax num">
 								{{ t('faktura', 'VAT') }} {{ preview(line)?.tax ?? '–' }}
@@ -309,13 +309,13 @@ const fileName = ref(null)
 const categories = ref([])
 
 /**
- * Category of the line when only part of it is deductible (entertainment)
+ * Category of the line when it is not or only partly deductible
  *
  * @param {object} line expense line
  */
 function limitedShare(line) {
 	const category = categories.value.find((c) => c.key === line.category)
-	return category?.deductiblePercent ? category : null
+	return typeof category?.deductiblePercent === 'number' ? category : null
 }
 const loading = ref(true)
 const busy = ref(false)

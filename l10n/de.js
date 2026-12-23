@@ -1682,6 +1682,8 @@ OC.L10N.register(
  "Default: %s. A smaller model such as claude-haiku-5-5 is cheaper.": "Standard: %s. Ein kleineres Modell wie claude-haiku-5-5 ist günstiger.",
  "Saved, but Claude is only used once an API key is stored.": "Gespeichert, aber Claude wird erst verwendet, wenn ein API-Schlüssel hinterlegt ist.",
  "Reading the receipt with AI …": "Beleg wird mit KI gelesen …",
- "Receipt read by AI. Please check every field before booking.": "Beleg von der KI gelesen. Bitte vor dem Buchen alle Felder prüfen."
+ "Receipt read by AI. Please check every field before booking.": "Beleg von der KI gelesen. Bitte vor dem Buchen alle Felder prüfen.",
+ "{category}: {amount} do not count as expense ({law}). They may belong into another part of the tax return.": "{category}: {amount} zählen nicht als Betriebsausgabe ({law}). Sie gehören unter Umständen an eine andere Stelle der Steuererklärung.",
+ "Does not count as expense in the cash-basis summary ({law}).": "Zählt in der Einnahmen-Ausgaben-Übersicht nicht als Betriebsausgabe ({law})."
 },
 "nplurals=2; plural=(n != 1);");

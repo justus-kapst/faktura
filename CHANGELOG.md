@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Cash-basis summary (DE): own social insurance contributions no longer reduce the profit. They are no business expense (Sonderausgaben, § 10 EStG).
+
 ## [0.7.0] - 2026-12-21
 
 Note: reading receipts with AI was tested with a small local model through the Nextcloud Assistant, but not yet with a real Claude API key.

@@ -133,7 +133,9 @@ class AnnualReportService {
 			], $report['expenses']),
 			'expenseTotal' => $money($report['expenseTotal']),
 			'incomeCount' => $report['income']['count'],
-			'nonDeductible' => array_map(static fn (array $n): string => sprintf(
+			'nonDeductible' => array_map(static fn (array $n): string => $n['percent'] === 0 ? sprintf(
+				'%s: %s zählen nicht als Betriebsausgabe (%s).', $n['label'], $money($n['amount']), $n['law'],
+			) : sprintf(
 				'%s: nur %d %% von %s zählen als Ausgabe (%s); %s sind nicht absetzbar. Die Vorsteuer bleibt abziehbar.',
 				$n['label'], $n['percent'], $money($n['full']), $n['law'], $money($n['amount']),
 			), $report['nonDeductible']),
