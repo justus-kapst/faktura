@@ -51,6 +51,7 @@ class ExpenseService {
 		private IDBConnection $db,
 		private CountryRegistry $countries,
 		private AssetMapper $assets,
+		private VehicleService $vehicles,
 	) {
 	}
 
@@ -270,6 +271,7 @@ class ExpenseService {
 				$copy->setTax(-$line->getTax());
 				$copy->setDeductible($line->getDeductible());
 				$copy->setPrivatePercentE6($line->getPrivatePercentE6());
+				$copy->setVehicle($line->getVehicle());
 				$lines[] = $copy;
 			}
 			$this->storeLines($companyId, (int)$reversal->getId(), $lines);
@@ -440,6 +442,10 @@ class ExpenseService {
 			if ($private < 0 || $private > 100_000_000) {
 				$lv->addError('privatePercent', 'Out of range');
 			}
+			$vehicle = $lv->string('vehicle', false, VehicleService::MAX_PLATE);
+			if ($vehicle !== null && ($vehicle = $this->vehicles->plate($e->getCompanyId(), $vehicle)) === null) {
+				$lv->addError('vehicle', 'This vehicle is not in the list. Please add it first.');
+			}
 			$line = new ExpenseLine();
 			$line->setPosition($i + 1);
 			$line->setCategory($category);
@@ -447,6 +453,7 @@ class ExpenseService {
 			$line->setDeductible($lv->bool('deductible', true));
 			$line->setPrivatePercentE6($private);
 			$line->setVatRateE6($rate);
+			$line->setVehicle($vehicle);
 			foreach ($lv->errors() as $field => $message) {
 				$v->addError('lines.' . $i . '.' . $field, $message);
 			}
@@ -507,6 +514,8 @@ class ExpenseService {
 			'deductible_tax' => $e->getDeductibleTax(), 'reverses_id' => $e->getReversesId(),
 			'lines' => array_map(static fn (ExpenseLine $l): array => [
 				$l->getCategory(), $l->getDescription(), $l->getNet(), $l->getVatRateE6(), $l->getTax(), (bool)$l->getDeductible(), $l->getPrivatePercentE6(),
+				// Only where there is one: hashes from before the vehicles stay valid
+				...($l->getVehicle() !== null ? [$l->getVehicle()] : []),
 			], $lines),
 		];
 	}

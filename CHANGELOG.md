@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Vehicles (Master data → Vehicles): a list of licence plates. Expenses and fixed costs can name the vehicle a cost belongs to, chosen from the list or added by typing it. The plate appears in the accounting export and in the CSV of the cash-basis summary, and the summary adds up the costs per vehicle, on the screen and in the PDF. New MCP tools for the list.
+
 ## [0.7.2] - 2026-12-23
 
 Thanks to @justus-kapst for the fixes in this release.

@@ -14,6 +14,7 @@ const views = [
 	'quotes',
 	'customers',
 	'articles',
+	'vehicles',
 	'expenses',
 	'recurring',
 	'dunning',

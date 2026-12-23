@@ -100,6 +100,17 @@
 				:defaults="{ unitCode: 'C62', vatRateKey: 'standard', unitPrice: '' }"
 				:service="articleService"
 				:preview="(a) => articlePreview(a, state.options, currentCompany.currency || 'EUR')" />
+			<MasterDataView
+				v-else-if="view === 'vehicles'"
+				:key="'vehicles-' + state.companyId"
+				:title="t('faktura', 'Vehicles')"
+				:newLabel="t('faktura', 'New vehicle')"
+				:editTitle="t('faktura', 'Edit vehicle')"
+				:emptyText="t('faktura', 'No vehicles yet')"
+				:columns="vehicleColumns"
+				:fields="vehicleFields()"
+				:service="vehicleService"
+				:preview="(v) => ({ title: v.plate ?? '', subtitle: v.name ?? '' })" />
 			<ExpenseEditor
 				v-else-if="view === 'expenses' && documentId"
 				:id="documentId"
@@ -198,6 +209,7 @@ import {
 	mdiBankOutline,
 	mdiBankTransferIn,
 	mdiCalendarSyncOutline,
+	mdiCarOutline,
 	mdiChartBoxOutline,
 	mdiCogOutline,
 	mdiExport,
@@ -241,7 +253,7 @@ import CompanySettings from './views/CompanySettings.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
 import { api, errorText } from './api.js'
-import { articleFields, articlePreview, customerFields, customerPreview } from './fields.js'
+import { articleFields, articlePreview, customerFields, customerPreview, vehicleFields } from './fields.js'
 import { formatDecimal } from './format.js'
 import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
 
@@ -279,6 +291,7 @@ const allNavigation = [
 		items: [
 			{ view: 'customers', name: t('faktura', 'Customers'), icon: mdiAccountMultipleOutline },
 			{ view: 'articles', name: t('faktura', 'Articles'), icon: mdiPackageVariantClosed },
+			{ view: 'vehicles', name: t('faktura', 'Vehicles'), icon: mdiCarOutline },
 		],
 	},
 ]
@@ -406,6 +419,16 @@ const articleService = computed(() => {
 	}
 })
 
+const vehicleService = computed(() => {
+	const id = state.companyId
+	return {
+		list: (q, archived) => api.vehicles.list(id, q, archived),
+		create: (data) => api.vehicles.create(id, data),
+		update: (rowId, data) => api.vehicles.update(id, rowId, data),
+		remove: (rowId) => api.vehicles.remove(id, rowId),
+	}
+})
+
 const customerColumns = [
 	{ key: 'customerNumber', label: t('faktura', 'No.') },
 	{ key: 'name', label: t('faktura', 'Name') },
@@ -475,6 +498,11 @@ const customerActions = [{
 		}
 	},
 }]
+
+const vehicleColumns = [
+	{ key: 'plate', label: t('faktura', 'Licence plate') },
+	{ key: 'name', label: t('faktura', 'Name') },
+]
 
 const articleColumns = computed(() => [
 	{ key: 'articleNumber', label: t('faktura', 'No.') },

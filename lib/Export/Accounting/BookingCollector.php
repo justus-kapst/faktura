@@ -103,9 +103,11 @@ class BookingCollector {
 					$case = $tax !== 0 ? 'non_deductible' : 'standard';
 				}
 				$private = abs($net + $tax) - $business;
+				// The booking text is short: the plate must not be cut off by a long name
+				$text = $line->getVehicle() !== null ? mb_substr($expense->getSupplierName(), 0, 35) . ' ' . $line->getVehicle() : $expense->getSupplierName();
 				$common = [
 					'date' => $date, 'number' => (string)$expense->getNumber(), 'contraAccount' => $contra, 'debit' => !$reversal,
-					'text' => $expense->getSupplierName(), 'vatId' => self::vatId($expense->getSupplierVatId()),
+					'text' => $text, 'vatId' => self::vatId($expense->getSupplierVatId()),
 					'reference' => $expense->getReceiptNumber(), 'reversal' => $reversal, 'openItem' => $creditor !== null,
 					'receipt' => 'expense:' . $expense->getId(),
 				];

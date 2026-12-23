@@ -105,6 +105,7 @@ class AnnualReportService {
 		return [
 			'country' => $country,
 			'year' => $year,
+			'vehicles' => array_map(static fn (array $v): array => ['plate' => $v['plate'] !== '' ? $v['plate'] : 'ohne Kennzeichen', 'name' => $v['name'], 'count' => $v['count'], 'amount' => $money($v['amount'])], $report['vehicles']),
 			'title' => $country === 'DE' ? 'Einnahmenüberschussrechnung ' . $year : 'Einnahmen-Ausgaben-Rechnung ' . $year,
 			'subtitle' => $country === 'DE' ? 'Übersicht für die Anlage EÜR' : 'Übersicht für die Beilage E 1a',
 			'period' => sprintf('01.01.%d – 31.12.%d', $year, $year),

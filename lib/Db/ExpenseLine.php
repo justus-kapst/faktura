@@ -32,6 +32,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDeductible(?bool $deductible)
  * @method int getPrivatePercentE6() private share ×10^6
  * @method void setPrivatePercentE6(int $privatePercentE6)
+ * @method ?string getVehicle() licence plate the cost belongs to (copy, see Vehicle)
+ * @method void setVehicle(?string $vehicle)
  */
 class ExpenseLine extends Entity implements \JsonSerializable {
 	protected int $companyId = 0;
@@ -44,6 +46,7 @@ class ExpenseLine extends Entity implements \JsonSerializable {
 	protected int $tax = 0;
 	protected ?bool $deductible = true;
 	protected int $privatePercentE6 = 0;
+	protected ?string $vehicle = null;
 
 	public function __construct() {
 		$this->addType('companyId', 'integer');
@@ -56,6 +59,7 @@ class ExpenseLine extends Entity implements \JsonSerializable {
 		$this->addType('tax', 'integer');
 		$this->addType('deductible', 'boolean');
 		$this->addType('privatePercentE6', 'integer');
+		$this->addType('vehicle', 'string');
 	}
 
 	public function jsonSerialize(): array {

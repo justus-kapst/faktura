@@ -82,6 +82,17 @@
 	</tbody>
 </table>
 {% endif %}
+{% if vehicles is not empty %}
+
+<h2>Kosten je Fahrzeug</h2>
+<table class="t">
+	<thead><tr><th>Kennzeichen</th><th>Fahrzeug</th><th class="r">Buchungen</th><th class="r">Betrag</th></tr></thead>
+	<tbody>
+	{% for v in vehicles %}<tr><td class="nowrap">{{ v.plate }}</td><td>{{ v.name }}</td><td class="r">{{ v.count }}</td><td class="r nowrap">{{ v.amount }}</td></tr>{% endfor %}
+	</tbody>
+</table>
+<p class="note">In den Ausgaben oben enthalten; ohne Abschreibungen.</p>
+{% endif %}
 
 <h2>Anlagenverzeichnis {{ year }}</h2>
 {% if assets is empty %}

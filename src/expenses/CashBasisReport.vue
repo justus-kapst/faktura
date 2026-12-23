@@ -112,6 +112,40 @@
 					</tfoot>
 				</table>
 			</div>
+			<template v-if="report.vehicles?.length">
+				<h3>{{ t('faktura', 'Costs per vehicle') }}</h3>
+				<div class="cash-basis__scroll">
+					<table v-stack-table class="cash-basis__table">
+						<thead>
+							<tr>
+								<th>{{ t('faktura', 'Licence plate') }}</th>
+								<th>{{ t('faktura', 'Name') }}</th>
+								<th class="num">
+									{{ t('faktura', 'Entries') }}
+								</th>
+								<th class="num">
+									{{ t('faktura', 'Amount') }}
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="v in report.vehicles" :key="v.plate">
+								<td>{{ v.plate || t('faktura', 'without a vehicle') }}</td>
+								<td>{{ v.name }}</td>
+								<td class="num">
+									{{ v.count }}
+								</td>
+								<td class="num">
+									{{ money(v.amount) }}
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+				<p class="muted">
+					{{ t('faktura', 'Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.') }}
+				</p>
+			</template>
 			<p v-for="nd in report.nonDeductible ?? []" :key="nd.category" class="muted">
 				{{ nd.percent === 0 ? t('faktura', '{category}: {amount} do not count as expense ({law}). They may belong into another part of the tax return.', { category: nd.label, law: nd.law, amount: money(nd.amount) }) : t('faktura', '{category}: only {percent} % of {full} count as expense ({law}); {amount} are not deductible. The input tax stays deductible.', { category: nd.label, percent: nd.percent, full: money(nd.full), law: nd.law, amount: money(nd.amount) }) }}
 			</p>

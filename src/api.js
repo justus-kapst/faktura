@@ -290,6 +290,12 @@ export const api = {
 		suggestions: (companyId) => request('get', `/companies/${companyId}/fixed-costs/suggestions`),
 		dismiss: (companyId, key) => request('post', `/companies/${companyId}/fixed-costs/suggestions/dismiss`, { key }),
 	},
+	vehicles: {
+		list: (companyId, q, archived = false) => request('get', `/companies/${companyId}/vehicles`, undefined, { q, archived }),
+		create: (companyId, data) => request('post', `/companies/${companyId}/vehicles`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/vehicles/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/vehicles/${id}`),
+	},
 	articles: {
 		list: (companyId, q, archived = false) => request('get', `/companies/${companyId}/articles`, undefined, { q, archived }),
 		create: (companyId, data) => request('post', `/companies/${companyId}/articles`, data),

@@ -112,6 +112,15 @@ export function customerFields() {
 	]
 }
 
+/** Fields of a vehicle */
+export function vehicleFields() {
+	return [
+		{ key: 'section-vehicle', type: 'section', label: t('faktura', 'Vehicle') },
+		{ key: 'plate', label: t('faktura', 'Licence plate'), required: true, span: 2, helper: t('faktura', 'e.g. B-AB 123') },
+		{ key: 'name', label: t('faktura', 'Name'), span: 4, helper: t('faktura', 'e.g. VW Crafter, or who drives it') },
+	]
+}
+
 /** @param {{ vatRates: Array, units: object }} options */
 export function articleFields(options) {
 	return [

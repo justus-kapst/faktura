@@ -88,6 +88,7 @@ class FixedCostService {
 		private ITimeFactory $time,
 		private IDBConnection $db,
 		private LoggerInterface $logger,
+		private VehicleService $vehicles,
 	) {
 	}
 
@@ -415,6 +416,7 @@ class FixedCostService {
 		foreach ($lines as $i => &$line) {
 			if (count($current) === count($lines)) {
 				$line['description'] = $current[$i]->getDescription();
+				$line['vehicle'] = $current[$i]->getVehicle() ?? $line['vehicle'] ?? null;
 			}
 		}
 		unset($line);
@@ -731,6 +733,10 @@ class FixedCostService {
 			if ($private < 0 || $private > 100_000_000) {
 				$lv->addError('privatePercent', 'Out of range');
 			}
+			$vehicle = $lv->string('vehicle', false, VehicleService::MAX_PLATE);
+			if ($vehicle !== null && ($vehicle = $this->vehicles->plate($fc->getCompanyId(), $vehicle)) === null) {
+				$lv->addError('vehicle', 'This vehicle is not in the list. Please add it first.');
+			}
 			$description = $lv->string('description', false, 255);
 			$deductible = $lv->bool('deductible', true);
 			foreach ($lv->errors() as $field => $message) {
@@ -743,6 +749,7 @@ class FixedCostService {
 			$lines[] = [
 				'category' => $category, 'description' => $description, 'amount' => ScaledDecimal::toString((int)$amount),
 				'vatRate' => ScaledDecimal::toString($rate), 'privatePercent' => ScaledDecimal::toString($private), 'deductible' => $deductible,
+				'vehicle' => $vehicle,
 			];
 		}
 		if ($fc->getVariableAmount() && count($lines) > 1) {
