@@ -129,7 +129,8 @@ final class CamtArchive {
 			array_push($warnings, ...$statement->warnings);
 			$inFile = [];
 			foreach ($statement->transactions as $tx) {
-				$fingerprint = $tx->fingerprint();
+				// Per account: two accounts may have equal transactions (monthly fee)
+				$fingerprint = ($tx->accountIban ?? $statement->accountIban) . '|' . $tx->fingerprint();
 				$n = $inFile[$fingerprint] = ($inFile[$fingerprint] ?? 0) + 1;
 				if ($n <= ($taken[$fingerprint] ?? 0)) {
 					$overlap++;
