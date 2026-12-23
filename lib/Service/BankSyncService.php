@@ -330,11 +330,12 @@ class BankSyncService {
 	}
 
 	private function failAuthorization(BankConnection $connection, string $message): void {
+		$successAt = $connection->lastSuccessAt();
 		if ($connection->getStatus() === BankConnection::STATUS_PENDING) {
 			$connection->setStatus(BankConnection::STATUS_FAILED);
 		}
 		$connection->setLastError(mb_substr($message, 0, 1000));
-		$connection->setLastResult(json_encode(['errorKind' => 'authorization', 'at' => $this->time->getTime()], JSON_THROW_ON_ERROR));
+		$connection->setLastResult(json_encode(['errorKind' => 'authorization', 'at' => $this->time->getTime(), 'successAt' => $successAt], JSON_THROW_ON_ERROR));
 		$this->connections->update($connection);
 	}
 
@@ -568,9 +569,10 @@ class BankSyncService {
 	}
 
 	private function expire(BankConnection $connection, ?string $message): void {
+		$successAt = $connection->lastSuccessAt();
 		$connection->setStatus(BankConnection::STATUS_EXPIRED);
 		$connection->setLastError($message !== null ? mb_substr($message, 0, 1000) : null);
-		$connection->setLastResult(json_encode(['errorKind' => 'expired', 'at' => $this->time->getTime()], JSON_THROW_ON_ERROR));
+		$connection->setLastResult(json_encode(['errorKind' => 'expired', 'at' => $this->time->getTime(), 'successAt' => $successAt], JSON_THROW_ON_ERROR));
 		$connection->setRunningSince(null);
 		$notify = $connection->getNotified() !== 'expired';
 		$connection->setNotified('expired');
@@ -671,9 +673,11 @@ class BankSyncService {
 			return null;
 		}
 		$wasFailing = $fresh->getLastError() !== null;
+		// The automatic dunning relies on this, not on the last attempt
+		$successAt = $error === null ? $now : $fresh->lastSuccessAt();
 		$fresh->setLastSyncAt($this->time->getTime());
 		$fresh->setLastError($error !== null ? mb_substr($error, 0, 1000) : null);
-		$fresh->setLastResult(json_encode($result + ['errorKind' => $kind, 'at' => $now, 'background' => $background], JSON_THROW_ON_ERROR));
+		$fresh->setLastResult(json_encode($result + ['errorKind' => $kind, 'at' => $now, 'background' => $background, 'successAt' => $successAt], JSON_THROW_ON_ERROR));
 		$fresh->setUpdatedAt($this->time->getTime());
 		$this->connections->update($fresh);
 		if ($error !== null && !$wasFailing && $background) {

@@ -11,6 +11,7 @@ use OCA\Faktura\Db\InboxItem;
 use OCA\Faktura\Db\InboxSource;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Inbox\Imap\ImapClient;
+use OCA\Faktura\Inbox\Imap\ImapException;
 use OCA\Faktura\Inbox\Mime\Attachment;
 use OCA\Faktura\Inbox\Mime\MailHeaders;
 use OCA\Faktura\Inbox\Mime\MimeParser;
@@ -50,12 +51,13 @@ class MailboxImporter {
 	 * @param array<string, mixed> $s normalized settings
 	 * @param array<string, mixed> $state uidValidity and lastUid of the previous run
 	 * @param callable(MailHeaders): string $note text for the draft's note
-	 * @return array{0: RunResult, 1: array<string, mixed>} result and new state
+	 * @param RunResult $result filled along the way, so it is right even if the run ends with an exception
+	 * @return array<string, mixed> new state
 	 */
-	public function run(InboxSource $source, array $s, string $password, array $state, callable $note): array {
+	public function run(InboxSource $source, array $s, string $password, array $state, callable $note, RunResult $result): array {
 		$client = $this->connector->connect($s, $password);
 		try {
-			return $this->runWith($client, $source, $s, $state, $note);
+			return $this->runWith($client, $source, $s, $state, $note, $result);
 		} finally {
 			$client->logout();
 		}
@@ -65,10 +67,10 @@ class MailboxImporter {
 	 * @param array<string, mixed> $s
 	 * @param array<string, mixed> $state
 	 * @param callable(MailHeaders): string $note
-	 * @return array{0: RunResult, 1: array<string, mixed>}
+	 * @return array<string, mixed>
 	 */
-	public function runWith(ImapClient $client, InboxSource $source, array $s, array $state, callable $note): array {
-		$result = new RunResult();
+	public function runWith(ImapClient $client, InboxSource $source, array $s, array $state, callable $note, RunResult $result): array {
+		$this->items->recover($source, $result);
 		$box = $client->select((string)$s['mailbox']);
 		if ((int)($state['uidValidity'] ?? 0) !== $box['uidValidity']) {
 			// The server renumbered the folder: start over (items prevent duplicates)
@@ -99,6 +101,11 @@ class MailboxImporter {
 					? $this->recordTooLarge($source, $box['uidValidity'], $uid, $mail, $result)
 					: $this->importMail($client, $source, $s, $rules, $box['uidValidity'], $uid, $mail, $note, $result);
 			}
+			if ($result->blocked) {
+				// The position stays before this mail, so the next check sees it again
+				$result->more = true;
+				break;
+			}
 			if ($taken === false) {
 				$taken = $this->remind($source, $box['uidValidity'], $uid, $mail);
 			}
@@ -110,6 +117,10 @@ class MailboxImporter {
 			}
 			$state['lastUid'] = max((int)($state['lastUid'] ?? 0), $uid);
 		}
+		if (!$result->more) {
+			// Read by someone or moved since the first try: it will not come again
+			$result->failed += $this->items->failLeftRetries($source);
+		}
 		if ($s['markSeen']) {
 			$client->addFlags($seen, ['\\Seen']);
 		}
@@ -119,7 +130,7 @@ class MailboxImporter {
 		if ($s['moveTo'] !== '') {
 			$client->move($move, (string)$s['moveTo']);
 		}
-		return [$result, $state];
+		return $state;
 	}
 
 	/**
@@ -129,12 +140,41 @@ class MailboxImporter {
 	 *                   false: none, null: an attachment failed
 	 */
 	private function importMail(ImapClient $client, InboxSource $source, array $s, InboxRules $rules, int $uidValidity, int $uid, MailHeaders $mail, callable $note, RunResult $result): ?bool {
-		$raw = $client->fetchMessage($uid);
 		$mailKey = $mail->messageId !== '' ? $mail->messageId : $uidValidity . ':' . $uid;
 		$info = ['sender' => $mail->from, 'subject' => $mail->subject];
+		$unread = sha1('unread|' . $mailKey);
+		try {
+			$attachments = MimeParser::attachments($client->fetchMessage($uid));
+			$this->items->forgetRetry($source, $unread);
+		} catch (\Throwable $e) {
+			$refused = $e instanceof ImapException;
+			if ($refused && $e->getCode() !== ImapException::PROTOCOL) {
+				throw $e;
+			}
+			if ($refused && $client->fetchHeaders([$uid]) === []) {
+				// Moved or deleted by someone since the search
+				$this->items->forgetRetry($source, $unread);
+				return null;
+			}
+			$this->logger->warning('Receipt inbox: cannot read a mail', ['exception' => $e, 'source' => $source->getId()]);
+			$known = $this->items->status($source, $unread);
+			if ($known === InboxItem::FAILED) {
+				return null;
+			}
+			// The server may just be busy: the next check tries once more. After
+			// that the mail has failed, it must not keep the others waiting.
+			$again = $refused && $known === null;
+			$this->items->claim($source, $unread, null, $mail->subject !== '' ? $mail->subject : '-', $again ? InboxItem::RETRY : InboxItem::FAILED, $info, $e->getMessage());
+			if ($again) {
+				$result->blocked = true;
+			} else {
+				$result->failed++;
+			}
+			return null;
+		}
 		$taken = false;
 		$failed = false;
-		foreach (MimeParser::attachments($raw) as $i => $attachment) {
+		foreach ($attachments as $i => $attachment) {
 			if (!$this->wanted($attachment, $s) || !$rules->acceptsAttachment($mail, $attachment->name)) {
 				continue;
 			}
@@ -143,6 +183,10 @@ class MailboxImporter {
 			$key = sha1('mail|' . $mailKey . '|' . $hash);
 			$name = self::fileName($attachment, $mail, $i);
 			if ($this->items->seen($source, $key)) {
+				// Not imported yet: the mail must not be marked as done
+				$status = $this->items->status($source, $key);
+				$failed = $failed || in_array($status, [InboxItem::FAILED, InboxItem::RUNNING], true);
+				$result->blocked = $result->blocked || $status === InboxItem::RUNNING;
 				continue;
 			}
 			if ($s['skipDuplicateFiles'] && $this->items->isDuplicateContent($source, $hash)) {
@@ -150,12 +194,13 @@ class MailboxImporter {
 				$result->duplicates++;
 				continue;
 			}
-			$item = $this->items->claim($source, $key, $hash, $name, InboxItem::IMPORTED, $info);
+			$item = $this->items->claim($source, $key, $hash, $name, InboxItem::RUNNING, $info);
 			if ($item === null) {
 				continue;
 			}
 			try {
 				$file = $this->imports->store($source->getUserId(), $source->getCompanyId(), $name, $attachment->content, (string)$s['targetFolder']);
+				$this->items->stored($item, (int)$file->getId());
 				$created = $this->imports->importFile($source->getUserId(), $source->getCompanyId(), $file, $s['addNote'] ? $note($mail) : null, [$mail->from, $mail->subject]);
 				$expenseId = $created['created'][0]['id'] ?? null;
 				$this->items->imported($item, $expenseId !== null ? (int)$expenseId : null);

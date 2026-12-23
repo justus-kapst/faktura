@@ -87,15 +87,20 @@ class BankEntryMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
-	/** @return list<BankEntry> newest booking first */
-	public function findByStatus(int $companyId, string $status, int $limit = 500): array {
+	/**
+	 * Open entries come (nearly) all: they wait for the user, and reminders
+	 * wait for them.
+	 *
+	 * @return list<BankEntry> newest booking first
+	 */
+	public function findByStatus(int $companyId, string $status): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($status)))
 			->orderBy('booking_date', 'DESC')->addOrderBy('id', 'DESC')
-			->setMaxResults($limit);
+			->setMaxResults($status === BankEntry::STATUS_OPEN ? 5000 : 500);
 		return $this->findEntities($qb);
 	}
 

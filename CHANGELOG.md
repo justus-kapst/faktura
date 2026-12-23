@@ -6,6 +6,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Expenses: a draft shows a warning if another expense with the same supplier and receipt number exists. Before, a receipt that arrived twice by e-mail gave two drafts without any hint.
+- Expenses: receipts that arrive by themselves carry a note in the draft if they are in a foreign currency, a credit note, reverse charge, or name several totals. Before, these warnings were lost.
+
+### Changed
+- Reminders: an invoice gets at most one reminder a day, and none before it is due. Before, repeating a request issued the next level with its fee.
+- Automatic reminders: an invoice is skipped while a bank payment that may belong to it is not assigned yet. The overdue list shows the payment and links to it in the bank view, and a notification says when an invoice is held for this reason.
+- Bank: the list "To assign" now shows up to 5000 transactions, before it was 500.
+
+### Fixed
+- Receipts: credit notes read by AI now get negative amounts.
+- Automatic reminders: a bank connection that fails every day now stops them after two days. Before, only the last attempt counted, so customers who had paid could be reminded.
+- Receipt inbox: if the server stops during an import, the receipt is imported at a later check. Before, it was lost and the e-mail was marked as read.
+- Receipt inbox: an unreadable e-mail no longer keeps the others waiting, and an e-mail whose attachment failed is not marked or moved. If the mail server refuses an e-mail, it is tried once more at the next check.
+- Receipt inbox: files that failed are reported even if the check itself ends with an error.
+
 ## [0.9.0] - 2026-12-24
 
 Thanks to @justus-kapst for most of the work in this release.

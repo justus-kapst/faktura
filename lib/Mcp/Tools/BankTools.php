@@ -59,9 +59,9 @@ class BankTools implements ToolProvider {
 					return $this->accounts->update($u, $companyId, $a->int('id'), array_merge($current, $a->input()));
 				}, idempotent: true),
 			new Tool('list_bank_transactions', 'bank', 'List bank transactions',
-				'Imported bank transactions. Open ones come with suggested matching invoices; "returnOf" names the invoices of a return debit (book_bank_return_debit).',
+				'Imported bank transactions, the newest 500. Open ones come with suggested matching invoices; "returnOf" names the invoices of a return debit (book_bank_return_debit).',
 				Schema::company(['status' => Schema::string('Status, default open', ['open', 'booked', 'ignored'])]),
-				fn (Args $a, string $u) => $this->bank->entries($u, $a->companyId(), $a->optString('status') ?? 'open'),
+				fn (Args $a, string $u) => array_slice($this->bank->entries($u, $a->companyId(), $a->optString('status') ?? 'open'), 0, 500),
 				readOnly: true, idempotent: true),
 			new Tool('list_bank_imports', 'bank', 'List bank imports', 'History of imported statement files.', Schema::company(),
 				fn (Args $a, string $u) => $this->bank->history($u, $a->companyId()),

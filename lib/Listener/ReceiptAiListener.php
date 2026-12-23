@@ -36,6 +36,7 @@ class ReceiptAiListener implements IEventListener {
 		private ExpenseMapper $expenses,
 		private ExpenseService $expenseService,
 		private ReceiptScanService $scans,
+		private ExpenseImportService $imports,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -70,7 +71,7 @@ class ReceiptAiListener implements IEventListener {
 				'receiptDate' => $expense->getReceiptDate(),
 				'paidOn' => $expense->getPaidOn(),
 				'paymentMethod' => $expense->getPaymentMethod(),
-				'note' => $expense->getNote(),
+				'note' => $this->imports->withWarnings((string)$task->getUserId(), $expense->getNote(), $suggestion),
 			], fn ($v) => $v !== null && $v !== '');
 			$updated = $this->expenseService->update($task->getUserId(), $companyId, $expenseId, $input);
 			// Still unchecked by a person: keep it out of the supplier memory

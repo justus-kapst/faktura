@@ -134,6 +134,12 @@ class DunningAutoService {
 			}
 		}
 
+		// Told once per invoice, not at every run
+		$blocked = static fn (array $s): array => array_column(array_filter($s['attention'] ?? [], static fn (array $a): bool => $a['reason'] === AutoPolicy::PAYMENT_TO_ASSIGN), 'documentId');
+		if (array_diff($blocked($state), $blocked($previous)) !== []) {
+			$this->notify($runAs, 'dunning_auto_payment', $companyId . '-payment', ['count' => count($blocked($state)), 'company' => $company->getName()]);
+		}
+
 		if ($mode === 'approve') {
 			$state['pending'] = array_map(static fn (array $r): array => ['documentId' => $r['documentId'], 'number' => $r['number']], $due);
 			$ids = array_column($state['pending'], 'documentId');
@@ -170,6 +176,10 @@ class DunningAutoService {
 				}
 			} catch (FinalizationException|ForbiddenException|DoesNotExistException $e) {
 				$state['failed'][] = ['documentId' => $row['documentId'], 'number' => $row['number'], 'error' => $e->getMessage()];
+			} catch (\Throwable $e) {
+				// One broken invoice must not stop the others
+				$this->logger->error('Automatic dunning: reminder failed', ['exception' => $e, 'documentId' => $row['documentId']]);
+				$state['failed'][] = ['documentId' => $row['documentId'], 'number' => $row['number'], 'error' => DunningService::FAILED];
 			}
 		}
 		$state['pending'] = array_map(static fn (array $r): array => ['documentId' => $r['documentId'], 'number' => $r['number']], array_slice($due, AutoPolicy::MAX_PER_RUN));
@@ -189,13 +199,20 @@ class DunningAutoService {
 		if ($server !== null && in_array($server['state'], ['missing', 'disabled'], true)) {
 			return 'mail_server';
 		}
-		$connections = array_filter(
-			$this->bankConnections->findByCompany((int)$company->getId()),
-			static fn (BankConnection $c): bool => $c->getStatus() !== BankConnection::STATUS_PENDING,
-		);
-		if ($connections !== []) {
-			$latest = max(array_map(static fn (BankConnection $c): int => (int)$c->getLastSyncAt(), $connections));
-			if ($latest < $this->time->getTime() - self::BANK_MAX_AGE) {
+		// Every connection counts: one that works says nothing about the account of another
+		$accounts = static fn (BankConnection $c): array => array_filter(array_column($c->accountList(), 'bankAccountId'));
+		$covered = [];
+		$connections = $this->bankConnections->findByCompany((int)$company->getId());
+		foreach ($connections as $c) {
+			if ($c->getStatus() === BankConnection::STATUS_ACTIVE) {
+				$covered = [...$covered, ...$accounts($c)];
+			}
+		}
+		foreach ($connections as $c) {
+			$inUse = $c->getStatus() === BankConnection::STATUS_ACTIVE
+				// Expired: payments are missing, unless another connection fetches the same accounts
+				|| ($c->getStatus() === BankConnection::STATUS_EXPIRED && array_diff($accounts($c), $covered) !== []);
+			if ($inUse && (int)$c->lastSuccessAt() < $this->time->getTime() - self::BANK_MAX_AGE) {
 				return 'bank_stale';
 			}
 		}

@@ -70,6 +70,9 @@
 							</div>
 							<div v-if="autoText(row)" class="dunning-list__auto" :class="{ 'dunning-list__auto--ready': row.autoReason === null }">
 								{{ autoText(row) }}
+								<a v-if="row.waitingPayment && mode !== 'off'" :href="'#/bank/' + row.waitingPayment.id">
+									{{ [formatDate(row.waitingPayment.bookingDate), formatMoney(row.waitingPayment.amount, row.waitingPayment.currency), row.waitingPayment.counterpartyName].filter(Boolean).join(' · ') }}
+								</a>
 							</div>
 						</td>
 						<td>
@@ -184,6 +187,8 @@ function autoText(row) {
 			return t('faktura', 'Direct debit: not reminded automatically')
 		case 'no_email':
 			return t('faktura', 'No e-mail address: please send by hand')
+		case 'payment_to_assign':
+			return t('faktura', 'A bank payment that may belong to this invoice is not assigned yet')
 		case 'last_unsent':
 			return t('faktura', 'Last reminder not sent yet')
 		case 'deadline_open':

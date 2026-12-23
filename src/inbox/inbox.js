@@ -70,6 +70,15 @@ export function itemStatus(item) {
 	if (item.status === 'duplicate') {
 		return t('faktura', 'Duplicate, skipped')
 	}
+	if (item.status === 'running') {
+		return t('faktura', 'Being imported')
+	}
+	if (item.status === 'retry') {
+		return t('faktura', 'Interrupted, tried again at the next check')
+	}
+	if (item.message === 'died') {
+		return t('faktura', 'Failed: the server stopped twice while reading this file. Please add it by hand.')
+	}
 	if (item.message === 'too_large') {
 		return t('faktura', 'Mail too large')
 	}

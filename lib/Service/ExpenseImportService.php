@@ -9,6 +9,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
+use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\ValidationException;
@@ -17,6 +18,8 @@ use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
+use OCP\IUserManager;
+use OCP\L10N\IFactory;
 
 /**
  * Turns receipt files into expense drafts in bulk: files uploaded by drag
@@ -37,6 +40,8 @@ class ExpenseImportService {
 		private ReceiptScanService $scans,
 		private FixedCostService $fixedCosts,
 		private IRootFolder $rootFolder,
+		private IFactory $l10n,
+		private IUserManager $users,
 	) {
 	}
 
@@ -141,7 +146,8 @@ class ExpenseImportService {
 				continue;
 			}
 			$suggestion = $this->scans->suggest($companyId, $file);
-			$fixed = $this->fixedCosts->attachReceipt($userId, $companyId, $file, $suggestion, $origin, $note);
+			$fileNote = $this->withWarnings($userId, $note, $suggestion);
+			$fixed = $this->fixedCosts->attachReceipt($userId, $companyId, $file, $suggestion, $origin, $fileNote);
 			if ($fixed !== null) {
 				$used[$file->getId()] = true;
 				$created[] = [
@@ -159,7 +165,7 @@ class ExpenseImportService {
 			}
 			$withText = $suggestion;
 			unset($suggestion['text']);
-			$extra = ['filePath' => $path] + ($note !== null && $note !== '' ? ['note' => mb_substr($note, 0, 4000)] : []);
+			$extra = ['filePath' => $path] + ($fileNote !== null && $fileNote !== '' ? ['note' => mb_substr($fileNote, 0, 4000)] : []);
 			$input = $extra + self::input($suggestion);
 			try {
 				$expense = $this->expenseService->create($userId, $companyId, $input);
@@ -182,6 +188,35 @@ class ExpenseImportService {
 			];
 		}
 		return ['created' => $created, 'skipped' => $skipped];
+	}
+
+	/**
+	 * The draft's note with what the reader found doubtful, in the user's
+	 * language: nobody sees the warnings of a receipt that arrives by itself.
+	 * Warnings of an earlier reading of the same receipt are replaced.
+	 * (A duplicate is looked up when the draft is opened, see ExpenseService::get().)
+	 *
+	 * @param array<string, mixed>|null $suggestion
+	 */
+	public function withWarnings(string $userId, ?string $note, ?array $suggestion): ?string {
+		$user = $this->users->get($userId);
+		$l = $this->l10n->get(Application::APP_ID, $user !== null ? $this->l10n->getUserLanguage($user) : null);
+		$texts = [
+			'ambiguous_total' => $l->t('The receipt names several totals; please check which amount applies.'),
+			'credit_note' => $l->t('This is a credit note; the amounts are negative.'),
+			'currency' => $l->t('The receipt is in %s. Convert the amounts before booking.', ['%s']),
+			'own_invoice' => $l->t('The seller is your own company. Is this really an incoming invoice?'),
+			'reverse_charge' => $l->t('Reverse charge or intra-community acquisition: you may owe the VAT yourself. This is not booked automatically, please check with your tax advisor.'),
+			'total_mismatch' => $l->t('The invoice total does not match its VAT breakdown.'),
+		];
+		if ($note !== null) {
+			$known = '/^(' . implode('|', array_map(static fn (string $t): string => str_replace('%s', '\S+', preg_quote($t, '/')), $texts)) . ')$/';
+			$note = implode("\n", preg_grep($known, explode("\n", $note), PREG_GREP_INVERT) ?: []);
+		}
+		foreach (array_intersect_key($texts, array_flip($suggestion['warnings'] ?? [])) as $text) {
+			$note = trim($note . "\n" . str_replace('%s', (string)($suggestion['currency'] ?? '?'), $text));
+		}
+		return $note;
 	}
 
 	/**

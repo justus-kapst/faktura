@@ -266,4 +266,13 @@ final class ExpenseServiceTest extends TestCase {
 		$this->expectException(ValidationException::class);
 		$this->expenses->travelAllowance(self::USER, $this->companyId, '2026-12-02T07:30', '2026-12-01T16:45', 0, '', '');
 	}
+
+	public function testAReversedExpenseIsNoDuplicate(): void {
+		$wrong = $this->expenses->create(self::USER, $this->companyId, $this->input());
+		$this->expenses->book(self::USER, $this->companyId, $wrong->getId());
+		$again = $this->expenses->create(self::USER, $this->companyId, $this->input());
+		$this->assertTrue($this->expenses->get(self::USER, $this->companyId, $again->getId())['duplicate']);
+		$this->expenses->reverse(self::USER, $this->companyId, $wrong->getId());
+		$this->assertFalse($this->expenses->get(self::USER, $this->companyId, $again->getId())['duplicate']);
+	}
 }

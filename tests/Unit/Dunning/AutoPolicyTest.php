@@ -43,6 +43,7 @@ final class AutoPolicyTest extends TestCase {
 	public function testUnsentLastReminderStopsTheRun(): void {
 		self::assertSame(AutoPolicy::LAST_UNSENT, self::reason(['lastLevel' => 1, 'lastSent' => false, 'lastDeadline' => '2026-12-01']));
 		self::assertTrue(AutoPolicy::needsAttention(AutoPolicy::LAST_UNSENT));
+		self::assertTrue(AutoPolicy::needsAttention(AutoPolicy::PAYMENT_TO_ASSIGN));
 		self::assertFalse(AutoPolicy::needsAttention(AutoPolicy::NOT_DUE));
 	}
 

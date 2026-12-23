@@ -46,7 +46,13 @@ All of these must hold (`lib/Dunning/AutoPolicy.php`):
    look first).
 5. The **waiting days** of the next level are over **and** the payment
    deadline of the last reminder has passed.
-6. The customer has an **e-mail address** (otherwise the invoice is listed in
+6. No incoming bank transaction that may pay the invoice waits **to be
+   assigned** in the bank view: one the bank view would suggest for it
+   (number, amount, IBAN or name of the customer) and that was booked on or
+   after the invoice date, or earlier if it names the invoice. The overdue list shows the payment and links to it.
+   A notification is sent when another invoice is held for this reason, not at
+   every run. The rest of a payment that is already booked does not count.
+7. The customer has an **e-mail address** (otherwise the invoice is listed in
    the summary to be sent by hand).
 
 ### Fees and interest
@@ -66,8 +72,12 @@ notification, when
 
 - no mail server is set up (Nextcloud mail server or the company's own
   sender account), or
-- the bank sync is set up but has not fetched transactions for more than two
-  days (a payment might already be on the account).
+- a connected bank has not been fetched successfully for more than two days
+  (a payment might already be on the account). Every connection counts; an
+  expired one does not if another connection fetches the same accounts.
+
+Whether automatic or by hand, an invoice gets at most one reminder a day and
+none before it is due.
 
 At most 20 reminders are sent per company and day; the rest follow the next
 day.

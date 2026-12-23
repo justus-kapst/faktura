@@ -349,4 +349,22 @@ final class BankSyncServiceTest extends TestCase {
 		self::assertSame(2, $result['open']);
 		self::assertSame(1, $result['openIncoming'], 'the return debit needs a decision, the rent does not');
 	}
+
+	public function testAFailedFetchIsNoSuccessfulOne(): void {
+		require_once __DIR__ . '/../../Unit/BankSync/JwtTest.php';
+		$this->enable();
+		$id = $this->connect();
+		$c = $this->connection($id);
+		self::assertNotNull($c->lastSuccessAt());
+		// The last success was three days ago; two attempts since then fail
+		$success = time() - 3 * 86400;
+		$c->setLastResult(json_encode(['successAt' => $success], JSON_THROW_ON_ERROR));
+		Server::get(BankConnectionMapper::class)->update($c);
+		$this->fake->fail = new BankSyncException('The bank does not answer', 'connect');
+		$this->sync->syncNow(self::USER, $this->companyId, $id, null);
+		$this->sync->syncNow(self::USER, $this->companyId, $id, null);
+		$c = $this->connection($id);
+		self::assertGreaterThan($success, $c->getLastSyncAt());
+		self::assertSame($success, $c->lastSuccessAt());
+	}
 }

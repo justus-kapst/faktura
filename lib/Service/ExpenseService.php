@@ -64,7 +64,7 @@ class ExpenseService {
 		return $this->expenses->search($companyId, $status, $year);
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, cashEntry: ?array{number: string, date: string, closed: bool}} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -80,6 +80,9 @@ class ExpenseService {
 		$entry = $this->cash->entryOfExpense($companyId, $id);
 		return [
 			'expense' => $expense, 'lines' => $this->lines->findByExpense($companyId, $id), 'fileName' => $fileName,
+			// Looked up each time: the other expense may have come or gone since the import
+			'duplicate' => $expense->getStatus() === 'draft' && (string)$expense->getReceiptNumber() !== ''
+				&& $this->expenses->existsReceipt($companyId, (string)$expense->getReceiptNumber(), $expense->getSupplierVatId(), $expense->getSupplierName(), $id),
 			'cashEntry' => $entry === null ? null : [
 				'number' => $entry->getNumber(), 'date' => $entry->getEntryDate(), 'closed' => $this->cash->isClosed($companyId, $entry->getEntryDate()),
 			],
