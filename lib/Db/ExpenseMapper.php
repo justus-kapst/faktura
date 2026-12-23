@@ -284,8 +284,9 @@ class ExpenseMapper extends CompanyScopedMapper {
 		if ($status !== null) {
 			$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($status)));
 		}
-		$qb->orderBy('fixed_cost_due', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults($limit);
-		return $this->findEntities($qb);
+		// The newest ones, oldest first
+		$qb->orderBy('fixed_cost_due', 'DESC')->addOrderBy('id', 'DESC')->setMaxResults($limit);
+		return array_reverse($this->findEntities($qb));
 	}
 
 	/**

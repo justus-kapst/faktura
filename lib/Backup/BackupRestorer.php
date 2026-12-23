@@ -208,6 +208,10 @@ class BackupRestorer {
 						}
 						break;
 					case 'faktura_recurring':
+						// The stored error names invoices by id (RecurringService::errors())
+						$row['last_error'] = ($row['last_error'] ?? null) === null ? null : preg_replace_callback('/^\[[\ds?,]+\]/', static fn (array $m): string
+							=> (string)preg_replace_callback('/\d+/', static fn (array $n): string => (string)($ids['faktura_documents'][(int)$n[0]] ?? 0), $m[0]), (string)$row['last_error']);
+						// no break
 					case 'faktura_fixed_costs':
 						if (!$this->users->userExists((string)($row['run_as'] ?? ''))) {
 							$row['run_as'] = $userId;

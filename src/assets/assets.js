@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { t } from '@nextcloud/l10n'
+import { localToday } from '../documents.js'
 import { inputDecimal } from '../format.js'
 
 /** Depreciation methods for the select */
@@ -27,7 +28,7 @@ export function emptyAsset() {
 	return {
 		name: '',
 		category: 'depreciation',
-		acquiredOn: new Date().toISOString().slice(0, 10),
+		acquiredOn: localToday(),
 		inServiceOn: '',
 		cost: '',
 		usefulLifeYears: 3,

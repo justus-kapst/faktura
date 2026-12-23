@@ -37,6 +37,7 @@ final class FinalizationTest extends TestCase {
 	private DocumentLineMapper $lines;
 	private AuditLogService $audit;
 	private IDBConnection $db;
+	private int $now = 0;
 	/** @var list<int> */
 	private array $companyIds = [];
 
@@ -93,7 +94,7 @@ final class FinalizationTest extends TestCase {
 		$d->setStatus('draft');
 		$d->setCustomerId($customer?->getId());
 		$d->setReferencedDocumentId($ref);
-		$d->setIssueDate($issueDate);
+		$d->setIssueDate($issueDate !== '' ? $issueDate : null);
 		$d->setCurrency('EUR');
 		$d->setCountryCode('AT');
 		$d->setLanguage('de');
@@ -123,6 +124,24 @@ final class FinalizationTest extends TestCase {
 			self::fail('Finalization should have failed with reason ' . $reason);
 		} catch (FinalizationException $e) {
 			self::assertSame($reason, $e->reason);
+		}
+	}
+
+	/** The server runs in UTC: 23:30 there on 31 December is already the new year here. */
+	public function testNewYearBeginsAtLocalMidnight(): void {
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturnCallback(function (): int {
+			return $this->now;
+		});
+		$finalizer = clone Server::get(DocumentFinalizer::class);
+		(new \ReflectionProperty(DocumentFinalizer::class, 'time'))->setValue($finalizer, $time);
+		[$company, $customer] = $this->companyWithCustomer();
+		foreach (['2026-12-31T22:30:00Z' => '2026-12-31', '2026-12-31T23:30:00Z' => '2027-01-01'] as $now => $day) {
+			$this->now = (int)strtotime($now);
+			$doc = $this->draft($company, $customer, [['1', '100', 'S', '20']], '');
+			$final = $finalizer->finalize($company->getId(), $doc->getId(), 'test');
+			self::assertSame($day, substr((string)$final->getIssueDate(), 0, 10));
+			self::assertStringContainsString(substr($day, 0, 4), (string)$final->getNumber());
 		}
 	}
 

@@ -96,6 +96,18 @@ class Notifier implements INotifier {
 				$notification->setParsedMessage($l->t('See Company settings > Bank sync for details.'));
 				$notification->setLink($page . '#/settings/banksync');
 				break;
+			case 'recurring_failed':
+				$document = (int)($params['document'] ?? 0);
+				$notification->setParsedSubject(match (true) {
+					(bool)($params['paused'] ?? false) => $l->t('A recurring invoice was paused'),
+					$document > 0 => $l->t('The recurring invoice "%s" was not completed', [(string)($params['title'] ?? '')]),
+					default => $l->t('A recurring invoice could not be created'),
+				});
+				$notification->setParsedMessage($document > 0
+					? $l->t('It was created but not finalized or not sent. The reason is under Recurring invoices; please finish it by hand.')
+					: $l->t('See Recurring invoices for details.'));
+				$notification->setLink($page . ($document > 0 ? '#/invoices/' . $document : '#/recurring'));
+				break;
 			case 'fixed_cost_review':
 				$reason = (string)($params['reason'] ?? '');
 				$notification->setParsedSubject($l->t('Fixed cost "%s": please check the receipt', [(string)($params['name'] ?? '')]));
@@ -107,9 +119,24 @@ class Notifier implements INotifier {
 					'date_unknown' => $l->t('The invoice date could not be read from the receipt. The expense stays a draft.'),
 					'duplicate' => $l->t('This receipt may have been booked before. The expense stays a draft.'),
 					'own_invoice' => $l->t('This looks like an invoice of your own company. The expense stays a draft.'),
+					'ambiguous_total' => $l->t('The receipt names several totals. The expense stays a draft.'),
+					'credit_note' => $l->t('This looks like a credit note or cancellation. The expense stays a draft.'),
+					'currency' => $l->t('The receipt is not in euros. The expense stays a draft.'),
+					'number_unknown' => $l->t('The receipt number could not be read, so a second copy would not be noticed. The expense stays a draft.'),
+					'period_taken' => $l->t('This period already has a receipt. Is this a corrected invoice? The expense stays a draft.'),
+					'reverse_charge' => $l->t('The receipt shows no VAT because the buyer owes it (reverse charge). The expense stays a draft.'),
+					'several_rates', 'vat_differs' => $l->t('The VAT on the receipt does not fit the fixed cost. The expense stays a draft.'),
+					'total_mismatch' => $l->t('The total of the receipt does not match its VAT breakdown. The expense stays a draft.'),
 					default => $l->t('The expense could not be booked automatically and stays a draft.'),
 				});
 				$notification->setLink($page . '#/expenses/' . (int)($params['expense'] ?? 0));
+				break;
+			case 'fixed_cost_failed':
+				$notification->setParsedSubject($params['paused'] ?? false
+					? $l->t('Fixed cost "%s" was paused', [(string)($params['name'] ?? '')])
+					: $l->t('Fixed cost "%s": the due draft could not be created', [(string)($params['name'] ?? '')]));
+				$notification->setParsedMessage($l->t('See Fixed costs for details.'));
+				$notification->setLink($page . '#/fixed-costs');
 				break;
 			case 'fixed_cost_price':
 				$notification->setParsedSubject($l->t('Fixed cost "%1$s": the amount changed from %2$s to %3$s', [

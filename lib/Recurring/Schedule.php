@@ -58,6 +58,64 @@ final class Schedule {
 	}
 
 	/**
+	 * First date on or after $from (the start itself, if that is still ahead):
+	 * where a schedule goes on after a pause or a change.
+	 */
+	public static function firstFrom(DateTimeImmutable $start, string $frequency, DateTimeImmutable $from): DateTimeImmutable {
+		return $start >= $from ? $start : self::next($start, $frequency, $from->modify('-1 day'));
+	}
+
+	/**
+	 * Where a schedule goes on after it was changed, resumed or extended. The
+	 * old next date is the first day nothing was created for, also when it is
+	 * after the end. So nothing before it is billed again and nothing after
+	 * it is left out:
+	 * - Changed: goes on from that day. When the frequency is changed and the
+	 *   rhythm of the old start would leave a gap, the new rhythm starts there.
+	 * - Resumed after a pause, or extended after its end: from today at the
+	 *   earliest, the time in between is not made up for.
+	 *
+	 * @param array{start: string, frequency: string, end: ?string, next: ?string, last: ?string}|null $old null for a new schedule; dates as Y-m-d, last: everything due until then was created
+	 * @return array{start: string, next: string, skipped: ?array{from: string, to: string}} skipped: days nothing is created for
+	 */
+	public static function goOn(?array $old, string $start, string $frequency, ?string $end, bool $resumed, string $today): array {
+		if ($old === null) {
+			return ['start' => $start, 'next' => $start, 'skipped' => null];
+		}
+		$sameStart = $old['start'] === $start;
+		$changed = !$sameStart || $old['frequency'] !== $frequency;
+		$open = $old['next'];
+		if ($open === null) {
+			// Ended before the next date was kept: the first one after the end
+			$covered = new DateTimeImmutable(max((string)$old['end'], (string)$old['last']) ?: $old['start']);
+			$open = self::firstFrom(new DateTimeImmutable($old['start']), $old['frequency'], $covered->modify('+1 day'))->format('Y-m-d');
+		}
+		$ended = $old['next'] === null || ($old['end'] !== null && $open > $old['end']);
+		if ($old['last'] === null && $open === $old['start']) {
+			// Nothing was created or left out yet: the first one is the one on the start date
+			$open = $start;
+		}
+		if ($end !== null && $open > $end) {
+			// Nothing more is created; if it is extended later, it goes on from here
+			return ['start' => $start, 'next' => $open, 'skipped' => null];
+		}
+		$late = ($resumed || $ended) && $open < $today;
+		if (!$changed && !$late && !$ended) {
+			return ['start' => $start, 'next' => $open, 'skipped' => null];
+		}
+		$from = $late ? $today : $open;
+		$next = self::firstFrom(new DateTimeImmutable($start), $frequency, new DateTimeImmutable($from))->format('Y-m-d');
+		if ($sameStart && !$late && $next > $from) {
+			$start = $next = $from;
+		}
+		if ($next <= $open) {
+			return ['start' => $start, 'next' => $next, 'skipped' => null];
+		}
+		$until = (new DateTimeImmutable($next))->modify('-1 day')->format('Y-m-d');
+		return ['start' => $start, 'next' => $next, 'skipped' => ['from' => $open, 'to' => $until]];
+	}
+
+	/**
 	 * Service period that starts on $date and ends the day before the next one.
 	 *
 	 * @return array{0: DateTimeImmutable, 1: DateTimeImmutable}

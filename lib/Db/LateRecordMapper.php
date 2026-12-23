@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Db;
 
+use OCA\Faktura\Service\LocalDate;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 
@@ -42,7 +43,7 @@ class LateRecordMapper {
 		foreach ($this->log->findByEntity($companyId, 'company', $companyId) as $entry) {
 			$p = $entry->getAction() === 'accounting_export' ? json_decode((string)$entry->getPayload(), true) : null;
 			// An export before the end of the period was only a part of it
-			if (is_array($p) && $p['from'] <= $from && $p['until'] >= $until && date('Y-m-d', $entry->getCreatedAt()) > $until) {
+			if (is_array($p) && $p['from'] <= $from && $p['until'] >= $until && LocalDate::ofTimestamp($entry->getCreatedAt()) > $until) {
 				$since = $entry->getCreatedAt();
 			}
 		}

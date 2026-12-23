@@ -416,8 +416,8 @@
 						<p class="muted">
 							{{ modeLabel(schedule.mode) }}
 						</p>
-						<p v-if="schedule.lastError" class="schedule__error">
-							{{ schedule.lastError }}
+						<p v-for="error in schedule.errors" :key="error" class="schedule__error">
+							{{ t('faktura', error) }}
 						</p>
 						<div v-if="!isViewer" class="check__fix">
 							<NcButton size="small" @click="scheduleEdit = true">
@@ -623,7 +623,7 @@ import { isPaper, listStatus, localToday, missingDataText, openCents, statusLabe
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
-import { frequencyLabel, modeLabel } from '../recurring.js'
+import { frequencyLabel, modeLabel, warnSkipped } from '../recurring.js'
 import { currentCompany, isViewer, returnTo, setLeaveGuard } from '../store.js'
 
 const props = defineProps({
@@ -858,7 +858,7 @@ function customerLines(c) {
 /** Pauses or resumes the schedule of a template */
 async function toggleSchedule() {
 	try {
-		schedule.value = await api.recurring.update(props.companyId, schedule.value.id, { ...schedule.value, active: !schedule.value.active })
+		schedule.value = warnSkipped(await api.recurring.update(props.companyId, schedule.value.id, { ...schedule.value, active: !schedule.value.active }))
 	} catch (e) {
 		showError(errorText(e))
 	}

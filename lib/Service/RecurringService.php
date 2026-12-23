@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
+use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Db\CompanyUserMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
@@ -23,6 +25,7 @@ use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
+use OCP\Notification\IManager as INotificationManager;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -39,6 +42,10 @@ class RecurringService {
 	public const MODES = ['draft', 'finalize', 'send'];
 	/** Periods caught up per profile and run, if the job did not run for a while */
 	private const MAX_CATCH_UP = 12;
+	private const PAUSED = 'The schedule was paused: its owner is no longer a member of the company or the template is missing.';
+	private const NOT_COMPLETED = 'The invoice was created but could not be completed. Please check it.';
+	/** Seconds after which an invoice that is still being completed counts as given up (the process died) */
+	private const GIVEN_UP_AFTER = 900;
 
 	public function __construct(
 		private RecurringMapper $recurring,
@@ -53,6 +60,8 @@ class RecurringService {
 		private ITimeFactory $time,
 		private IDBConnection $db,
 		private LoggerInterface $logger,
+		private CompanyUserMapper $memberships,
+		private INotificationManager $notifications,
 	) {
 	}
 
@@ -109,21 +118,25 @@ class RecurringService {
 	public function update(string $userId, int $companyId, int $id, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $id, $input): array {
+			// The same order as the job, so they wait for each other instead of blocking
+			$this->audit->lock($companyId);
 			/** @var Recurring $profile */
 			$profile = $this->recurring->findInCompany($companyId, $id);
 			$settings = $this->validate($input, $profile);
 			$before = $this->settingsOf($profile);
-			$this->apply($profile, $settings);
+			$skipped = $this->apply($profile, $settings);
 			// The user who last saved the schedule receives the files
 			$profile->setRunAs($userId);
-			$profile->setLastError(null);
+			// What is wrong with invoices stays until they are sorted out
+			$errors = $this->errors($profile);
+			self::storeErrors($profile, ['schedule' => $profile->getActive() ? null : $errors['schedule']] + $errors);
 			$profile->setUpdatedAt($this->time->getTime());
 			$this->recurring->update($profile);
 			$changes = AuditDiff::changes($before, $this->settingsOf($profile));
 			if ($changes !== []) {
 				$this->audit->record($companyId, $userId, 'recurring', $id, 'update', $changes);
 			}
-			return $this->present($profile);
+			return ['skipped' => $skipped] + $this->present($profile);
 		}, $this->db);
 	}
 
@@ -131,6 +144,7 @@ class RecurringService {
 	public function delete(string $userId, int $companyId, int $id): void {
 		$this->access->requireEditor($userId, $companyId);
 		$this->atomic(function () use ($userId, $companyId, $id): void {
+			$this->audit->lock($companyId);
 			/** @var Recurring $profile */
 			$profile = $this->recurring->findInCompany($companyId, $id);
 			$templateId = $profile->getTemplateId();
@@ -152,15 +166,22 @@ class RecurringService {
 	 * @return int number of invoices created
 	 */
 	public function runDue(?DateTimeImmutable $today = null, ?int $companyId = null): int {
-		$today ??= new DateTimeImmutable('@' . $this->time->getTime());
+		$today ??= new DateTimeImmutable(LocalDate::today($this->time));
 		$created = 0;
+		$this->reportGivenUp($companyId);
 		foreach ($this->recurring->findDue($today->format('Y-m-d'), $companyId) as $profile) {
-			for ($i = 0; $i < self::MAX_CATCH_UP; $i++) {
-				$document = $this->runOnce($profile->getCompanyId(), (int)$profile->getId(), $today);
-				if ($document === null) {
-					break;
+			try {
+				for ($i = 0; $i < self::MAX_CATCH_UP; $i++) {
+					$document = $this->runOnce($profile->getCompanyId(), (int)$profile->getId(), $today);
+					if ($document === null) {
+						break;
+					}
+					$created++;
 				}
-				$created++;
+			} catch (\Throwable $e) {
+				// One broken schedule must not stop the others; the next run tries it again
+				$this->logger->error('Recurring invoice could not be created', ['exception' => $e, 'recurringId' => $profile->getId()]);
+				$this->fail($profile->getCompanyId(), (int)$profile->getId(), 'The invoice of the due period could not be created. It is tried again every hour; details are in the Nextcloud log.', false);
 			}
 		}
 		return $created;
@@ -174,9 +195,10 @@ class RecurringService {
 	public function runOnce(int $companyId, int $id, DateTimeImmutable $today): ?Document {
 		try {
 			$result = $this->atomic(function () use ($companyId, $id, $today): ?array {
+				$this->audit->lock($companyId);
 				/** @var Recurring $profile */
 				$profile = $this->recurring->findInCompany($companyId, $id);
-				$next = $profile->getNextDate() !== null ? new DateTimeImmutable(substr($profile->getNextDate(), 0, 10)) : null;
+				$next = $profile->upcoming() !== null ? new DateTimeImmutable($profile->upcoming()) : null;
 				if (!$profile->getActive() || $next === null || $next > $today) {
 					return null;
 				}
@@ -190,11 +212,16 @@ class RecurringService {
 				$document = $this->documentService->create($userId, $companyId, $input);
 
 				$following = Schedule::next($start, $profile->getFrequency(), $next);
-				$end = $profile->getEndDate() !== null ? new DateTimeImmutable(substr($profile->getEndDate(), 0, 10)) : null;
-				$profile->setNextDate($end !== null && $following > $end ? null : $following->format('Y-m-d'));
+				$profile->setNextDate($following->format('Y-m-d'));
 				$profile->setLastDocumentId($document->getId());
 				$profile->setLastRunAt($this->time->getTime());
-				$profile->setLastError(null);
+				$errors = ['schedule' => null] + $this->errors($profile);
+				if ($profile->getMode() !== 'draft') {
+					// Stored with the draft: if the process dies before it is completed, the next run notices
+					$errors['invoices'][] = $document->getId() . ($profile->getMode() === 'send' ? 's' : '') . '?';
+					$errors['invoice'] ??= self::NOT_COMPLETED;
+				}
+				self::storeErrors($profile, $errors);
 				$this->recurring->update($profile);
 				$this->audit->record($companyId, $userId, 'recurring', $id, 'run', [
 					'document_id' => $document->getId(), 'period_from' => $from->format('Y-m-d'), 'period_to' => $to->format('Y-m-d'),
@@ -202,7 +229,7 @@ class RecurringService {
 				return ['document' => $document, 'mode' => $profile->getMode(), 'userId' => $userId];
 			}, $this->db);
 		} catch (ForbiddenException|DoesNotExistException $e) {
-			$this->fail($companyId, $id, 'The schedule was paused: its owner is no longer a member of the company or the template is missing.', true);
+			$this->fail($companyId, $id, self::PAUSED, true);
 			return null;
 		}
 		if ($result === null) {
@@ -230,24 +257,153 @@ class RecurringService {
 				$this->mail->send($userId, $companyId, (int)$document->getId(), $suggestion);
 			}
 		} catch (FinalizationException|ValidationException $e) {
-			$this->fail($companyId, $id, $e->getMessage(), false);
+			$this->fail($companyId, $id, $e->getMessage(), false, $document);
+			return;
 		} catch (\Throwable $e) {
 			$this->logger->error('Recurring invoice could not be completed', ['exception' => $e, 'recurringId' => $id]);
-			$this->fail($companyId, $id, 'The invoice was created but could not be completed. Please check it.', false);
+			$this->fail($companyId, $id, self::NOT_COMPLETED, false, $document);
+			return;
+		}
+		try {
+			$this->completed($companyId, $id, (int)$document->getId());
+		} catch (\Throwable $e) {
+			// The invoice itself is done, so the mark no longer counts, see errors()
+			$this->logger->warning('Recurring invoice: the mark could not be removed', ['exception' => $e, 'recurringId' => $id]);
 		}
 	}
 
-	private function fail(int $companyId, int $id, string $message, bool $pause): void {
-		try {
+	private function completed(int $companyId, int $id, int $documentId): void {
+		$this->atomic(function () use ($companyId, $id, $documentId): void {
+			$this->audit->lock($companyId);
 			/** @var Recurring $profile */
 			$profile = $this->recurring->findInCompany($companyId, $id);
-			$profile->setLastError(mb_substr($message, 0, 1000));
-			if ($pause) {
-				$profile->setActive(false);
-			}
+			$errors = $this->errors($profile);
+			$errors['invoices'] = array_values(array_filter($errors['invoices'], static fn (string $i): bool => (int)$i !== $documentId));
+			self::storeErrors($profile, $errors);
 			$this->recurring->update($profile);
-		} catch (DoesNotExistException) {
+		}, $this->db);
+	}
+
+	/** Invoices whose completion was cut off, e.g. by a server restart: nobody has heard about them yet. */
+	private function reportGivenUp(?int $companyId): void {
+		foreach ($this->recurring->findUncompleted($this->time->getTime() - self::GIVEN_UP_AFTER, $companyId) as $profile) {
+			foreach ($this->errors($profile)['invoices'] as $invoice) {
+				if (!str_ends_with($invoice, '?')) {
+					continue;
+				}
+				try {
+					/** @var Document $document */
+					$document = $this->documents->findInCompany($profile->getCompanyId(), (int)$invoice);
+					$this->fail($profile->getCompanyId(), (int)$profile->getId(), self::NOT_COMPLETED, false, $document);
+				} catch (\Throwable $e) {
+					$this->logger->error('Recurring invoice could not be checked', ['exception' => $e, 'recurringId' => $profile->getId()]);
+				}
+			}
 		}
+	}
+
+	/**
+	 * Stores the error and tells everybody who can act, once per failure.
+	 * Errors of the schedule (nothing was created) disappear with the next
+	 * invoice, those about an invoice when it is sorted out, see errors().
+	 */
+	private function fail(int $companyId, int $id, string $message, bool $pause, ?Document $document = null): void {
+		try {
+			$known = $this->atomic(function () use ($companyId, $id, $message, $pause, $document): bool {
+				$this->audit->lock($companyId);
+				/** @var Recurring $profile */
+				$profile = $this->recurring->findInCompany($companyId, $id);
+				$errors = $this->errors($profile);
+				$known = $document === null && $errors['schedule'] === $message;
+				if ($document === null) {
+					$errors['schedule'] = $message;
+				} else {
+					foreach ($errors['invoices'] as &$invoice) {
+						if ((int)$invoice === (int)$document->getId()) {
+							$invoice = rtrim($invoice, '?');
+						}
+					}
+					unset($invoice);
+					$errors['invoice'] = $message;
+				}
+				self::storeErrors($profile, $errors);
+				if ($pause) {
+					$profile->setActive(false);
+				}
+				$this->recurring->update($profile);
+				return $known;
+			}, $this->db);
+		} catch (DoesNotExistException) {
+			return;
+		}
+		if ($known) {
+			return;
+		}
+		foreach ($this->memberships->findByCompany($companyId) as $member) {
+			if ($member->getRole() === CompanyAccess::ROLE_VIEWER) {
+				continue;
+			}
+			try {
+				$n = $this->notifications->createNotification();
+				$n->setApp(Application::APP_ID)
+					->setUser($member->getUserId())
+					->setDateTime(new \DateTime('@' . $this->time->getTime()))
+					->setObject('recurring', $id . ($document !== null ? '-' . $document->getId() : ''))
+					->setSubject('recurring_failed', ['company' => $companyId, 'paused' => $pause, 'document' => $document?->getId(), 'title' => $document?->getTitle()]);
+				$this->notifications->notify($n);
+			} catch (\Throwable $e) {
+				$this->logger->warning('Recurring invoices: notification failed', ['exception' => $e]);
+			}
+		}
+	}
+
+	/**
+	 * The stored errors: "[12,15s,16s?] message about these invoices", then
+	 * the one of the schedule on a line of its own. "s": was to be sent, too;
+	 * "?": the job is still at it. Invoices that are sorted out are left out.
+	 *
+	 * @return array{invoices: list<string>, invoice: ?string, schedule: ?string}
+	 */
+	private function errors(Recurring $profile): array {
+		$stored = (string)$profile->getLastError();
+		if (preg_match('/^\[([\ds?,]+)\] ([^\n]*)(?:\n(.+))?$/s', $stored, $m) !== 1) {
+			return ['invoices' => [], 'invoice' => null, 'schedule' => $stored !== '' ? $stored : null];
+		}
+		$invoices = array_values(array_filter(explode(',', $m[1]), fn (string $i): bool => $this->isOpen($profile->getCompanyId(), $i)));
+		return ['invoices' => $invoices, 'invoice' => $invoices === [] ? null : $m[2], 'schedule' => $m[3] ?? null];
+	}
+
+	/** Until the invoice is issued and, if that was the job, sent (or paid, or deleted) */
+	private function isOpen(int $companyId, string $invoice): bool {
+		try {
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, (int)$invoice);
+		} catch (DoesNotExistException) {
+			return false;
+		}
+		return $document->getStatus() === 'draft' || $document->getPdfFileId() === null
+			|| (str_contains($invoice, 's') && $document->getSentAt() === null && $document->getPaymentStatus() !== 'paid');
+	}
+
+	/** @param array{invoices: list<string>, invoice: ?string, schedule: ?string} $errors */
+	private static function storeErrors(Recurring $profile, array $errors): void {
+		$text = static fn (?string $message): string => mb_substr(str_replace("\n", ' ', (string)$message), 0, 400);
+		$lines = [];
+		if ($errors['invoices'] !== []) {
+			$lines[] = '[' . implode(',', array_slice($errors['invoices'], -12)) . '] ' . $text($errors['invoice']);
+		}
+		if ($errors['schedule'] !== null) {
+			$lines[] = $text($errors['schedule']);
+		}
+		$profile->setLastError($lines === [] ? null : implode("\n", $lines));
+	}
+
+	/** @return list<string> errors to show */
+	private function openErrors(Recurring $profile): array {
+		$errors = $this->errors($profile);
+		$busy = ($profile->getLastRunAt() ?? 0) > $this->time->getTime() - self::GIVEN_UP_AFTER;
+		$invoices = array_filter($errors['invoices'], static fn (string $i): bool => !$busy || !str_ends_with($i, '?'));
+		return array_values(array_filter([$errors['schedule'], $invoices !== [] ? $errors['invoice'] : null]));
 	}
 
 	/**
@@ -303,24 +459,26 @@ class RecurringService {
 		return $value;
 	}
 
-	/** @param array{frequency: string, startDate: string, endDate: ?string, mode: string, active: bool} $settings */
-	private function apply(Recurring $profile, array $settings): void {
-		$scheduleChanged = $profile->getId() === null
-			|| $profile->getFrequency() !== $settings['frequency']
-			|| substr($profile->getStartDate(), 0, 10) !== $settings['startDate'];
+	/**
+	 * @param array{frequency: string, startDate: string, endDate: ?string, mode: string, active: bool} $settings
+	 * @return array{from: string, to: string}|null days no invoice is created for
+	 */
+	private function apply(Recurring $profile, array $settings): ?array {
+		$day = static fn (?string $date): ?string => $date !== null ? substr($date, 0, 10) : null;
+		$old = $profile->getId() === null ? null : [
+			'start' => (string)$day($profile->getStartDate()), 'frequency' => $profile->getFrequency(), 'end' => $day($profile->getEndDate()),
+			'next' => $day($profile->getNextDate()), 'last' => $profile->getLastRunAt() !== null ? LocalDate::ofTimestamp($profile->getLastRunAt()) : null,
+		];
+		// Paused by the job (its owner had left): nobody meant to leave out what became due
+		$resumed = $old !== null && !$profile->getActive() && $settings['active'] && $this->errors($profile)['schedule'] !== self::PAUSED;
+		['start' => $start, 'next' => $next, 'skipped' => $skipped] = Schedule::goOn($old, $settings['startDate'], $settings['frequency'], $settings['endDate'], $resumed, LocalDate::today($this->time));
 		$profile->setFrequency($settings['frequency']);
-		$profile->setStartDate($settings['startDate']);
+		$profile->setStartDate($start);
 		$profile->setEndDate($settings['endDate']);
 		$profile->setMode($settings['mode']);
 		$profile->setActive($settings['active']);
-		if ($scheduleChanged) {
-			// Start over: the first invoice is the one on the start date
-			$profile->setNextDate($settings['startDate']);
-		}
-		$next = $profile->getNextDate();
-		if ($next !== null && $settings['endDate'] !== null && substr($next, 0, 10) > $settings['endDate']) {
-			$profile->setNextDate(null);
-		}
+		$profile->setNextDate($next);
+		return $skipped;
 	}
 
 	/** @return array{frequency: string, startDate: string, endDate: ?string, mode: string, active: bool} */
@@ -334,7 +492,8 @@ class RecurringService {
 
 	/** @return array<string, mixed> */
 	private function present(Recurring $profile): array {
-		$data = $profile->jsonSerialize();
+		$errors = $this->openErrors($profile);
+		$data = ['lastError' => $errors[0] ?? null, 'errors' => $errors] + $profile->jsonSerialize();
 		try {
 			/** @var Document $template */
 			$template = $this->documents->findInCompany($profile->getCompanyId(), $profile->getTemplateId());

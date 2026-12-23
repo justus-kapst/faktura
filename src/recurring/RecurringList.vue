@@ -44,8 +44,8 @@
 						<div class="recurring-list__mode">
 							{{ modeLabel(row.mode) }}
 						</div>
-						<div v-if="row.lastError" class="recurring-list__error">
-							{{ t('faktura', row.lastError) }}
+						<div v-for="error in row.errors" :key="error" class="recurring-list__error">
+							{{ t('faktura', error) }}
 						</div>
 					</td>
 					<td class="recurring-list__actions">
@@ -95,7 +95,7 @@ import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
-import { frequencyLabel, modeLabel } from '../recurring.js'
+import { frequencyLabel, modeLabel, warnSkipped } from '../recurring.js'
 import { isViewer } from '../store.js'
 
 const props = defineProps({
@@ -139,7 +139,7 @@ function onSaved(saved) {
 /** @param {object} row schedule */
 async function toggle(row) {
 	try {
-		onSaved(await api.recurring.update(props.companyId, row.id, { ...row, active: !row.active }))
+		onSaved(warnSkipped(await api.recurring.update(props.companyId, row.id, { ...row, active: !row.active })))
 	} catch (e) {
 		showError(errorText(e))
 	}

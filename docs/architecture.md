@@ -173,7 +173,9 @@ scoped libraries and validating it with Mustang.
   title, texts and items are filled in.
 - Mode `finalize`/`send` finalizes, archives and e-mails as the user who last
   saved the schedule. Errors leave the invoice as it is and are shown on the
-  schedule; if that user is no longer a member, the schedule is paused.
+  schedule until the invoice is issued and sent. The draft is stored together
+  with a mark, so an invoice that was cut off (server restart) is reported by
+  the next run instead of being sent a second time. If that user is no longer a member, the schedule is paused.
 
 ## Payments and dunning
 

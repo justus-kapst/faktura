@@ -42,6 +42,7 @@ class FixedCostMapper extends CompanyScopedMapper {
 			->where($qb->expr()->eq('active', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
 			->andWhere($qb->expr()->isNotNull('next_date'))
 			->andWhere($qb->expr()->lte('next_date', $qb->createNamedParameter($today)))
+			->andWhere($qb->expr()->orX($qb->expr()->isNull('end_date'), $qb->expr()->lte('next_date', 'end_date')))
 			->orderBy('next_date', 'ASC')
 			->setMaxResults($limit);
 		if ($companyId !== null) {

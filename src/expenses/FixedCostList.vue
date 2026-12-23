@@ -198,7 +198,7 @@ import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { fixedCostFromSuggestion, receiptViaOptions, takePrefill } from '../fixedCosts.js'
-import { frequencyLabel } from '../recurring.js'
+import { frequencyLabel, warnSkipped } from '../recurring.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -263,7 +263,7 @@ function onSaved(saved) {
 /** @param {object} row fixed cost */
 async function toggle(row) {
 	try {
-		await api.fixedCosts.update(props.companyId, row.id, { ...row, active: !row.active })
+		warnSkipped(await api.fixedCosts.update(props.companyId, row.id, { ...row, active: !row.active }))
 		load()
 	} catch (e) {
 		showError(errorText(e))

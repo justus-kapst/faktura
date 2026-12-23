@@ -6,8 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Notifications when a recurring invoice could not be created, finalized or sent (for example because the customer's address is missing), when a fixed cost could not be processed, and when a receipt could not be imported.
+
+### Changed
+- Fixed costs: a receipt is booked automatically only if nothing about it is unclear. A foreign currency, another VAT rate, reverse charge, contradicting totals or an unreadable receipt number now leave a draft to check.
+- Fixed costs: a credit note and a second copy of a receipt become ordinary drafts and no longer take the place of the next period's invoice.
+- Fixed costs: a receipt whose own period already has one, e.g. a corrected invoice, is not booked for the next period without a check.
+- Fixed costs: a receipt is attached to a period only if its date is within 25 days of the due date. Before, an invoice from March could be booked for December.
+- Recurring invoices and fixed costs: after a pause or a later end, they go on with the first due date from today on; before, the whole pause was billed afterwards. After a change of the frequency or start, they go on with the first day that is not billed yet; before, past periods could be billed twice or left out. If the new frequency would leave a gap, the start date moves to that day. Whenever days are left out, a message says which ones.
+- Recurring invoices and fixed costs that were paused because their user had left the company make up for the due periods when somebody else resumes them.
+- Recurring invoices: an error stays visible until the invoice is finalized and sent. Before, the next successful period removed it. An invoice that was not completed because the server stopped in between is reported, too.
+
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- Dates that Faktura sets itself (invoice date, year of a number, reminders, fixed costs and recurring invoices) use the local day. Between midnight and 1 or 2 a.m. the day before was used, on New Year's Day the year before.
+- One broken recurring invoice, fixed cost or reminder no longer stops all others.
+- Recurring invoices and fixed costs: a later end date continues a schedule that has already ended. Before, nothing happened.
+- Two people or programs acting at the same moment no longer create two reminders, invoices or drafts for the same case.
+- Fixed costs: the end of a renewed contract no longer moves from the 31st to the 28th, and changing the renewal keeps the end shown.
 
 ## [0.11.0] - 2026-12-24
 
