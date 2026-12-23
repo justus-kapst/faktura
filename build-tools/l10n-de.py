@@ -579,6 +579,7 @@ T = {
  "BIC": "BIC", "IBAN": "IBAN", "Bank account saved": "Bankkonto gespeichert", "Bank accounts": "Bankkonten",
  "By IBAN in the file": "Nach IBAN in der Datei", "Own account": "Eigenes Konto", "G/L account": "Sachkonto",
  "Choose the bank account of this statement": "Wählen Sie das Bankkonto dieses Auszugs",
+ "Already used for another payment": "Bereits für eine andere Zahlung verwendet",
  "Invalid account": "Ungültiges Konto", "Unknown bank account": "Unbekanntes Bankkonto",
  "The bank account is archived": "Das Bankkonto ist archiviert",
  "New bank account %1$s was created for the statement.": "Für den Auszug wurde das neue Bankkonto %1$s angelegt.",

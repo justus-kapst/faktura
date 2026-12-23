@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Mcp;
 
+use OCA\Faktura\Service\LocalDate;
+
 /** Small helpers to write the JSON schemas of the tools. */
 final class Schema {
 	/**
@@ -79,5 +81,68 @@ final class Schema {
 	 */
 	public static function array(array $items, string $description): array {
 		return ['type' => 'array', 'items' => $items, 'description' => $description];
+	}
+
+	/**
+	 * Missing and unknown keys of a call, values that are not in the list of
+	 * allowed ones and invalid dates, also inside lists. A misspelled key or
+	 * filter would otherwise be ignored and the call do something else than
+	 * meant. Everything else is checked by the tools themselves.
+	 *
+	 * @param array<string, mixed> $schema schema of an object
+	 * @param array<mixed> $values
+	 * @return array<string, string> field => message
+	 */
+	public static function errors(array $schema, array $values, string $path = ''): array {
+		$properties = (array)($schema['properties'] ?? []);
+		$errors = [];
+		foreach ($schema['required'] ?? [] as $name) {
+			if (($values[$name] ?? null) === null) {
+				$errors[$path . $name] = 'Required';
+			}
+		}
+		foreach ($values as $name => $value) {
+			if (!isset($properties[$name])) {
+				if (($schema['additionalProperties'] ?? true) === false) {
+					$errors[$path . $name] = 'Unknown field. Allowed: ' . (implode(', ', array_keys($properties)) ?: 'none');
+				}
+				continue;
+			}
+			$items = $properties[$name]['items'] ?? null;
+			if ($items === null || $value === null) {
+				$errors += self::valueError($properties[$name], $value, $path . $name);
+				continue;
+			}
+			if (!is_array($value)) {
+				$errors[$path . $name] = 'Must be a list';
+				continue;
+			}
+			foreach ($value as $i => $item) {
+				$at = $path . $name . '.' . $i;
+				if (($items['type'] ?? null) !== 'object') {
+					$errors += self::valueError($items, $item, $at);
+				} else {
+					$errors += is_array($item) ? self::errors($items, $item, $at . '.') : [$at => 'Must be an object'];
+				}
+			}
+		}
+		return $errors;
+	}
+
+	/**
+	 * @param array<string, mixed> $schema
+	 * @return array<string, string> field => message; null and '' mean "not given"
+	 */
+	private static function valueError(array $schema, mixed $value, string $at): array {
+		if ($value === null || $value === '') {
+			return [];
+		}
+		if (isset($schema['enum']) && !in_array($value, $schema['enum'], true)) {
+			return [$at => 'Invalid value. Allowed: ' . implode(', ', $schema['enum'])];
+		}
+		if (($schema['format'] ?? null) === 'date' && !(is_string($value) && LocalDate::isDate($value))) {
+			return [$at => 'Invalid date. Expected: YYYY-MM-DD'];
+		}
+		return [];
 	}
 }

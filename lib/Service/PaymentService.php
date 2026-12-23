@@ -18,9 +18,11 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Validation\Validator;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
+use Throwable;
 
 /**
  * Payments received for invoices (or paid out for credit notes) and the
@@ -55,7 +57,10 @@ class PaymentService {
 		return $this->payments->findByDocument($companyId, $documentId);
 	}
 
-	/** @param array<string, mixed> $input amount (decimal string), paidOn, method, reference, bankAccountId, withDiscount (the rest is the agreed cash discount) */
+	/**
+	 * @param array<string, mixed> $input amount (decimal string), paidOn, method, reference, bankAccountId, withDiscount (the rest is the agreed cash discount),
+	 *                                    requestId (optional, chosen by the client: sending the same request again returns the payment of the first time)
+	 */
 	public function add(string $userId, int $companyId, int $documentId, array $input): Payment {
 		$this->access->requireEditor($userId, $companyId);
 		$v = new Validator($input);
@@ -70,17 +75,42 @@ class PaymentService {
 		if ($bankAccountId !== null && $method === 'cash') {
 			$v->addError('bankAccountId', 'Cash payments have no bank account');
 		}
+		$requestId = $v->string('requestId', false, 64);
 		$v->throwIfInvalid();
+		$withDiscount = in_array($input['withDiscount'] ?? false, [true, 1, '1', 'true'], true);
+		$repeated = fn (): ?Payment => $this->repeated($companyId, $documentId, $amount, (string)$paidOn, $method, $withDiscount, $requestId);
+		$first = $repeated();
+		if ($first !== null) {
+			return $first;
+		}
 		if ($bankAccountId !== null) {
 			$this->bankAccounts->activeAccount($companyId, $bankAccountId);
 		}
 		$discount = 0;
-		if (in_array($input['withDiscount'] ?? false, [true, 1, '1', 'true'], true)) {
+		if ($withDiscount) {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			$discount = self::discountFor($document, (int)$amount);
 		}
-		return $this->record($companyId, $documentId, $amount, (string)$paidOn, $method, $reference, null, $userId, $bankAccountId, discount: $discount);
+		try {
+			return $this->record($companyId, $documentId, $amount, (string)$paidOn, $method, $reference, null, $userId, $bankAccountId, discount: $discount, requestId: $requestId, withDiscount: $withDiscount);
+		} catch (Throwable $e) {
+			// Both arrived at the same time and the other one was faster
+			return $repeated() ?? throw $e;
+		}
+	}
+
+	/** The payment the same request has made before: when the answer got lost on the way, clients send it again. */
+	private function repeated(int $companyId, int $documentId, int $amount, string $paidOn, string $method, bool $withDiscount, ?string $requestId): ?Payment {
+		$first = $requestId !== null ? $this->payments->findByRequest($companyId, $requestId) : null;
+		if ($first === null) {
+			return null;
+		}
+		if ([$first->getDocumentId(), $first->getAmount(), substr($first->getPaidOn(), 0, 10), $first->getMethod(), (bool)$first->getWithDiscount()] !== [$documentId, $amount, $paidOn, $method, $withDiscount]) {
+			// Returning the first one would silently lose this payment
+			throw new ValidationException(['requestId' => 'Already used for another payment']);
+		}
+		return $first;
 	}
 
 	/**
@@ -91,13 +121,13 @@ class PaymentService {
 	 * @param ?int $reversesId cash payment taken back by this one
 	 * @param int $discount cash discount in cents granted with this payment
 	 */
-	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null, ?int $reversesId = null, ?string $reason = null, int $discount = 0): Payment {
+	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null, ?int $reversesId = null, ?string $reason = null, int $discount = 0, ?string $requestId = null, bool $withDiscount = false): Payment {
 		if ($method === 'cash') {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			$this->cash->prepare($companyId, $paidOn, $document->getType() === 'credit_note' ? -$amount : $amount);
 		}
-		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason, $discount): Payment {
+		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason, $discount, $requestId, $withDiscount): Payment {
 			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
@@ -114,6 +144,8 @@ class PaymentService {
 			$payment->setTransactionFingerprint($fingerprint);
 			$payment->setBankAccountId($bankAccountId);
 			$payment->setReversesId($reversesId);
+			$payment->setRequestKey($requestId);
+			$payment->setWithDiscount($requestId !== null ? $withDiscount : null);
 			$payment->setCreatedBy($userId);
 			$payment->setCreatedAt($this->time->getTime());
 			$payment = $this->payments->insert($payment);
@@ -210,13 +242,19 @@ class PaymentService {
 		return $this->cashEntries->paymentIdsOfDocument($companyId, $documentId);
 	}
 
-	/** @param bool $undoBank called while the booking of the bank transaction is undone (BankImportService::reopen()) */
-	public function delete(string $userId, int $companyId, int $paymentId, bool $undoBank = false): void {
+	/**
+	 * @param bool $undoBank called while the booking of the bank transaction is undone (BankImportService::reopen())
+	 * @param ?int $documentId when given, the payment must belong to this document
+	 */
+	public function delete(string $userId, int $companyId, int $paymentId, bool $undoBank = false, ?int $documentId = null): void {
 		$this->access->requireEditor($userId, $companyId);
-		$this->atomic(function () use ($userId, $companyId, $paymentId, $undoBank): void {
+		$this->atomic(function () use ($userId, $companyId, $paymentId, $undoBank, $documentId): void {
 			$this->audit->lock($companyId);
 			/** @var Payment $payment */
 			$payment = $this->payments->findInCompany($companyId, $paymentId);
+			if ($documentId !== null && $payment->getDocumentId() !== $documentId) {
+				throw new DoesNotExistException('No such payment of this document');
+			}
 			if ($this->cashEntries->findByPayment($companyId, $paymentId) !== null) {
 				throw new FinalizationException('cash_book', 'This payment is in the cash book and cannot be deleted. Reverse it instead.');
 			}

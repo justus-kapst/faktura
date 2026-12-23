@@ -51,7 +51,7 @@ class CashBookTools implements ToolProvider {
 				. 'Do not use it for a paid invoice (record_payment with method cash) or an expense that is already recorded: those get into the cash book by themselves.',
 				Schema::company([
 					'type' => Schema::string('income = cash income without an invoice, expense = purchase paid in cash, refund = money back for a purchase (from the shop, or left over from an employee), private_deposit = own money into the cash box, private_withdrawal = taken out privately, from_bank = fetched from the bank account, to_bank = taken to the bank', [CashTypes::INCOME, CashTypes::EXPENSE, CashTypes::REFUND, ...array_keys(CashTypes::MANUAL)]),
-					'amount' => Schema::decimal('Gross amount, always positive.'),
+					'amount' => Schema::decimal('Gross amount, always positive; required unless "lines" are given.'),
 					'date' => Schema::date('Day the cash moved, default today'),
 					'text' => Schema::string('Text; required for income (what was sold, or "Tageseinnahme"), default the name of the type'),
 					'vatRate' => Schema::decimal('VAT rate in percent contained in the amount, for income, expense and refund (as on the purchase). Ask when unknown. For income "0" means tax-exempt or without VAT; only the German zero rate (§ 12 Abs. 3 UStG, e.g. photovoltaics) is "zero", reported in Kz 87 instead of Kz 48.'),
@@ -60,8 +60,10 @@ class CashBookTools implements ToolProvider {
 					'vehicle' => Schema::string('expense, refund: licence plate of the vehicle the cost belongs to, from list_vehicles. Set it for vehicle costs (fuel, repair, washing); ask when unknown.'),
 					'receiptNumber' => Schema::string('Number of the receipt, e.g. of the bank slip'),
 					'filePath' => Schema::string('Receipt in the user\'s Nextcloud files, e.g. "Belege/einzahlung.pdf"; a copy is archived'),
+					'deductible' => Schema::bool('expense, refund: input tax deductible. Default true, except vehicle costs of Austrian companies'),
+					'lines' => self::lines('income, expense, refund: parts with different VAT rates or categories, instead of "amount"'),
 					'requestId' => Schema::string('Any unique text for this entry. Sending the same requestId again does not record it twice: use it when a call may be repeated (automation, timeouts).'),
-				], ['type', 'amount']),
+				], ['type']),
 				fn (Args $a, string $u) => $this->cashBook->add($u, $a->companyId(), $a->input())),
 			new Tool('correct_cash_entry', 'cash_book', 'Correct cash book entry',
 				'Reverses an entry made by hand (not a payment or expense) and records the right one in a single step. Give all values of the right entry. Confirm with the user first.',
@@ -69,12 +71,15 @@ class CashBookTools implements ToolProvider {
 					'id' => Schema::int('ID of the wrong entry (see list_cash_entries)'),
 					'reason' => Schema::string('Why it is corrected'),
 					'type' => Schema::string('As in create_cash_entry', [CashTypes::INCOME, ...array_keys(CashTypes::MANUAL)]),
-					'amount' => Schema::decimal('Gross amount, always positive.'),
+					'amount' => Schema::decimal('Gross amount, always positive; required unless "lines" are given.'),
 					'date' => Schema::date('Day the cash moved'),
 					'text' => Schema::string('Text'),
 					'vatRate' => Schema::decimal('VAT rate in percent, for income; "0" and "zero" as in create_cash_entry'),
 					'receiptNumber' => Schema::string('Number of the receipt'),
-				], ['id', 'reason', 'type', 'amount', 'date']),
+					'lines' => self::lines('income: parts with different VAT rates, instead of "amount"'),
+					'filePath' => Schema::string('Receipt, as in create_cash_entry'),
+					'requestId' => Schema::string('As in create_cash_entry'),
+				], ['id', 'reason', 'type', 'date']),
 				fn (Args $a, string $u) => $this->cashBook->correct($u, $a->companyId(), $a->int('id'), $a->input()), destructive: true),
 			new Tool('reverse_cash_entry', 'cash_book', 'Reverse cash book entry',
 				'Reverses an entry with a second one of the opposite amount; both stay in the book. An entry that comes from a payment or an expense reverses that payment or expense too; the admin has to allow the tool group "Payments and reminders" or "Expenses" for that. This cannot be undone: confirm with the user first.',
@@ -90,13 +95,15 @@ class CashBookTools implements ToolProvider {
 			new Tool('record_cash_count', 'cash_book', 'Record cash count',
 				'Records what was counted in the cash box and the difference to the cash book. The difference is only booked with bookAs.',
 				Schema::company([
-					'counted' => Schema::decimal('Counted amount.'),
+					'counted' => Schema::decimal('Counted amount; not needed with denominations.'),
+					'denominations' => ['type' => 'object', 'description' => 'Number of notes and coins by their value in cents, e.g. {"5000": 2, "200": 7}'],
+					'expected' => Schema::decimal('Balance the difference was shown for; refused if the book has changed since.'),
 					'date' => Schema::date('Day of the count (end of the day), default today'),
 					'bookAs' => Schema::string('none = only record it (default), difference = cash surplus or shortage, income = the surplus is the takings of the day', ['none', CashTypes::DIFFERENCE, CashTypes::INCOME]),
 					'vatRate' => Schema::decimal('VAT rate in percent of the takings, with bookAs income; "0" and "zero" as in create_cash_entry'),
 					'note' => Schema::string('Note, e.g. the reason of a difference'),
 					'requestId' => Schema::string('As in create_cash_entry'),
-				], ['counted']),
+				]),
 				fn (Args $a, string $u) => $this->cashBook->count($u, $a->companyId(), $a->input())),
 			new Tool('get_cash_book_pdf', 'cash_book', 'Get cash book PDF',
 				'Cash book of a month as PDF: final for a closed month, otherwise marked as preliminary.',
@@ -134,5 +141,16 @@ class CashBookTools implements ToolProvider {
 		if ($group !== null && !$this->settings->isGroupEnabled($group)) {
 			throw new ValidationException(['id' => sprintf('This entry comes from a payment or an expense. Reverse it in the app, or ask an administrator to enable the tool group "%s".', McpSettings::GROUPS[$group][0])]);
 		}
+	}
+
+	/** @return array<string, mixed> */
+	private static function lines(string $description): array {
+		return Schema::array(Schema::object([
+			'amount' => Schema::decimal('Gross amount, always positive.'),
+			'vatRate' => Schema::decimal('As above'),
+			'category' => Schema::string('expense, refund: default the category above', array_keys(ExpenseCategories::LABELS)),
+			'vehicle' => Schema::string('expense, refund: default the vehicle above'),
+			'deductible' => Schema::bool('expense, refund: default the value above'),
+		], ['amount']), $description);
 	}
 }

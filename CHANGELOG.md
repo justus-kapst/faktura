@@ -6,8 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- API and MCP: recording a payment takes an optional `requestId`. A request that is sent again after a timeout returns the first payment instead of recording it twice.
+- MCP: the payments of a document show which ones are in the cash book (to be reversed, not deleted) and whether more was paid than due.
+
+### Changed
+- MCP: missing or unknown fields, values that are not allowed and invalid dates are refused with a message that names the field and lists what is allowed. Before, a misspelled field was ignored, so an invoice could get the wrong VAT rate, and a misspelled filter returned all documents or none.
+- MCP: `list_documents` returns `{total, documents}` instead of a plain list and can be read in parts with `offset`. Automations that read the list need to be adapted. Before, the list ended after 100 documents without saying so.
+- MCP: `update_expense` keeps the lines when none are given.
+
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- API: changing a draft invoice or a draft expense without sending its lines no longer deletes the lines. An empty list still does.
+- API and MCP: a payment can only be deleted through the invoice it belongs to. Before, the payment of another invoice was deleted when the numbers did not match.
+- MCP: `correct_cash_entry` takes the `requestId` that the documentation already described.
+- MCP: changing the service date of a draft no longer turns a single day into a period.
 
 ## [0.11.0] - 2026-12-24
 

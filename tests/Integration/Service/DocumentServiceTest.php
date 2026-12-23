@@ -68,6 +68,30 @@ final class DocumentServiceTest extends TestCase {
 		];
 	}
 
+	/** A request with only some fields must not empty the draft; an empty list still does. */
+	public function testUpdateWithoutLinesKeepsThem(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$id = $this->documents->create('alice', $company->getId(), ['type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => $this->lines()])->getId();
+		$lines = fn (): array => array_map(static fn ($l): array => array_diff_key($l->jsonSerialize(), ['id' => 0]), $this->documents->get('alice', $company->getId(), $id)['lines']);
+		$before = $lines();
+		$updated = $this->documents->update('alice', $company->getId(), $id, ['customerId' => $customer->getId(), 'title' => 'Dezember']);
+		self::assertSame('Dezember', $updated->getTitle());
+		self::assertSame(78432, $updated->getNetTotal());
+		self::assertSame($before, $lines());
+		self::assertSame(0, $this->documents->update('alice', $company->getId(), $id, ['lines' => []])->getNetTotal());
+		self::assertSame([], $lines());
+	}
+
+	public function testAmountsTooLargeToStoreAreRefused(): void {
+		[$company] = $this->setUpCompany();
+		try {
+			$this->documents->create('alice', $company->getId(), ['type' => 'quote', 'lines' => [['name' => 'A', 'quantity' => '9999999999', 'unitPrice' => '9999999999']]]);
+			self::fail('Accepted an amount that cannot be stored');
+		} catch (ValidationException $e) {
+			self::assertSame(['lines.0.unitPrice' => 'Out of range'], $e->errors);
+		}
+	}
+
 	/** The lists are added up and used for selections, so nothing may be left out silently. */
 	public function testListsAreComplete(): void {
 		[$company, $customer] = $this->setUpCompany();

@@ -122,6 +122,16 @@ class PaymentMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** The payment made by a request, if it got through before. */
+	public function findByRequest(int $companyId, string $requestId): ?Payment {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('request_key', $qb->createNamedParameter($requestId)));
+		return $this->findEntities($qb)[0] ?? null;
+	}
+
 	/** @return list<Payment> payments recorded from one bank transaction, without cash discounts */
 	public function findByFingerprint(int $companyId, string $fingerprint): array {
 		$qb = $this->db->getQueryBuilder();

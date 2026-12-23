@@ -32,6 +32,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setReversesId(?int $reversesId)
  * @method ?int getDiscountOf() payment a cash discount was granted with
  * @method void setDiscountOf(?int $discountOf)
+ * @method ?string getRequestKey() id given by the client, so a repeated request is recorded once
+ * @method void setRequestKey(?string $requestKey)
+ * @method ?bool getWithDiscount() whether the request asked for the cash discount, also if nothing was left to deduct
+ * @method void setWithDiscount(?bool $withDiscount)
  * @method ?string getCreatedBy()
  * @method void setCreatedBy(?string $createdBy)
  * @method int getCreatedAt()
@@ -53,6 +57,8 @@ class Payment extends Entity implements \JsonSerializable {
 	protected ?int $bankAccountId = null;
 	protected ?int $reversesId = null;
 	protected ?int $discountOf = null;
+	protected ?string $requestKey = null;
+	protected ?bool $withDiscount = null;
 	protected ?string $createdBy = null;
 	protected int $createdAt = 0;
 
@@ -67,6 +73,8 @@ class Payment extends Entity implements \JsonSerializable {
 		$this->addType('bankAccountId', 'integer');
 		$this->addType('reversesId', 'integer');
 		$this->addType('discountOf', 'integer');
+		$this->addType('requestKey', 'string');
+		$this->addType('withDiscount', 'boolean');
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'integer');
 	}

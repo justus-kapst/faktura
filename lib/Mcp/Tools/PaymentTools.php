@@ -30,13 +30,15 @@ class PaymentTools implements ToolProvider {
 		$reminder = ['dunningId' => Schema::int('ID of the reminder (see list_reminders)')];
 		return [
 			new Tool('record_payment', 'payments', 'Record payment',
-				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state.',
+				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state with the open amount, and overpaidAmount when more was paid than due (cents).',
 				Schema::company($document + [
 					'amount' => Schema::decimal('Amount in the document currency.'),
 					'paidOn' => Schema::date('Payment date'),
 					'method' => Schema::string('Payment method, default transfer', Payment::METHODS),
 					'reference' => Schema::string('Reference, e.g. bank transaction text'),
 					'bankAccountId' => Schema::int('Bank account the money went to (see list_bank_accounts)'),
+					'withDiscount' => Schema::bool('The customer took the agreed cash discount (Skonto): the rest, at most the agreed discount, counts as paid'),
+					'requestId' => Schema::string('Any unique text for this payment. Sending the same requestId again does not record it twice: use it when a call may be repeated (automation, timeouts).'),
 				], ['id', 'amount', 'paidOn']),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
@@ -48,7 +50,7 @@ class PaymentTools implements ToolProvider {
 				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)')], ['id', 'paymentId']),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
-					$this->payments->delete($u, $companyId, $a->int('paymentId'));
+					$this->payments->delete($u, $companyId, $a->int('paymentId'), documentId: $a->int('id'));
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}, destructive: true, idempotent: true),
 			new Tool('reverse_payment', 'payments', 'Reverse cash payment',

@@ -140,6 +140,16 @@ final class CashBookServiceTest extends TestCase {
 		return $this->book->month(self::USER, $this->companyId, $month);
 	}
 
+	public function testRepeatedCashPaymentIsInTheBookOnce(): void {
+		$this->start();
+		$invoice = $this->invoice('100');
+		$payments = Server::get(PaymentService::class);
+		$input = ['amount' => '50', 'paidOn' => $this->today, 'method' => 'cash', 'requestId' => 'run-1'];
+		$first = $payments->add(self::USER, $this->companyId, (int)$invoice->getId(), $input);
+		self::assertSame($first->getId(), $payments->add(self::USER, $this->companyId, (int)$invoice->getId(), $input)->getId());
+		self::assertSame(15000, $this->month()['closingBalance']);
+	}
+
 	public function testWithoutBookNothingChanges(): void {
 		self::assertNull($this->month()['book']);
 		$payment = $this->pay($this->invoice('100'), '50', $this->today);

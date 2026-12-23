@@ -758,6 +758,7 @@ OC.L10N.register(
  "Own account": "Eigenes Konto",
  "G/L account": "Sachkonto",
  "Choose the bank account of this statement": "Wählen Sie das Bankkonto dieses Auszugs",
+ "Already used for another payment": "Bereits für eine andere Zahlung verwendet",
  "Invalid account": "Ungültiges Konto",
  "Unknown bank account": "Unbekanntes Bankkonto",
  "The bank account is archived": "Das Bankkonto ist archiviert",
