@@ -22,7 +22,7 @@ class ExpenseMapper extends CompanyScopedMapper {
 	}
 
 	/** @return list<Expense> newest first */
-	public function search(int $companyId, ?string $status, ?int $year, int $limit = 500): array {
+	public function search(int $companyId, ?string $status, ?int $year, ?int $limit = null): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')
 			->from($this->getTableName())

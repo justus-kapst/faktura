@@ -12,17 +12,19 @@ use OCA\Faktura\Db\Customer;
 use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\ArticleService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\SmallBusinessMonitor;
 use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 final class DocumentServiceTest extends TestCase {
-	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_articles',
+	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_articles', 'faktura_expenses',
 		'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
 
 	private DocumentService $documents;
@@ -64,6 +66,28 @@ final class DocumentServiceTest extends TestCase {
 			['name' => 'Beratung', 'quantity' => '7,5', 'unitCode' => 'HUR', 'unitPrice' => '95', 'vatRateKey' => 'standard'],
 			['name' => 'Fachbuch', 'quantity' => '2', 'unitCode' => 'C62', 'unitPrice' => '39.90', 'vatRateKey' => 'reduced_10', 'discountPercent' => '10'],
 		];
+	}
+
+	/** The lists are added up and used for selections, so nothing may be left out silently. */
+	public function testListsAreComplete(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$id = (int)$company->getId();
+		$insert = static function (string $table, int $count, callable $row) use ($id): void {
+			for ($i = 1; $i <= $count; $i++) {
+				$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+				$values = ['company_id' => $id, 'created_at' => $i, 'updated_at' => $i] + $row($i);
+				$qb->insert($table)->values(array_map(static fn ($v) => $qb->createNamedParameter($v), $values))->executeStatement();
+			}
+		};
+		$insert('faktura_customers', 201, static fn (int $i): array => ['customer_number' => 'X-' . $i, 'kind' => 'business', 'name' => 'Kunde ' . $i, 'country_code' => 'AT']);
+		$insert('faktura_articles', 201, static fn (int $i): array => ['name' => 'Artikel ' . $i, 'unit_code' => 'C62', 'vat_rate_key' => 'standard']);
+		$insert('faktura_documents', 201, static fn (int $i): array => ['type' => 'invoice', 'status' => 'draft', 'customer_id' => $customer->getId(), 'currency' => 'EUR', 'country_code' => 'AT', 'language' => 'de']);
+		$insert('faktura_expenses', 501, static fn (int $i): array => ['status' => 'draft', 'currency' => 'EUR', 'paid_on' => '2026-05-01']);
+
+		self::assertCount(202, Server::get(CustomerService::class)->search('alice', $id, null, false));
+		self::assertCount(201, Server::get(ArticleService::class)->search('alice', $id, null, false));
+		self::assertCount(201, $this->documents->search('alice', $id, ['invoice'], null, null));
+		self::assertCount(501, Server::get(ExpenseService::class)->search('alice', $id, null, 2026));
 	}
 
 	public function testSmallBusinessLimit(): void {
