@@ -9,6 +9,7 @@ namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
 use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Db\AssetMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
@@ -49,6 +50,7 @@ class ExpenseService {
 		private ITimeFactory $time,
 		private IDBConnection $db,
 		private CountryRegistry $countries,
+		private AssetMapper $assets,
 	) {
 	}
 
@@ -227,6 +229,11 @@ class ExpenseService {
 		}
 		if ($this->expenses->countReversals($companyId, $id) > 0) {
 			throw new FinalizationException('expense', 'This expense has already been reversed.');
+		}
+		$lineIds = array_map(static fn (ExpenseLine $l): int => (int)$l->getId(), $this->lines->findByExpense($companyId, $id));
+		if (array_intersect($this->assets->linkedLineIds($companyId), $lineIds) !== []) {
+			// Its depreciation would stay, and the purchase would be taken back on top
+			throw new FinalizationException('expense_asset', 'This expense belongs to a fixed asset. Delete the asset in the register first, then reverse the expense.');
 		}
 		$today = date('Y-m-d', $this->time->getTime());
 		$date = $date !== null && self::isDate($date) ? $date : $today;

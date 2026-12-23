@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- An expense that belongs to a fixed asset can only be reversed after the asset was deleted from the register. Before, the depreciation stayed and the full purchase price was taken back on top, so the profit was too high.
+- Fixed assets: an invalid date gives a message instead of a server error.
+
 ## [0.7.0] - 2026-12-21
 
 Note: reading receipts with AI was tested with a small local model through the Nextcloud Assistant, but not yet with a real Claude API key.

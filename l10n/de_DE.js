@@ -1682,6 +1682,7 @@ OC.L10N.register(
  "Default: %s. A smaller model such as claude-haiku-5-5 is cheaper.": "Standard: %s. Ein kleineres Modell wie claude-haiku-5-5 ist günstiger.",
  "Saved, but Claude is only used once an API key is stored.": "Gespeichert, aber Claude wird erst verwendet, wenn ein API-Schlüssel hinterlegt ist.",
  "Reading the receipt with AI …": "Beleg wird mit KI gelesen …",
- "Receipt read by AI. Please check every field before booking.": "Beleg von der KI gelesen. Bitte vor dem Buchen alle Felder prüfen."
+ "Receipt read by AI. Please check every field before booking.": "Beleg von der KI gelesen. Bitte vor dem Buchen alle Felder prüfen.",
+ "This expense belongs to a fixed asset. Delete the asset in the register first, then reverse the expense.": "Diese Ausgabe gehört zu einem Anlagegut. Bitte zuerst das Anlagegut im Anlagenverzeichnis löschen, dann die Ausgabe stornieren."
 },
 "nplurals=2; plural=(n != 1);");
