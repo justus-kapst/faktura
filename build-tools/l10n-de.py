@@ -1581,6 +1581,7 @@ T = {
  "Use the cash book": "Kassenbuch verwenden",
  "For businesses that take or pay cash; found under Payments. Turning it off only hides it: a cash book already started keeps its entries, still takes in cash payments and still counts in the reports.": "Für Betriebe mit Bargeld, zu finden unter „Zahlungen“. Ausschalten blendet es nur aus: Ein bereits begonnenes Kassenbuch behält seine Buchungen, nimmt Barzahlungen weiter auf und zählt weiter in den Auswertungen.",
  "The cash book is turned off for this company. Turn it on in the company settings first.": "Das Kassenbuch ist für diese Firma ausgeschaltet. Bitte zuerst in den Firmeneinstellungen einschalten.",
+
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

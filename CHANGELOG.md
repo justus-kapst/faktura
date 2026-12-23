@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - An invalid date in a payment or expense gives a message instead of a server error.
 - Booking export: return debits (negative payments) and refunds from suppliers (negative expense lines) were exported on the wrong side, as if the money had moved in the usual direction.
 - Accounting export to EKR: revenue with 4.9 % VAT has an account of its own.
+- Negative lines (discounts) had two minus signs on credit notes, and a negative price in e-invoices, which is not allowed there. The e-invoice now has a negative quantity instead.
 
 ## [0.7.2] - 2026-12-23
 

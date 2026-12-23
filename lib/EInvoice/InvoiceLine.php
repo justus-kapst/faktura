@@ -31,6 +31,18 @@ final class InvoiceLine {
 	) {
 	}
 
+	/**
+	 * The same line for e-invoices, where a price must not be negative
+	 * (BR-27): a discount of -10 becomes -1 times 10.
+	 */
+	public function withPositivePrice(): self {
+		if (!BigDecimal::of($this->unitPrice)->isNegative()) {
+			return $this;
+		}
+		return new self($this->position, $this->name, $this->description, (string)BigDecimal::of($this->quantity)->negated(), $this->unitCode,
+			(string)BigDecimal::of($this->unitPrice)->negated(), $this->discountPercent, $this->vatCategory, $this->vatRate, $this->netAmount);
+	}
+
 	/** Unit price after the line discount, as decimal string (BT-146). */
 	public function netUnitPrice(): string {
 		$factor = BigDecimal::one()->minus(BigDecimal::of($this->discountPercent)->dividedBy(100, 10, RoundingMode::UNNECESSARY));
