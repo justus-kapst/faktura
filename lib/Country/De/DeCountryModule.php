@@ -190,7 +190,11 @@ final class DeCountryModule extends AbstractCountryModule {
 	 * another category for that.
 	 */
 	public function getLimitedExpenseShares(): array {
-		return ['entertainment' => ['percent' => 70, 'law' => '§ 4 Abs. 5 Satz 1 Nr. 2 EStG']];
+		return [
+			'entertainment' => ['percent' => 70, 'law' => '§ 4 Abs. 5 Satz 1 Nr. 2 EStG'],
+			// Own health and pension insurance is no business expense, but belongs into the income tax return
+			'social_insurance' => ['percent' => 0, 'law' => 'Sonderausgaben, § 10 EStG'],
+		];
 	}
 
 	public function getRetentionYears(): int {

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Lists, sums and selections are complete: only the latest 200 documents, the first 200 customers and articles and the latest 500 expenses were used, so with more of them the overview showed sums that were too low and customers were missing when writing an invoice.
 - An expense that belongs to a fixed asset can only be reversed after the asset was deleted from the register. Before, the depreciation stayed and the full purchase price was taken back on top, so the profit was too high.
 - Fixed assets: an invalid date gives a message instead of a server error.
+- Cash-basis summary (DE): own social insurance contributions no longer reduce the profit. They are no business expense (Sonderausgaben, § 10 EStG).
 
 ## [0.7.1] - 2026-12-23
 

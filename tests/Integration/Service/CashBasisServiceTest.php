@@ -113,4 +113,25 @@ final class CashBasisServiceTest extends TestCase {
 		$this->assertSame(70, $report['nonDeductible'][0]['percent']);
 		$this->assertSame(1500, $report['nonDeductible'][0]['amount']);
 	}
+
+	public function testOwnSocialInsuranceIsNoBusinessExpenseInGermany(): void {
+		foreach (['DE' => 0, 'AT' => 30000] as $country => $counted) {
+			if (isset($this->companyId)) {
+				$this->tearDown();
+			}
+			$this->setUpCompany($country);
+			$reports = Server::get(CashBasisService::class);
+			$before = $reports->year(self::USER, $this->companyId, 2026)['profit'];
+			$expenses = Server::get(ExpenseService::class);
+			$e = $expenses->create(self::USER, $this->companyId, [
+				'supplierName' => 'Kasse', 'receiptDate' => '2026-06-01', 'paidOn' => '2026-06-01',
+				'lines' => [['category' => 'social_insurance', 'amount' => '300', 'vatRate' => '0']],
+			]);
+			$expenses->book(self::USER, $this->companyId, $e->getId());
+			$report = $reports->year(self::USER, $this->companyId, 2026);
+			$this->assertSame($before - $counted, $report['profit'], $country);
+			$this->assertSame($counted, array_column($report['expenses'], 'amount', 'category')['social_insurance'], $country);
+			$this->assertSame($country === 'DE' ? 30000 : null, array_column($report['nonDeductible'], 'amount', 'category')['social_insurance'] ?? null, $country);
+		}
+	}
 }
