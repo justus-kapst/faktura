@@ -154,7 +154,7 @@
 							</span>
 						</div>
 						<div class="fixed-costs__buttons">
-							<NcButton variant="secondary" @click="editing = fixedCostFromSuggestion(s)">
+							<NcButton variant="secondary" @click="editing = fixedCostFromSuggestion(s, vatRate)">
 								{{ t('faktura', 'Set up') }}
 							</NcButton>
 							<NcButton variant="tertiary" @click="dismiss(s)">
@@ -172,6 +172,8 @@
 			:fixedCost="editing"
 			:smallBusiness="smallBusiness"
 			:currency="currency"
+			:vatRate="vatRate"
+			:options="options"
 			@close="editing = null"
 			@saved="onSaved" />
 	</div>
@@ -203,6 +205,9 @@ const props = defineProps({
 	viewer: { type: Boolean, default: false },
 	smallBusiness: { type: Boolean, default: false },
 	currency: { type: String, default: 'EUR' },
+	vatRate: { type: String, default: '' },
+	/** company options with the VAT rates of the country */
+	options: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['openExpense', 'changed'])
 

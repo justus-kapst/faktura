@@ -124,7 +124,7 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
-import { formatDate } from '../documents.js'
+import { formatDate, localToday } from '../documents.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -151,7 +151,7 @@ const levelOptions = computed(() => [
 
 const lastRunText = computed(() => {
 	const r = lastRun.value
-	const when = formatDate(new Date(r.at * 1000).toISOString().slice(0, 10))
+	const when = formatDate(localToday(new Date(r.at * 1000)))
 	if (r.held) {
 		return t('faktura', 'Last check {date}: on hold, see the notification.', { date: when })
 	}

@@ -62,12 +62,19 @@ export async function loadCompanies() {
  * @param id
  */
 export async function selectCompany(id) {
+	if (id !== state.companyId) {
+		// VAT rates of the previous company must not be offered
+		state.options = { vatRates: [], units: {} }
+	}
 	state.companyId = id
 	if (id === null) {
 		return
 	}
 	remember(id)
-	state.options = await api.companies.options(id, 'de')
+	const options = await api.companies.options(id, 'de')
+	if (state.companyId === id) {
+		state.options = options
+	}
 }
 
 /**

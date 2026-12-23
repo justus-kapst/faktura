@@ -62,8 +62,9 @@ export function assetToForm(asset) {
  * @param {object} form current form
  * @param {object} c candidate from the API
  * @param {number} lowValueLimit cents
+ * @param {boolean} net the limit is meant without VAT
  */
-export function applyCandidate(form, c, lowValueLimit) {
+export function applyCandidate(form, c, lowValueLimit, net = false) {
 	return {
 		...form,
 		name: form.name || c.description || c.supplierName,
@@ -71,7 +72,7 @@ export function applyCandidate(form, c, lowValueLimit) {
 		cost: (c.cost / 100).toFixed(2),
 		privatePercent: c.privatePercent,
 		category: c.category,
-		method: c.category === 'low_value_assets' && c.cost <= lowValueLimit ? 'immediate' : form.method,
+		method: c.category === 'low_value_assets' && (net ? c.net : c.cost) <= lowValueLimit ? 'immediate' : form.method,
 		expenseLineId: c.expenseLineId,
 	}
 }

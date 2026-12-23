@@ -100,9 +100,12 @@
 						:wanted="wantsVehicle(line.category)"
 						:error="fields['lines.' + i + '.vehicle'] ?? ''"
 						@busy="(value) => { busy = value }" />
+					<p v-if="(line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="fc-line__note">
+						{{ t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
+					</p>
 				</div>
 				<div class="fc-dialog__total">
-					<NcButton variant="secondary" :disabled="form.variableAmount" @click="form.lines.push(emptyExpenseLine())">
+					<NcButton variant="secondary" :disabled="form.variableAmount" @click="form.lines.push(emptyExpenseLine(vatRate))">
 						{{ t('faktura', 'Add line') }}
 					</NcButton>
 					<span>{{ t('faktura', 'Gross per period') }}: <strong>{{ formatMoney(gross, currency) }}</strong></span>
@@ -214,7 +217,7 @@ import VehicleSelect from '../components/VehicleSelect.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
-import { emptyExpenseLine, splitLine } from '../expenses.js'
+import { emptyExpenseLine, isForeignRate, splitLine } from '../expenses.js'
 import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
 import { parseE6 } from '../money.js'
 import { frequencyOptions } from '../recurring.js'
@@ -226,6 +229,10 @@ const props = defineProps({
 	fixedCost: { type: Object, default: null },
 	smallBusiness: { type: Boolean, default: false },
 	currency: { type: String, default: 'EUR' },
+	/** usual rate for new lines */
+	vatRate: { type: String, default: '' },
+	/** company options with the VAT rates of the country */
+	options: { type: Object, default: () => ({}) },
 })
 const emit = defineEmits(['close', 'saved'])
 
@@ -234,7 +241,7 @@ const noticeUnits = noticeUnitOptions()
 const receiptOptions = receiptViaOptions()
 const paymentMethods = paymentMethodOptions()
 
-const form = ref(fixedCostInput(props.fixedCost))
+const form = ref(fixedCostInput(props.fixedCost, props.vatRate))
 const categories = ref([])
 const busy = ref(false)
 const error = ref('')
@@ -373,6 +380,12 @@ async function save() {
 
 .fc-line__vehicle {
 	grid-column: 1 / -1;
+}
+
+.fc-line__note {
+	grid-column: 1 / -1;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.9em;
 }
 
 @media (max-width: 900px) {

@@ -64,9 +64,11 @@ export function missingDataText(keys, purpose = 'finalize') {
 		: t('faktura', 'Before finalizing, please add: {list}.', { list })
 }
 
-/** @return {string} today as "YYYY-MM-DD" in local time */
-export function localToday() {
-	const d = new Date()
+/**
+ * @param {Date} d moment, now by default
+ * @return {string} its day as "YYYY-MM-DD" in local time
+ */
+export function localToday(d = new Date()) {
 	return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
 

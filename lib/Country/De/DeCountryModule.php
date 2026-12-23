@@ -195,6 +195,8 @@ final class DeCountryModule extends AbstractCountryModule {
 			],
 			'§ 6 Abs. 2 EStG',
 			'§ 7 Abs. 1 EStG',
+			// Without the VAT even if it cannot be deducted (R 9b Abs. 2 EStR)
+			true,
 		);
 	}
 

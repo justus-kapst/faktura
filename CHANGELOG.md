@@ -6,6 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Expenses and fixed costs: a hint appears when the VAT rate is not usual in the country of the company, for example 20 % in Germany.
+
+### Fixed
+- New expenses and fixed costs start with the usual VAT rate of the country of the company. German companies got 20 % instead of 19 %. Fixed costs that are already saved keep their rate: please check them once.
+- Asset register, Germany: the limit for low-value assets is compared with the price without VAT for small businesses too.
+- Expenses: an expense could be reversed twice when two users did it at the same moment. A draft that is changed while it is being booked is no longer booked without a new check.
+- Dunning: the day of the last check is shown in local time.
+
 ## [0.9.0] - 2026-12-24
 
 Thanks to @justus-kapst for most of the work in this release.

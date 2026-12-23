@@ -122,7 +122,10 @@ const hint = computed(() => {
 	const first = props.rules.firstYear === 'half_year'
 		? t('faktura', 'Put into service in the second half of the year: half a year\'s depreciation in the first year ({law}).', { law: '§ 7 Abs. 2 EStG' })
 		: t('faktura', 'The first year counts by months, the month of acquisition included ({law}).', { law: '§ 7 Abs. 1 Satz 4 EStG' })
-	return t('faktura', 'Low-value assets up to {limit} can be written off at once ({law}).', { limit, law: props.rules.lowValueLaw }) + ' ' + first
+	const text = props.rules.lowValueNet
+		? t('faktura', 'Low-value assets up to {limit} without VAT can be written off at once ({law}). This also applies if you cannot deduct the VAT: then take over the receipt, so that the VAT in the price is known.', { limit, law: props.rules.lowValueLaw })
+		: t('faktura', 'Low-value assets up to {limit} can be written off at once ({law}).', { limit, law: props.rules.lowValueLaw })
+	return text + ' ' + first
 })
 
 const buttons = computed(() => [
@@ -134,7 +137,7 @@ const buttons = computed(() => [
 /** @param {object|null} c chosen receipt line */
 function takeOver(c) {
 	if (c) {
-		form.value = applyCandidate(form.value, c, props.rules.lowValueLimit)
+		form.value = applyCandidate(form.value, c, props.rules.lowValueLimit, props.rules.lowValueNet)
 	} else {
 		form.value.expenseLineId = null
 	}
