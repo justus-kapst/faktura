@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Receipts: dates such as "payable by 31.12.2026" are no longer read as amounts, amounts such as 1,234.56 are read correctly, and "total incl. 19 % VAT" is recognised.
+
 ## [0.7.2] - 2026-12-23
 
 Thanks to @justus-kapst for the fixes in this release.

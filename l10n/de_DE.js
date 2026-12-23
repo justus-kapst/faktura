@@ -1685,6 +1685,7 @@ OC.L10N.register(
  "Receipt read by AI. Please check every field before booking.": "Beleg von der KI gelesen. Bitte vor dem Buchen alle Felder prüfen.",
  "This expense belongs to a fixed asset. Delete the asset in the register first, then reverse the expense.": "Diese Ausgabe gehört zu einem Anlagegut. Bitte zuerst das Anlagegut im Anlagenverzeichnis löschen, dann die Ausgabe stornieren.",
  "{category}: {amount} do not count as expense ({law}). They may belong into another part of the tax return.": "{category}: {amount} zählen nicht als Betriebsausgabe ({law}). Sie gehören unter Umständen an eine andere Stelle der Steuererklärung.",
- "Does not count as expense in the cash-basis summary ({law}).": "Zählt in der Einnahmen-Ausgaben-Übersicht nicht als Betriebsausgabe ({law})."
+ "Does not count as expense in the cash-basis summary ({law}).": "Zählt in der Einnahmen-Ausgaben-Übersicht nicht als Betriebsausgabe ({law}).",
+ "The receipt names several totals; please check which amount applies.": "Auf dem Beleg stehen mehrere Gesamtbeträge, bitte prüfen, welcher gilt."
 },
 "nplurals=2; plural=(n != 1);");
