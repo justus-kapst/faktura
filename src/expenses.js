@@ -23,7 +23,7 @@ export function expenseStatusLabel(status) {
 
 /** @return {object} empty expense line for the editor */
 export function emptyExpenseLine() {
-	return { category: 'other', description: '', amount: '', vatRate: '20', privatePercent: '0', deductible: true }
+	return { category: 'other', description: '', amount: '', vatRate: '20', privatePercent: '0', deductible: true, vehicle: null }
 }
 
 /**

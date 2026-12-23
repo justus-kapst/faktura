@@ -154,6 +154,15 @@
 								class="eline__description"
 								:label="t('faktura', 'Description')"
 								:disabled="readonly" />
+							<VehicleSelect
+								v-if="offersVehicle(line) && !(readonly && !line.vehicle)"
+								v-model="line.vehicle"
+								class="eline__vehicle"
+								:companyId="companyId"
+								:wanted="wantsVehicle(line.category)"
+								:disabled="readonly"
+								:error="errors['lines.' + i + '.vehicle'] ?? ''"
+								@busy="(value) => { busy = value }" />
 							<NcTextField
 								v-model="line.amount"
 								class="eline__amount"
@@ -297,6 +306,7 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
+import VehicleSelect from '../components/VehicleSelect.vue'
 import TripDialog from './TripDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
@@ -306,6 +316,7 @@ import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, missingEx
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { inputDecimal } from '../format.js'
 import { centsToDecimal, parseE6 } from '../money.js'
+import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -432,6 +443,7 @@ function fill(data) {
 			vatRate: inputDecimal(e6ToDecimal(l.vatRateE6)),
 			privatePercent: inputDecimal(e6ToDecimal(l.privatePercentE6)),
 			deductible: !!l.deductible,
+			vehicle: l.vehicle ?? null,
 		})),
 	}
 	if (form.value.lines.length === 0) {
@@ -463,6 +475,7 @@ function payload() {
 			vatRate: String(l.vatRate || '0').replace(',', '.'),
 			privatePercent: String(l.privatePercent || '0').replace(',', '.'),
 			deductible: l.deductible,
+			vehicle: l.vehicle || null,
 		})),
 	}
 	if (f.filePath) {
@@ -843,8 +856,12 @@ a.receipt__name {
 	grid-column: span 2;
 }
 
+.eline__vehicle,
 .eline__note {
 	grid-column: 1 / -1;
+}
+
+.eline__note {
 	color: var(--color-text-maxcontrast);
 	font-size: 0.9em;
 }

@@ -89,6 +89,7 @@ export function fixedCostInput(fc) {
 			vatRate: trimDecimal(l.vatRate ?? '20'),
 			privatePercent: trimDecimal(l.privatePercent ?? '0'),
 			deductible: l.deductible ?? true,
+			vehicle: l.vehicle ?? null,
 		})),
 	}
 }
@@ -116,6 +117,7 @@ export function fixedCostFromExpense(expense, lines) {
 			vatRate: e6ToDecimal(l.vatRateE6),
 			privatePercent: e6ToDecimal(l.privatePercentE6),
 			deductible: !!l.deductible,
+			vehicle: l.vehicle ?? null,
 		})),
 	}
 }

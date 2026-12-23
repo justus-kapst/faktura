@@ -22,6 +22,7 @@ final class BackupTables {
 		'faktura_number_ranges' => Db\NumberRange::class,
 		'faktura_customers' => Db\Customer::class,
 		'faktura_articles' => Db\Article::class,
+		'faktura_vehicles' => Db\Vehicle::class,
 		'faktura_bank_accounts' => Db\BankAccount::class,
 		'faktura_creditors' => Db\Creditor::class,
 		'faktura_documents' => Db\Document::class,
@@ -112,6 +113,7 @@ final class BackupTables {
 	public const AUDIT_ENTITIES = [
 		'company' => 'faktura_companies',
 		'article' => 'faktura_articles',
+		'vehicle' => 'faktura_vehicles',
 		'bank_account' => 'faktura_bank_accounts',
 		'creditor' => 'faktura_creditors',
 		'customer' => 'faktura_customers',
