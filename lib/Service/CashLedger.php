@@ -145,9 +145,11 @@ class CashLedger {
 
 		// What was bought, as far as it was entered: a cash book has to say what the money was for
 		$bought = implode(', ', array_unique(array_filter(array_map(static fn (ExpenseLine $l): string => trim((string)$l->getDescription()), $lines))));
+		// Before the goods, so that a long text never cuts it off
+		$vehicles = implode(', ', array_unique(array_filter(array_map(static fn (ExpenseLine $l): string => (string)$l->getVehicle(), $lines))));
 		$entry = $this->entry($companyId, $date, CashTypes::EXPENSE, -$expense->getGrossTotal(),
 			($reverses !== null ? 'Storno ' . $reverses->getNumber() . ' ' : ($expense->getGrossTotal() < 0 ? 'Erstattung ' : '')) . $expense->getSupplierName()
-			. ((string)$expense->getReceiptNumber() !== '' ? ' ' . $expense->getReceiptNumber() : '') . ($bought !== '' ? ': ' . $bought : ''));
+			. ((string)$expense->getReceiptNumber() !== '' ? ' ' . $expense->getReceiptNumber() : '') . ($vehicles !== '' ? ', ' . $vehicles : '') . ($bought !== '' ? ': ' . $bought : ''));
 		$entry->setRequestKey($requestId);
 		$entry->setReceiptNumber($expense->getNumber());
 		$entry->setTaxes(self::encodeTaxes(VatSplit::negate(VatSplit::byRate($rows))));

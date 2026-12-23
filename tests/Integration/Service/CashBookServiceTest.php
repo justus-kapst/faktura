@@ -27,6 +27,7 @@ use OCA\Faktura\Mcp\Tool;
 use OCA\Faktura\Mcp\Tools\CashBookTools;
 use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AnnualReportService;
+use OCA\Faktura\Service\AssetService;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CashBookPdf;
@@ -775,6 +776,27 @@ final class CashBookServiceTest extends TestCase {
 			}
 		}
 		self::assertSame([], $this->month()['entries']);
+	}
+
+	public function testExpenseOfAnAssetCannotBeReversed(): void {
+		$this->start('1000');
+		$expenses = Server::get(ExpenseService::class);
+		$draft = $expenses->create(self::USER, $this->companyId, [
+			'supplierName' => 'Elektro GmbH', 'receiptNumber' => 'E-1', 'receiptDate' => $this->today, 'paidOn' => $this->today, 'paymentMethod' => 'cash',
+			'lines' => [['category' => 'depreciation', 'description' => 'Drucker', 'amount' => '595', 'vatRate' => '19']],
+		]);
+		$expense = $expenses->book(self::USER, $this->companyId, (int)$draft->getId());
+		$entry = $this->month()['entries'][0];
+		self::assertSame([$entry['number'], $this->today, false], array_values($expenses->get(self::USER, $this->companyId, (int)$expense->getId())['cashEntry']));
+		$assets = Server::get(AssetService::class);
+		$asset = $assets->create(self::USER, $this->companyId, [
+			'name' => 'Drucker', 'acquiredOn' => $this->today, 'cost' => '500', 'usefulLifeYears' => 3, 'method' => 'linear',
+			'expenseLineId' => $assets->candidates(self::USER, $this->companyId)[0]['expenseLineId'],
+		]);
+		$this->assertRefused('expense_asset', fn () => $this->book->reverse(self::USER, $this->companyId, $entry['id'], reason: 'Zurückgegeben'));
+		$assets->delete(self::USER, $this->companyId, $asset['id']);
+		$this->book->reverse(self::USER, $this->companyId, $entry['id'], reason: 'Zurückgegeben');
+		self::assertSame(100000, $this->month()['balance']);
 	}
 
 	/** § 12 (3) UStG: taxed at 0 %, which is field 87 and not the exempt turnover of field 48. */
