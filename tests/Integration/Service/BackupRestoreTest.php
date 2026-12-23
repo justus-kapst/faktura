@@ -19,6 +19,8 @@ use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentLine;
 use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\InboxSourceMapper;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Money\ScaledDecimal;
@@ -28,6 +30,7 @@ use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\InboxService;
 use OCA\Faktura\Service\PaymentService;
 use OCP\Files\File;
 use OCP\Files\Folder;
@@ -220,6 +223,22 @@ final class BackupRestoreTest extends TestCase {
 		$again = $this->restore($zip, self::OTHER);
 		self::assertSame('Faktura (wiederhergestellt)', $again['folder']);
 		self::assertNull(Server::get(AuditLogService::class)->verify($again['companyId']));
+	}
+
+	/** A restored folder source must never read the files of the user it belonged to. */
+	public function testRestoredInboxSourcesBelongToTheRestoringUser(): void {
+		$this->files->newFolder('Faktura-Privat')->newFile('privat.pdf', '%PDF-1.4 private');
+		$inbox = Server::get(InboxService::class);
+		$inbox->create(self::USER, $this->companyId, ['type' => 'folder', 'name' => 'Belege', 'settings' => ['path' => 'Faktura-Privat']]);
+
+		$newId = $this->restore($this->backup(), self::OTHER)['companyId'];
+		$sources = Server::get(InboxSourceMapper::class)->findAllInCompany($newId);
+		self::assertCount(1, $sources);
+		$inbox->runNow(self::OTHER, $newId, (int)$sources[0]->getId());
+
+		self::assertCount(0, Server::get(ExpenseMapper::class)->findAllInCompany($newId));
+		self::assertSame(self::OTHER, $sources[0]->getUserId());
+		self::assertFalse((bool)$sources[0]->getEnabled());
 	}
 
 	public function testDamagedBackupIsRejectedAndNothingIsCreated(): void {

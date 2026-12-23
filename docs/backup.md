@@ -175,7 +175,8 @@ The restoring user becomes owner and holds the archive. What happens:
   left out (listed before restoring).
 - Things that would act on their own are switched off: recurring invoices
   are paused (otherwise the original and the restored company would both
-  send them) and receipt inbox sources are disabled. Passwords (sender
+  send them) and receipt inbox sources are disabled and belong to the
+  restoring user (a folder source reads that user's files). Passwords (sender
   account, receipt inbox) are not in the backup and have to be entered
   again.
 - Columns of a newer Faktura version that this version does not know are

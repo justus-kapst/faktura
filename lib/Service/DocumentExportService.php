@@ -50,6 +50,9 @@ class DocumentExportService {
 	}
 
 	/**
+	 * Does not check permissions: callers acting for a user check first that
+	 * the user is a member of the company.
+	 *
 	 * @return array{pdf: File, xml: File}
 	 * @throws EInvoiceException
 	 */

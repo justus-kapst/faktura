@@ -71,7 +71,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud-App-Passwort Belege lesen und Entwürfe anlegen. Standardmäßig aus; welche Werkzeuggruppen aktiv sind, legt der Admin fest.
 
 **Status:** Beta. Bitte mit eigenen Daten testen und Backups machen; erzeugte Rechnungen vor dem Versand prüfen. Faktura hilft bei Steuerwerten, ersetzt aber keine Steuerberatung.]]></description>
-	<version>0.7.0</version>
+	<version>0.7.1</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
