@@ -145,11 +145,12 @@ class EnableBankingProvider implements BankSyncProvider {
 			}
 			$next = $data['continuation_key'] ?? null;
 			if (!is_string($next) || $next === '') {
-				break;
+				return new TransactionPage($transactions, $skipped);
 			}
 			$query = ['date_from' => $dateFrom, 'continuation_key' => $next];
 		}
-		return new TransactionPage($transactions, $skipped);
+		// Taking only a part would lose the rest: the next sync starts at today
+		throw new BankSyncException('The bank has more transactions than can be fetched at once. Reduce "First fetch: days back" in the bank sync settings.');
 	}
 
 	public function deleteSession(ProviderCredentials $credentials, string $sessionId): void {
