@@ -1,0 +1,34 @@
+{# Daily cash report (Kassenbericht), see CashBookPdf::dayModel(). #}
+{% extends "cash-layout.html.twig" %}
+{% block content %}
+<h1>{{ title }}</h1>
+<div class="subtitle muted">Beträge in {{ currency }} · erstellt am {{ created }}</div>
+{% if not count %}<p class="preliminary">Für diesen Tag wurde kein Kassensturz erfasst. Gerechnet wurde mit dem Bestand laut Kassenbuch.</p>{% endif %}
+
+<table class="t">
+	<tbody>
+	{% for r in rows %}<tr{% if r.sum %} class="carry"{% endif %}><td>{{ r.label }}</td><td class="r nowrap">{{ r.amount }}</td></tr>{% endfor %}
+	</tbody>
+</table>
+
+{% if pieces is not empty %}
+<h2>Zählprotokoll</h2>
+<table class="t">
+	<thead><tr><th>Schein / Münze</th><th class="r">Anzahl</th><th class="r">Betrag</th></tr></thead>
+	<tbody>{% for p in pieces %}<tr><td>{{ p.value }}</td><td class="r">{{ p.number }}</td><td class="r nowrap">{{ p.amount }}</td></tr>{% endfor %}
+	<tr class="sum"><td colspan="2">Summe</td><td class="r nowrap">{{ count.counted }}</td></tr></tbody>
+</table>
+{% endif %}
+{% if count %}<p class="note">Gezählt von {{ count.by }}, erfasst am {{ count.at }}.{% if count.note %} Vermerk: {{ count.note }}{% endif %}</p>{% endif %}
+
+<h2>Buchungen des Tages</h2>
+{% if entries is empty %}
+<p class="muted">Keine Kassenbewegungen an diesem Tag.</p>
+{% else %}
+<table class="t">
+	<thead><tr><th>Nr.</th><th>Beleg</th><th>Text</th><th class="r">Einnahme</th><th class="r">Ausgabe</th><th class="r">Bestand</th></tr></thead>
+	<tbody>{% for e in entries %}<tr><td class="nowrap">{{ e.number }}</td><td>{{ e.receipt }}</td><td>{{ e.text }}</td><td class="r nowrap">{{ e.in }}</td><td class="r nowrap">{{ e.out }}</td><td class="r nowrap">{{ e.balance }}</td></tr>{% endfor %}</tbody>
+</table>
+{% endif %}
+<div class="sign">Datum, Unterschrift</div>
+{% endblock %}

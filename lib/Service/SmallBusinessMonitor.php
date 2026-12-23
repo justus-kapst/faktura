@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\DocumentMapper;
@@ -18,7 +19,8 @@ use OCP\AppFramework\Utility\ITimeFactory;
  * Turnover of small businesses against the limits of the scheme.
  *
  * Turnover = finalized invoices minus finalized credit notes by issue date,
- * as recorded in Faktura. Turnover invoiced elsewhere, exempt turnover that
+ * plus cash income without an invoice from the cash book, as recorded in
+ * Faktura. Turnover invoiced elsewhere, exempt turnover that
  * does not count and the cash basis (date of payment) are not considered;
  * the figure is a warning aid, not a tax calculation.
  */
@@ -27,6 +29,7 @@ class SmallBusinessMonitor {
 
 	public function __construct(
 		private DocumentMapper $documents,
+		private CashEntryMapper $cashEntries,
 		private CompanyMapper $companies,
 		private CompanyAccess $access,
 		private CountryRegistry $countries,
@@ -43,8 +46,8 @@ class SmallBusinessMonitor {
 		}
 		$year = (int)date('Y', $this->time->getTime());
 		$limits = $this->limitsInCents($company);
-		$current = $this->documents->sumFinalForYear($companyId, $year);
-		$previous = $this->documents->sumFinalForYear($companyId, $year - 1);
+		$current = $this->turnover($companyId, $year);
+		$previous = $this->turnover($companyId, $year - 1);
 		$level = match (true) {
 			$previous > $limits['previous'] || $current > $limits['current'] => 'exceeded',
 			$current * 100 >= $limits['current'] * self::WARN_PERCENT => 'warning',
@@ -70,8 +73,8 @@ class SmallBusinessMonitor {
 	public function yearStatus(Company $company, int $year): array {
 		$limits = $this->limitsInCents($company);
 		return [
-			'turnover' => $this->documents->sumFinalForYear((int)$company->getId(), $year),
-			'previousTurnover' => $this->documents->sumFinalForYear((int)$company->getId(), $year - 1),
+			'turnover' => $this->turnover((int)$company->getId(), $year),
+			'previousTurnover' => $this->turnover((int)$company->getId(), $year - 1),
 			'limit' => $limits['current'],
 			'previousLimit' => $limits['previous'],
 		];
@@ -83,8 +86,12 @@ class SmallBusinessMonitor {
 	 */
 	public function excess(Company $company, int $year, int $amount): int {
 		$limits = $this->limitsInCents($company);
-		$after = $this->documents->sumFinalForYear((int)$company->getId(), $year) + $amount;
+		$after = $this->turnover((int)$company->getId(), $year) + $amount;
 		return max(0, $after - $limits['current']);
+	}
+
+	private function turnover(int $companyId, int $year): int {
+		return $this->documents->sumFinalForYear($companyId, $year) + $this->cashEntries->sumIncomeForYear($companyId, $year);
 	}
 
 	/** @return array{previous: int, current: int, note: string} */

@@ -49,10 +49,27 @@ export function errorText(e) {
 	if (e.code === 'network' && e.status === 0) {
 		return t('faktura', 'The server cannot be reached. Please check the connection and try again.')
 	}
+	if (e.status === 401) {
+		return t('faktura', 'The session has expired. Please reload the page and log in again.')
+	}
+	if (e.status === 413) {
+		return t('faktura', 'The file is too large for the server.')
+	}
 	if (!e.body?.message) {
 		return t('faktura', 'The server could not process the request (error {status}). Please try again later.', { status: e.status })
 	}
 	return t('faktura', e.message)
+}
+
+/**
+ * Whether it is unknown if the server has carried out the request: the answer
+ * was lost, or a proxy gave up waiting for it.
+ *
+ * @param {Error} e failed request
+ * @return {boolean}
+ */
+export function answerLost(e) {
+	return e instanceof ApiError && (e.status === 0 || [502, 503, 504].includes(e.status))
 }
 
 const url = (path) => generateUrl('/apps/faktura/api' + path)
@@ -208,6 +225,7 @@ export const api = {
 		list: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/payments`),
 		create: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/payments`, data),
 		remove: (companyId, documentId, id) => request('delete', `/companies/${companyId}/documents/${documentId}/payments/${id}`),
+		reverse: (companyId, documentId, paymentId, reason) => request('post', `/companies/${companyId}/documents/${documentId}/payments/${paymentId}/reverse`, { reason }),
 	},
 	dunning: {
 		overdue: (companyId) => request('get', `/companies/${companyId}/dunning`),
@@ -304,7 +322,7 @@ export const api = {
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/expenses/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/expenses/${id}`),
 		book: (companyId, id) => request('post', `/companies/${companyId}/expenses/${id}/book`),
-		reverse: (companyId, id, date) => request('post', `/companies/${companyId}/expenses/${id}/reverse`, { date }),
+		reverse: (companyId, id, date, reason) => request('post', `/companies/${companyId}/expenses/${id}/reverse`, { date, reason }),
 		fileUrl: (companyId, id) => url(`/companies/${companyId}/expenses/${id}/file`),
 		travelAllowance: (companyId, data) => request('post', `/companies/${companyId}/travel-allowance`, data),
 		importPaths: (companyId, paths) => request('post', `/companies/${companyId}/expense-import`, { paths }),
@@ -325,6 +343,26 @@ export const api = {
 		year: (companyId, year) => request('get', `/companies/${companyId}/cash-basis/${year}`),
 		csvUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/csv`),
 		pdfUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/pdf`),
+	},
+	cashBook: {
+		month: (companyId, month) => request('get', `/companies/${companyId}/cash-book`, undefined, month ? { month } : undefined),
+		income: (companyId, from) => request('get', `/companies/${companyId}/cash-book/income`, undefined, { from }),
+		start: (companyId, data) => request('post', `/companies/${companyId}/cash-book`, data),
+		add: (companyId, data) => request('post', `/companies/${companyId}/cash-book/entries`, data),
+		reverse: (companyId, id, date, reason) => request('post', `/companies/${companyId}/cash-book/entries/${id}/reverse`, { date, reason }),
+		correct: (companyId, id, data) => request('post', `/companies/${companyId}/cash-book/entries/${id}/correct`, data),
+		uploadReceipt: (companyId, file) => {
+			const form = new FormData()
+			form.append('file', file)
+			return request('post', `/companies/${companyId}/cash-book/receipts`, form)
+		},
+		voucherUrl: (companyId, id) => url(`/companies/${companyId}/cash-book/entries/${id}/voucher`),
+		dayPdfUrl: (companyId, date) => url(`/companies/${companyId}/cash-book/days/${date}/pdf`),
+		csvUrl: (companyId, from, until) => url(`/companies/${companyId}/cash-book/export`) + `?from=${from}&until=${until}`,
+		fileUrl: (companyId, id) => url(`/companies/${companyId}/cash-book/entries/${id}/file`),
+		count: (companyId, data) => request('post', `/companies/${companyId}/cash-book/counts`, data),
+		close: (companyId, month) => request('post', `/companies/${companyId}/cash-book/${month}/close`),
+		pdfUrl: (companyId, month) => url(`/companies/${companyId}/cash-book/${month}/pdf`),
 	},
 	accounting: {
 		settings: (companyId) => request('get', `/companies/${companyId}/accounting-settings`),

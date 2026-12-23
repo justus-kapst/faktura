@@ -74,7 +74,7 @@ interface CountryModule {
 	 * treated ("net": VAT is neither income nor expense, AT net method;
 	 * "gross": received VAT is income and paid input tax is an expense, DE EÜR).
 	 *
-	 * @return array{incomeField: string, vatMethod: 'net'|'gross', vatIncomeField: string, inputTaxField: string}
+	 * @return array{incomeField: string, vatMethod: 'net'|'gross', vatIncomeField: string, inputTaxField: string, taxFreeField: string} taxFreeField: own field for income without VAT, empty = none
 	 */
 	public function getCashBasisRules(bool $smallBusiness): array;
 

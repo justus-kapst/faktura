@@ -6,7 +6,7 @@
 <template>
 	<div class="expense-editor">
 		<EditorBar
-			:backLabel="t('faktura', 'Expenses')"
+			:backLabel="backLabel || t('faktura', 'Expenses')"
 			:title="expense?.number ?? (isNew ? t('faktura', 'New expense') : (expense?.supplierName || t('faktura', 'Expense draft')))"
 			:status="expense ? expenseStatusLabel(expense.status) : ''"
 			:statusClass="booked ? 'final' : ''"
@@ -235,7 +235,7 @@
 					confirm.kind === 'book'
 						? { label: t('faktura', 'Book'), variant: 'primary', callback: doBook }
 						: confirm.kind === 'reverse'
-							? { label: t('faktura', 'Reverse'), variant: 'primary', callback: doReverse }
+							? { label: t('faktura', 'Reverse'), variant: 'primary', disabled: busy, callback: doReverse }
 							: { label: t('faktura', 'Delete'), variant: 'error', callback: doRemove },
 				]"
 				@update:open="(open) => { if (!open) confirm = null }">
@@ -246,7 +246,20 @@
 				</ul>
 				<template v-else-if="confirm.kind === 'reverse'">
 					<p>{{ t('faktura', 'A reversal is booked on this date. The original stays unchanged.') }}</p>
-					<NcTextField v-model="confirm.date" type="date" :label="t('faktura', 'Date of the reversal')" />
+					<NcTextField
+						v-model="confirm.date"
+						type="date"
+						:label="t('faktura', 'Date of the reversal')"
+						:error="!!confirm.errors.date"
+						:helperText="confirm.errors.date ? t('faktura', confirm.errors.date) : ''" />
+					<NcTextField
+						v-model="confirm.reason"
+						:label="t('faktura', 'Reason')"
+						maxlength="255"
+						:error="!!confirm.errors.reason"
+						:helperText="confirm.errors.reason ? t('faktura', confirm.errors.reason) : ''" />
+					<NcNoteCard v-if="reversalWarning" type="warning" :text="reversalWarning" />
+					<NcNoteCard v-if="confirm.message" type="error" :text="confirm.message" />
 				</template>
 			</ConfirmDialog>
 			<TripDialog
@@ -285,7 +298,8 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import TripDialog from './TripDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, hasFieldErrors } from '../api.js'
+import { periodWarning } from '../cashbook/cashBook.js'
 import { localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, missingExpenseText, scanText, splitLine } from '../expenses.js'
@@ -299,6 +313,8 @@ const props = defineProps({
 	viewer: { type: Boolean, default: false },
 	smallBusiness: { type: Boolean, default: false },
 	currency: { type: String, default: 'EUR' },
+	/** where the back button leads to, if not to the list */
+	backLabel: { type: String, default: '' },
 })
 const emit = defineEmits(['close', 'open', 'fixedCost'])
 
@@ -373,6 +389,10 @@ function preview(line) {
 	return split ? { ...split, tax: centsToDecimal(split.tax).replace('.', ',') } : null
 }
 
+/** entry of the cash book made from this expense: { number, date, closed } */
+const cashEntry = ref(null)
+const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10) }, confirm.value?.date ?? ''))
+
 const loadedLines = ref('')
 const dirtyLines = computed(() => JSON.stringify([form.value.lines, form.value.amountsAreGross]) !== loadedLines.value)
 
@@ -391,6 +411,7 @@ function fill(data) {
 	expense.value = data.expense
 	serverLines.value = data.lines ?? []
 	fileName.value = data.fileName
+	cashEntry.value = data.cashEntry ?? null
 	const e = data.expense
 	form.value = {
 		supplierName: e.supplierName ?? '',
@@ -500,7 +521,9 @@ async function doBook() {
 	busy.value = true
 	try {
 		fill(await api.expenses.book(props.companyId, expense.value.id))
-		showSuccess(t('faktura', 'Expense booked'))
+		showSuccess(cashEntry.value
+			? t('faktura', 'Expense booked and entered in the cash book as {number}', { number: cashEntry.value.number })
+			: t('faktura', 'Expense booked'))
 	} catch (e) {
 		message.value = { type: 'error', text: e.missing?.length ? missingExpenseText(e.missing) : errorText(e) }
 	} finally {
@@ -509,22 +532,30 @@ async function doBook() {
 }
 
 function reverse() {
-	confirm.value = { kind: 'reverse', date: localToday() }
+	// In the cash book a mistake is taken back on its own day, as long as the month is open
+	const entry = cashEntry.value
+	confirm.value = { kind: 'reverse', date: entry && !entry.closed ? entry.date : localToday(), reason: '', errors: {}, message: '' }
 }
 
 async function doReverse() {
-	const date = confirm.value.date
-	confirm.value = null
+	if (busy.value) {
+		return false
+	}
+	const open = confirm.value
+	Object.assign(open, { errors: {}, message: '' })
 	busy.value = true
 	try {
-		const data = await api.expenses.reverse(props.companyId, expense.value.id, date)
+		const data = await api.expenses.reverse(props.companyId, expense.value.id, open.date, open.reason)
+		confirm.value = null
 		showSuccess(t('faktura', 'Reversal {number} booked', { number: data.expense.number }))
 		emit('open', data.expense.id)
 	} catch (e) {
-		showError(errorText(e))
+		open.errors = e.fields ?? {}
+		open.message = hasFieldErrors(e) ? '' : errorText(e)
 	} finally {
 		busy.value = false
 	}
+	return false
 }
 
 function remove() {

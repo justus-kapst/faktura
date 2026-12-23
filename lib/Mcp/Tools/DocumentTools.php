@@ -24,6 +24,7 @@ use OCA\Faktura\Mcp\ToolResult;
 use OCA\Faktura\Service\ArticleService;
 use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CashBasisService;
+use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentMailService;
@@ -51,6 +52,7 @@ class DocumentTools implements ToolProvider {
 		private DunningService $dunning,
 		private PaymentService $payments,
 		private CashBasisService $cashBasis,
+		private CashBookService $cashBook,
 		private VatReturnService $vatReturns,
 		private SmallBusinessMonitor $smallBusiness,
 		private LoggerInterface $logger,
@@ -135,7 +137,7 @@ class DocumentTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->dunning->history($u, $a->companyId(), $a->int('id')),
 				readOnly: true, idempotent: true),
 			new Tool('get_revenue', 'read', 'Get revenue',
-				'Revenue of a year: invoiced (finalized invoices minus credit notes, by issue date) per month, received payments (cash basis) and currently open amount. Amounts in cents.',
+				'Revenue of a year: invoiced (finalized invoices minus credit notes, by issue date) per month, cashIncome (sales in the cash book without an invoice; add it to invoiced for the whole turnover) per month, received payments (cash basis, includes cash income) and currently open amount. Amounts in cents.',
 				Schema::company(['year' => Schema::int('Year, default the current year')]),
 				fn (Args $a, string $u) => $this->revenue($u, $a->companyId(), $a->optInt('year') ?? (int)date('Y')),
 				readOnly: true, idempotent: true),
@@ -426,6 +428,7 @@ class DocumentTools implements ToolProvider {
 			$months[$month][$d->getType() === 'credit_note' ? 'creditNotes' : 'invoices']++;
 		}
 		$cash = $this->cashBasis->year($userId, $companyId, $year);
+		$cashIncome = $this->cashBook->incomeByMonth($userId, $companyId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year));
 		$open = $this->bank->openDocuments($userId, $companyId);
 		return [
 			'year' => $year,
@@ -434,6 +437,11 @@ class DocumentTools implements ToolProvider {
 				'net' => array_sum(array_column($months, 'net')),
 				'gross' => array_sum(array_column($months, 'gross')),
 				'byMonth' => $months,
+			],
+			'cashIncome' => [
+				'net' => array_sum(array_column($cashIncome, 'net')),
+				'gross' => array_sum(array_column($cashIncome, 'gross')),
+				'byMonth' => (object)$cashIncome,
 			],
 			'received' => $cash['income'],
 			'expenses' => $cash['expenseTotal'],

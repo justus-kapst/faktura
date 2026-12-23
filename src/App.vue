@@ -108,8 +108,9 @@
 				:viewer="!canEdit"
 				:smallBusiness="!!currentCompany.smallBusiness"
 				:currency="currentCompany.currency || 'EUR'"
-				@close="go('expenses')"
-				@open="(id) => go('expenses', id)"
+				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
+				@close="back('expenses')"
+				@open="(id) => go('expenses', id, cashMonth)"
 				@fixedCost="go('fixed-costs')" />
 			<ExpenseList
 				v-else-if="view === 'expenses'"
@@ -153,7 +154,8 @@
 				:companyId="state.companyId"
 				:options="state.options"
 				:smallBusiness="!!currentCompany.smallBusiness"
-				@close="go(view)"
+				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
+				@close="back(view)"
 				@open="(id) => go(view, id)" />
 			<RecurringList
 				v-else-if="view === 'recurring'"
@@ -174,6 +176,15 @@
 				:owner="currentCompany.role === 'owner'"
 				@openDocument="(id) => go('invoices', id)"
 				@openExpense="(id) => go('expenses', id)" />
+			<CashBook
+				v-else-if="view === 'cash-book'"
+				:key="'cash-book-' + state.companyId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				:owner="currentCompany.role === 'owner'"
+				:initialMonth="cashMonth"
+				@openDocument="(id, month) => go('invoices', id, month)"
+				@openExpense="(id, month) => go('expenses', id, month)" />
 			<DirectDebits
 				v-else-if="view === 'sepa'"
 				:key="'sepa-' + state.companyId"
@@ -198,6 +209,7 @@ import {
 	mdiBankOutline,
 	mdiBankTransferIn,
 	mdiCalendarSyncOutline,
+	mdiCashRegister,
 	mdiChartBoxOutline,
 	mdiCogOutline,
 	mdiExport,
@@ -226,6 +238,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import AssetRegister from './assets/AssetRegister.vue'
 import BankImport from './bank/BankImport.vue'
+import CashBook from './cashbook/CashBook.vue'
 import DocumentEditor from './documents/DocumentEditor.vue'
 import DocumentList from './documents/DocumentList.vue'
 import DunningList from './dunning/DunningList.vue'
@@ -260,6 +273,7 @@ const allNavigation = [
 		caption: t('faktura', 'Payments'),
 		items: [
 			{ view: 'bank', name: t('faktura', 'Bank'), icon: mdiBankOutline },
+			{ view: 'cash-book', name: t('faktura', 'Cash book'), icon: mdiCashRegister },
 			{ view: 'sepa', name: t('faktura', 'Direct debits'), icon: mdiBankTransferIn },
 		],
 	},
@@ -330,21 +344,35 @@ function fromHash() {
 	documentId.value = name !== 'settings' && id ? (id === 'new' ? 'new' : Number(id)) : null
 }
 
+/** Month of the cash book to return to after looking at an entry's invoice or expense */
+const cashMonth = ref(null)
+
 /**
  * Navigates within the app, after the current view had the chance to save
  *
  * @param {string} name view name
  * @param {number|string|null} id document id
+ * @param {string|null} fromCashBook month of the cash book the user comes from, to return there
  */
-async function go(name, id = null) {
+async function go(name, id = null, fromCashBook = null) {
 	if (!(await canLeave())) {
 		return
 	}
+	cashMonth.value = fromCashBook
 	window.location.hash = '/' + name + (id ? '/' + id : '')
 	view.value = name
 	subView.value = name === 'settings' ? (id ?? 'company') : ''
 	documentId.value = name === 'settings' ? null : id
 	loadCounters()
+}
+
+/**
+ * Leaves a document: to the cash book if it was opened there, else to its list
+ *
+ * @param {string} list view name
+ */
+function back(list) {
+	return cashMonth.value ? go('cash-book', null, cashMonth.value) : go(list)
 }
 
 /**

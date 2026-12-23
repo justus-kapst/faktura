@@ -8,6 +8,8 @@
  * The server recalculates on save; these numbers are only a preview.
  */
 
+import { getCanonicalLocale } from '@nextcloud/l10n'
+
 const SCALE = 6n
 const E6 = 10n ** SCALE
 
@@ -27,6 +29,54 @@ export function parseE6(value) {
 	const [, sign, int, frac = ''] = match
 	const scaled = BigInt(int) * E6 + BigInt(frac.padEnd(6, '0'))
 	return sign ? -scaled : scaled
+}
+
+/**
+ * Amount of money as people type it: "1.234,50", "1 234,50 €", "12.5", "5,-".
+ * A single separator followed by three digits groups thousands, unless it is
+ * the decimal separator of the user's language: then the input is not clear.
+ *
+ * @param {string|number|null|undefined} value typed text
+ * @param {string} locale BCP 47 locale
+ * @return {string|null} decimal string for the server, null if it is no amount or not clear
+ */
+export function parseAmount(value, locale = getCanonicalLocale()) {
+	const text = String(value ?? '').replace(/[\s\u00a0\u202f']|€|EUR/gi, '').replace(/[.,][-–]+$/, '').replace(/^[−–]/, '-')
+	const match = /^(-?)([\d.,]+)$/.exec(text)
+	if (!match || !/\d/.test(text)) {
+		return null
+	}
+	const [, sign, digits] = match
+	const last = Math.max(digits.lastIndexOf('.'), digits.lastIndexOf(','))
+	const used = new Set(digits.replace(/\d/g, ''))
+	const count = digits.replace(/\d/g, '').length
+	let int = digits
+	let frac = ''
+	if (used.size === 2 || (count === 1 && !/^[1-9]\d{0,2}[.,]\d{3}$/.test(digits))) {
+		int = digits.slice(0, last)
+		frac = digits.slice(last + 1)
+		if (int.includes(digits[last])) {
+			return null
+		}
+	} else if (count === 1) {
+		const decimal = new Intl.NumberFormat(locale).formatToParts(1.5).find((p) => p.type === 'decimal')?.value
+		if (digits[last] === decimal) {
+			return null
+		}
+	}
+	if (frac.length > 2 || !/^(\d*|\d{1,3}([.,]\d{3})+)$/.test(int)) {
+		return null
+	}
+	return sign + (int.replace(/[.,]/g, '') || '0') + (frac ? '.' + frac : '')
+}
+
+/**
+ * @param {string|number|null|undefined} value typed amount, see parseAmount()
+ * @return {number|null} cents
+ */
+export function amountCents(value) {
+	const e6 = parseE6(parseAmount(value))
+	return e6 === null ? null : Number(e6 / 10000n)
 }
 
 /**

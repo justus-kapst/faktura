@@ -49,6 +49,8 @@ final class RzlWriter {
 				array_push($lines, ...$this->revenue($group));
 			} elseif (in_array($first->kind, ['payment', 'expense_payment'], true)) {
 				array_push($lines, ...$this->payment($first));
+			} elseif ($first->kind === 'cash') {
+				array_push($lines, ...$this->cash($first));
 			} else {
 				array_push($lines, ...$this->expense($first));
 			}
@@ -124,6 +126,31 @@ final class RzlWriter {
 				keys: $keys, type: '1', text: $b->text, text2: 'Zahlung ' . $b->number, vatId: null,
 			),
 		];
+	}
+
+	/** @return list<list<string>> cash book entry without open item: cash against the contra account */
+	private function cash(Booking $b): array {
+		if ($b->revenue) {
+			$keys = self::revenueKeys($b);
+			return [
+				self::line(
+					account: $b->account, contra: $b->contraAccount, op: '0', date: $b->date, valuta: null,
+					debit: $b->debit ? $b->amount : 0, credit: $b->debit ? 0 : $b->amount, tax: 0, circle: 'BA', number: $b->number,
+					keys: $keys, type: '1', text: $b->text, text2: (string)($b->reference ?? ''), vatId: null,
+				),
+				self::line(
+					account: $b->contraAccount, contra: $b->account, op: '0', date: $b->date, valuta: null,
+					debit: $b->debit ? 0 : $b->net, credit: $b->debit ? $b->net : 0, tax: $b->debit ? $b->tax : -$b->tax, circle: 'BA', number: $b->number,
+					keys: $keys, type: '1', text: $b->text, text2: (string)($b->reference ?? ''), vatId: null,
+				),
+			];
+		}
+		$line = static fn (string $account, string $contra, bool $debit): array => self::line(
+			account: $account, contra: $contra, op: '0', date: $b->date, valuta: null,
+			debit: $debit ? $b->amount : 0, credit: $debit ? 0 : $b->amount, tax: 0, circle: 'BA', number: $b->number,
+			keys: ['', '', ''], type: '1', text: $b->text, text2: (string)($b->reference ?? ''), vatId: null,
+		);
+		return [$line($b->account, $b->contraAccount, $b->debit), $line($b->contraAccount, $b->account, !$b->debit)];
 	}
 
 	/** @return array{0: string, 1: string, 2: string} USt-Schlüssel, USt-Code, USt-Sondercode */

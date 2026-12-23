@@ -26,6 +26,7 @@ use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BackupService;
+use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
@@ -239,6 +240,31 @@ final class BackupRestoreTest extends TestCase {
 		self::assertCount(0, Server::get(ExpenseMapper::class)->findAllInCompany($newId));
 		self::assertSame(self::OTHER, $sources[0]->getUserId());
 		self::assertFalse((bool)$sources[0]->getEnabled());
+	}
+
+	public function testRestoredCashBookIsCompleteAndIntact(): void {
+		$cashBook = Server::get(CashBookService::class);
+		$last = (new \DateTimeImmutable('first day of last month'))->format('Y-m');
+		$cashBook->start(self::USER, $this->companyId, ['startDate' => $last . '-01', 'openingBalance' => '100']);
+		$invoice = $this->finalizedInvoice();
+		$payment = Server::get(PaymentService::class)->record($this->companyId, $invoice->getId(), 5000, $last . '-10', 'cash', null, null, self::USER);
+		Server::get(PaymentService::class)->reverse(self::USER, $this->companyId, $invoice->getId(), (int)$payment->getId(), null, 'Tippfehler');
+		$cashBook->count(self::USER, $this->companyId, ['date' => $last . '-11', 'counted' => '90', 'bookAs' => 'difference']);
+		$before = $cashBook->close(self::USER, $this->companyId, $last);
+
+		$newId = $this->restore($this->backup(), self::OTHER)['companyId'];
+		$after = $cashBook->month(self::OTHER, $newId, $last);
+		self::assertTrue($after['intact']);
+		self::assertTrue($after['complete']);
+		self::assertSame(9000, $after['closingBalance']);
+		foreach (['number', 'amount', 'balance', 'reversed', 'text'] as $column) {
+			self::assertSame(array_column($before['entries'], $column), array_column($after['entries'], $column));
+		}
+		// Reversal and payment point to the new rows
+		self::assertSame($after['entries'][0]['id'], $after['entries'][1]['reversesId']);
+		self::assertNotSame($before['entries'][0]['documentId'], $after['entries'][0]['documentId']);
+		self::assertSame($cashBook->pdf(self::USER, $this->companyId, $last)['content'], $cashBook->pdf(self::OTHER, $newId, $last)['content']);
+		$cashBook->add(self::OTHER, $newId, ['type' => 'private_deposit', 'amount' => '1']);
 	}
 
 	public function testDamagedBackupIsRejectedAndNothingIsCreated(): void {

@@ -93,6 +93,23 @@ class PaymentMapper extends CompanyScopedMapper {
 		return $rows;
 	}
 
+	/**
+	 * Cash payments in [from, to), for the start of a cash book.
+	 *
+	 * @return list<Payment>
+	 */
+	public function findCashBetween(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('method', $qb->createNamedParameter('cash')))
+			->andWhere($qb->expr()->gte('paid_on', $qb->createNamedParameter($from)))
+			->andWhere($qb->expr()->lt('paid_on', $qb->createNamedParameter($to)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	/** @return list<Payment> payments recorded from one bank transaction */
 	public function findByFingerprint(int $companyId, string $fingerprint): array {
 		$qb = $this->db->getQueryBuilder();

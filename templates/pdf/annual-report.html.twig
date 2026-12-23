@@ -53,7 +53,7 @@
 	</table>
 </div>
 <p class="note">{{ method }}</p>
-<p class="note">Erstellt mit Faktura aus den erfassten Zahlungseingängen und den gebuchten Belegen nach Zahlungsdatum. Die Aufstellung hilft beim Ausfüllen der Steuererklärung und ersetzt sie nicht; Formularfelder und Beträge vor der Übernahme prüfen. Einnahmen und Ausgaben außerhalb von Faktura sind nicht enthalten.</p>
+<p class="note">Erstellt mit Faktura aus den erfassten Zahlungseingängen, dem Kassenbuch und den gebuchten Belegen nach Zahlungsdatum. Die Aufstellung hilft beim Ausfüllen der Steuererklärung und ersetzt sie nicht; Formularfelder und Beträge vor der Übernahme prüfen. Einnahmen und Ausgaben außerhalb von Faktura sind nicht enthalten.</p>
 
 <h2>{{ country == 'DE' ? 'Werte für die Anlage EÜR' : 'Werte für die Beilage E 1a' }}</h2>
 <table class="t">
@@ -111,7 +111,7 @@
 	<tr><td>{{ year }}</td><td class="r nowrap">{{ smallBusiness.turnover }}</td><td class="r nowrap">{{ smallBusiness.limit }}</td></tr>
 	</tbody>
 </table>
-<p class="note{% if smallBusiness.exceeded %} warn{% endif %}">{% if smallBusiness.exceeded %}Die Grenze ist überschritten. {% endif %}Umsatz = festgeschriebene Rechnungen abzüglich Gutschriften nach Rechnungsdatum; Umsätze außerhalb von Faktura sind nicht enthalten.</p>
+<p class="note{% if smallBusiness.exceeded %} warn{% endif %}">{% if smallBusiness.exceeded %}Die Grenze ist überschritten. {% endif %}Umsatz = festgeschriebene Rechnungen abzüglich Gutschriften nach Rechnungsdatum und Bareinnahmen ohne Rechnung; Umsätze außerhalb von Faktura sind nicht enthalten.</p>
 {% endif %}
 
 <h2 class="break">Einzelaufstellung</h2>

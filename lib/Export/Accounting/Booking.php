@@ -23,9 +23,10 @@ final class Booking {
 	public const NO_TAX = 'none';
 
 	/**
-	 * @param string $kind invoice | credit_note | expense | private | payment | expense_payment
+	 * @param string $kind invoice | credit_note | expense | private | payment | expense_payment | cash
 	 * @param ?string $receipt source of the receipt image: "document:<id>" or "expense:<id>"
 	 * @param bool $openItem the contra account is a personal account whose open item this booking creates (RZL OP number)
+	 * @param bool $revenue the contra account is a revenue account (cash income)
 	 * @param string $taxType output | input | none
 	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | not_taxable | non_deductible
 	 */
@@ -49,6 +50,7 @@ final class Booking {
 		public readonly bool $reversal = false,
 		public readonly bool $openItem = false,
 		public readonly ?string $receipt = null,
+		public readonly bool $revenue = false,
 	) {
 	}
 }

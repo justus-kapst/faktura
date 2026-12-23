@@ -39,6 +39,10 @@ function baseLabel(key) {
 		bank: t('faktura', 'Bank'),
 		cash: t('faktura', 'Cash'),
 		private: t('faktura', 'Private withdrawals'),
+		private_deposit: t('faktura', 'Private deposits'),
+		cash_transit: t('faktura', 'Cash in transit (cash book)'),
+		cash_surplus: t('faktura', 'Cash surplus (cash count)'),
+		cash_shortage: t('faktura', 'Cash shortage (cash count)'),
 	}[key] ?? key
 }
 

@@ -18,6 +18,7 @@ const views = [
 	'recurring',
 	'dunning',
 	'bank',
+	'cash-book',
 	'sepa',
 	'accounting',
 	'assets',

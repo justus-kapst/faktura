@@ -17,8 +17,11 @@ use OCP\AppFramework\Db\TTransactional;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\IDBConnection;
+use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
 
 /**
  * Writes the PDF/A-3 and the XML of a finalized document into the Nextcloud
@@ -46,6 +49,7 @@ class DocumentExportService {
 		private AuditLogService $audit,
 		private IDBConnection $db,
 		private DesignService $design,
+		private ILockingProvider $locks,
 	) {
 	}
 
@@ -138,6 +142,12 @@ class DocumentExportService {
 		return $node instanceof File ? $node : null;
 	}
 
+	/** Archived file, or null if it was deleted or is no longer the one that was stored. */
+	public function unchangedFile(int $companyId, ?int $fileId, ?string $sha256): ?File {
+		$file = $this->archivedFile($companyId, $fileId);
+		return $file !== null && $sha256 !== null && hash_equals($sha256, hash('sha256', $file->getContent())) ? $file : null;
+	}
+
 	/** Existing <root>/<kind> folder of the company's archive, or null. */
 	public function kindFolder(int $companyId, string $kind): ?Folder {
 		$company = $this->companies->find($companyId);
@@ -160,11 +170,7 @@ class DocumentExportService {
 			if ($segment === '') {
 				continue;
 			}
-			try {
-				$next = $folder->get($segment);
-			} catch (NotFoundException) {
-				$next = $folder->newFolder($segment);
-			}
+			$next = $this->folderNode($folder, $segment);
 			if (!$next instanceof Folder) {
 				throw new EInvoiceException('storage', sprintf('"%s" exists but is not a folder.', $segment));
 			}
@@ -173,14 +179,54 @@ class DocumentExportService {
 		return $folder;
 	}
 
+	private function folderNode(Folder $folder, string $segment): Node {
+		try {
+			return $folder->get($segment);
+		} catch (NotFoundException) {
+			return $this->oneByOne($folder, static fn (): Node => $folder->nodeExists($segment) ? $folder->get($segment) : $folder->newFolder($segment));
+		}
+	}
+
 	/** Never overwrites: a name clash gets a numeric suffix. */
 	private function newFile(Folder $folder, string $name, string $content): File {
-		$candidate = $name;
-		$dot = strrpos($name, '.');
-		for ($i = 2; $folder->nodeExists($candidate); $i++) {
-			$candidate = substr($name, 0, (int)$dot) . ' (' . $i . ')' . substr($name, (int)$dot);
+		return $this->oneByOne($folder, static function () use ($folder, $name, $content): File {
+			$candidate = $name;
+			$dot = strrpos($name, '.');
+			for ($i = 2; $folder->nodeExists($candidate); $i++) {
+				$candidate = substr($name, 0, (int)$dot) . ' (' . $i . ')' . substr($name, (int)$dot);
+			}
+			return $folder->newFile($candidate, $content);
+		});
+	}
+
+	/**
+	 * Requests create files and folders in a folder one after the other. Two
+	 * creating the same name would overwrite each other, or block each other
+	 * until both fail, as Nextcloud's database locking keeps shared locks
+	 * until a request ends.
+	 *
+	 * @template T
+	 * @param callable(): T $create
+	 * @return T
+	 */
+	private function oneByOne(Folder $folder, callable $create): mixed {
+		$lock = 'faktura/' . md5($folder->getPath());
+		for ($attempt = 1; ; $attempt++) {
+			try {
+				$this->locks->acquireLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+				break;
+			} catch (LockedException $e) {
+				if ($attempt >= 100) {
+					throw $e;
+				}
+				usleep(random_int(20000, 80000));
+			}
 		}
-		return $folder->newFile($candidate, $content);
+		try {
+			return $create();
+		} finally {
+			$this->locks->releaseLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+		}
 	}
 
 	/** Document numbers may contain "/" (e.g. "2026/001"); keep file names safe. */

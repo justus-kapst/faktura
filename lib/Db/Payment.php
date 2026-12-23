@@ -16,7 +16,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setCompanyId(int $companyId)
  * @method int getDocumentId()
  * @method void setDocumentId(int $documentId)
- * @method int getAmount() cents, positive
+ * @method int getAmount() cents; negative for return debits and reversals
  * @method void setAmount(int $amount)
  * @method string getPaidOn() date "Y-m-d"
  * @method void setPaidOn(string $paidOn)
@@ -28,6 +28,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setTransactionFingerprint(?string $transactionFingerprint)
  * @method ?int getBankAccountId()
  * @method void setBankAccountId(?int $bankAccountId)
+ * @method ?int getReversesId() cash payment taken back by this one
+ * @method void setReversesId(?int $reversesId)
  * @method ?string getCreatedBy()
  * @method void setCreatedBy(?string $createdBy)
  * @method int getCreatedAt()
@@ -44,6 +46,7 @@ class Payment extends Entity implements \JsonSerializable {
 	protected ?string $reference = null;
 	protected ?string $transactionFingerprint = null;
 	protected ?int $bankAccountId = null;
+	protected ?int $reversesId = null;
 	protected ?string $createdBy = null;
 	protected int $createdAt = 0;
 
@@ -56,6 +59,7 @@ class Payment extends Entity implements \JsonSerializable {
 		$this->addType('reference', 'string');
 		$this->addType('transactionFingerprint', 'string');
 		$this->addType('bankAccountId', 'integer');
+		$this->addType('reversesId', 'integer');
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'integer');
 	}
@@ -64,7 +68,7 @@ class Payment extends Entity implements \JsonSerializable {
 		return [
 			'id' => $this->getId(), 'documentId' => $this->documentId, 'amount' => $this->amount,
 			'paidOn' => substr($this->paidOn, 0, 10), 'method' => $this->method, 'reference' => $this->reference,
-			'bankAccountId' => $this->bankAccountId, 'createdBy' => $this->createdBy, 'createdAt' => $this->createdAt,
+			'bankAccountId' => $this->bankAccountId, 'reversesId' => $this->reversesId, 'createdBy' => $this->createdBy, 'createdAt' => $this->createdAt,
 		];
 	}
 }

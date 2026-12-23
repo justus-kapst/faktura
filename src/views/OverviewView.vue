@@ -29,9 +29,10 @@
 					<small>{{ n('faktura', '%n invoice', '%n invoices', overdue.length) }}</small>
 				</a>
 				<div class="kpi">
-					<span>{{ t('faktura', 'Invoiced in {month} (net)', { month: monthName }) }}</span>
+					<span>{{ hasCashIncome ? t('faktura', 'Turnover in {month} (net)', { month: monthName }) : t('faktura', 'Invoiced in {month} (net)', { month: monthName }) }}</span>
 					<strong>{{ money(stats.month) }}</strong>
 					<small>{{ t('faktura', '{amount} this year', { amount: money(stats.year) }) }}</small>
+					<small v-if="hasCashIncome">{{ t('faktura', 'incl. {amount} cash sales without an invoice', { amount: money(stats.cashYear) }) }}</small>
 				</div>
 				<a
 					class="kpi"
@@ -44,8 +45,8 @@
 				</a>
 			</div>
 
-			<section class="overview__chart" :aria-label="t('faktura', 'Invoiced per month (net)')">
-				<h3>{{ t('faktura', 'Invoiced per month (net)') }}</h3>
+			<section class="overview__chart" :aria-label="chartTitle">
+				<h3>{{ chartTitle }}</h3>
 				<div class="bars">
 					<div v-for="m in months" :key="m.key" class="bars__col">
 						<span class="bars__value">{{ m.cents ? short(m.cents) : '' }}</span>
@@ -154,14 +155,26 @@ const netOf = (d) => (d.type === 'credit_note' ? -1 : 1) * (d.netTotal ?? 0)
 
 const issued = computed(() => invoices.value.filter((d) => d.status === 'final'))
 
+/** Cash income without an invoice: "YYYY-MM" => { net, gross } */
+const cashIncome = ref({})
+const hasCashIncome = computed(() => Object.keys(cashIncome.value).length > 0)
+const chartTitle = computed(() => hasCashIncome.value ? t('faktura', 'Turnover per month (net)') : t('faktura', 'Invoiced per month (net)'))
+
+/**
+ * @param {string} period "YYYY" or "YYYY-MM"
+ * @return {number} net cash income in cents
+ */
+const cashIn = (period) => Object.entries(cashIncome.value).filter(([month]) => month.startsWith(period)).reduce((s, [, sums]) => s + sums.net, 0)
+
 const stats = computed(() => {
 	const open = issued.value.filter((d) => openCents(d) > 0)
 	return {
 		open: open.reduce((s, d) => s + openCents(d), 0),
 		openCount: open.length,
 		overdue: overdue.value.reduce((s, o) => s + o.openAmount, 0),
-		month: issued.value.filter((d) => (d.issueDate ?? '').slice(0, 7) === today.slice(0, 7)).reduce((s, d) => s + netOf(d), 0),
-		year: issued.value.filter((d) => (d.issueDate ?? '').slice(0, 4) === today.slice(0, 4)).reduce((s, d) => s + netOf(d), 0),
+		month: issued.value.filter((d) => (d.issueDate ?? '').slice(0, 7) === today.slice(0, 7)).reduce((s, d) => s + netOf(d), 0) + cashIn(today.slice(0, 7)),
+		year: issued.value.filter((d) => (d.issueDate ?? '').slice(0, 4) === today.slice(0, 4)).reduce((s, d) => s + netOf(d), 0) + cashIn(today.slice(0, 4)),
+		cashYear: cashIn(today.slice(0, 4)),
 	}
 })
 
@@ -172,7 +185,7 @@ const months = computed(() => {
 	for (let i = 5; i >= 0; i--) {
 		const date = new Date(Date.UTC(y, m - 1 - i, 1))
 		const key = date.toISOString().slice(0, 7)
-		const cents = issued.value.filter((d) => (d.issueDate ?? '').slice(0, 7) === key).reduce((s, d) => s + netOf(d), 0)
+		const cents = issued.value.filter((d) => (d.issueDate ?? '').slice(0, 7) === key).reduce((s, d) => s + netOf(d), 0) + cashIn(key)
 		list.push({
 			key,
 			cents: Math.max(0, cents),
@@ -207,17 +220,20 @@ function short(cents) {
 
 onMounted(async () => {
 	try {
-		const [inv, quo, due, bank] = await Promise.allSettled([
+		const [inv, quo, due, bank, cash] = await Promise.allSettled([
 			api.documents.list(props.companyId, 'invoice,credit_note'),
 			api.documents.list(props.companyId, 'quote'),
 			api.dunning.overdue(props.companyId),
 			api.bank.entries(props.companyId, 'open'),
+			// The chart may reach back into last year
+			api.cashBook.income(props.companyId, (Number(today.slice(0, 4)) - 1) + '-01-01'),
 		])
 		if (inv.status === 'rejected') {
 			throw inv.reason
 		}
 		invoices.value = inv.value
 		quotes.value = quo.status === 'fulfilled' ? quo.value : []
+		cashIncome.value = cash.status === 'fulfilled' ? cash.value : {}
 		overdue.value = due.status === 'fulfilled' ? due.value : []
 		bankOpen.value = bank.status === 'fulfilled' ? bank.value.length : 0
 	} catch (e) {

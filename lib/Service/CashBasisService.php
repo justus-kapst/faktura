@@ -7,8 +7,11 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
+use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
@@ -32,13 +35,15 @@ class CashBasisService {
 		private ExpenseLineMapper $lines,
 		private CountryRegistry $countries,
 		private AssetService $assets,
+		private CashEntryMapper $cashEntries,
+		private DocumentTaxMapper $taxes,
 	) {
 	}
 
 	/**
 	 * @return array{
 	 *   year: int, currency: string, vatMethod: string,
-	 *   income: array{field: string, net: int, tax: int, gross: int, count: int},
+	 *   income: array{field: string, net: int, tax: int, gross: int, count: int, taxFree: int, taxFreeField: string},
 	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
@@ -56,17 +61,48 @@ class CashBasisService {
 		$gross = $rules['vatMethod'] === 'gross';
 		$entries = [];
 
-		$income = ['field' => $rules['incomeField'], 'net' => 0, 'tax' => 0, 'gross' => 0, 'count' => 0];
+		$income = ['field' => $rules['incomeField'], 'net' => 0, 'tax' => 0, 'gross' => 0, 'count' => 0, 'taxFree' => 0, 'taxFreeField' => $rules['taxFreeField']];
+		// The part of the income without VAT has a form field of its own (DE)
+		$add = static function (string $date, string $reference, int $taxed, int $taxFree, int $tax) use (&$income, &$entries, $rules, $gross): void {
+			$income['net'] += $taxed + $taxFree;
+			$income['taxFree'] += $taxFree;
+			$income['tax'] += $tax;
+			$income['gross'] += $taxed + $taxFree + $tax;
+			$income['count']++;
+			$parts = $rules['taxFreeField'] === '' ? [[$rules['incomeField'], $taxed + $taxFree, $tax]]
+				: array_filter([[$rules['incomeField'], $taxed, $tax], [$rules['taxFreeField'], $taxFree, 0]], static fn (array $p): bool => $p[1] !== 0 || $p[2] !== 0);
+			foreach ($parts as [$field, $net, $vat]) {
+				$entries[] = ['date' => $date, 'kind' => 'income', 'reference' => $reference, 'category' => '',
+					'field' => $field, 'net' => $net, 'tax' => $vat, 'amount' => $gross ? $net + $vat : $net];
+			}
+		};
+		$split = [];
+		foreach ($this->taxes->findPaidForVatReturn($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)) as $t) {
+			// Rounded per tax line as in the VAT return
+			$free = $t['rate_e6'] === 0;
+			$split[$t['payment_id']][$free ? 'free' : 'tax'][] = self::taxShare((int)$t['paid'], $free ? $t['base'] : $t['tax'], $t['gross_total']);
+		}
 		foreach ($this->payments->findPaidInWithDocument($companyId, $year) as $p) {
 			$sign = $p['type'] === 'credit_note' ? -1 : 1;
 			$amount = $sign * $p['amount'];
-			$tax = self::taxShare($amount, $p['tax_total'], $p['gross_total']);
-			$income['net'] += $amount - $tax;
-			$income['tax'] += $tax;
-			$income['gross'] += $amount;
-			$income['count']++;
-			$entries[] = ['date' => $p['paid_on'], 'kind' => 'income', 'reference' => (string)$p['number'], 'category' => '',
-				'field' => $rules['incomeField'], 'net' => $amount - $tax, 'tax' => $tax, 'amount' => $gross ? $amount : $amount - $tax];
+			$tax = $sign * array_sum($split[$p['id']]['tax'] ?? []);
+			// Without any VAT all of it is tax-free, whatever the rounding says
+			$taxFree = isset($split[$p['id']]['tax']) ? $sign * array_sum($split[$p['id']]['free'] ?? []) : $amount;
+			$add($p['paid_on'], (string)$p['number'], $amount - $tax - $taxFree, $taxFree, $tax);
+		}
+
+		// Cash book: income without an invoice, differences of cash counts
+		$shortages = [];
+		foreach ($this->cashEntries->findProfitAndLoss($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)) as $e) {
+			$amount = $e->getAmount();
+			$incoming = ($amount > 0) !== ($e->getReversesId() !== null);
+			if ($e->getType() === CashTypes::DIFFERENCE && !$incoming) {
+				$shortages[] = ['date' => $e->getEntryDate(), 'reference' => $e->getNumber() . ' ' . $e->getText(), 'amount' => -$amount];
+				continue;
+			}
+			$tax = array_sum(array_column($e->taxRows(), 'tax'));
+			$taxed = array_sum(array_column(array_filter($e->taxRows(), static fn (array $r): bool => $r['rate_e6'] > 0), 'net'));
+			$add($e->getEntryDate(), $e->getNumber() . ' ' . $e->getText(), $taxed, $amount - $tax - $taxed, $tax);
 		}
 
 		$depreciation = $this->assets->forCashBasis($companyId, $year);
@@ -110,6 +146,13 @@ class CashBasisService {
 					'reference' => trim($expense->getNumber() . ' ' . $expense->getSupplierName()), 'category' => $key,
 					'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => $deductible, 'amount' => $gross ? $amount + $deductible : $amount];
 			}
+		}
+		foreach ($shortages as $s) {
+			$categories['other'] ??= ['category' => 'other', 'label' => ExpenseCategories::label('other'), 'field' => $fields['other'] ?? '', 'amount' => 0, 'count' => 0];
+			$categories['other']['amount'] += $s['amount'];
+			$categories['other']['count']++;
+			$entries[] = ['date' => $s['date'], 'kind' => 'expense', 'reference' => $s['reference'], 'category' => 'other',
+				'field' => $fields['other'] ?? '', 'net' => $s['amount'], 'tax' => 0, 'amount' => $s['amount']];
 		}
 		foreach ($depreciation['entries'] as ['asset' => $asset, 'amount' => $amount]) {
 			$key = $asset->getCategory();

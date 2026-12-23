@@ -107,6 +107,35 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/**
+	 * Booked expenses paid in cash in [from, to), reversals included, for
+	 * the start of a cash book.
+	 *
+	 * @return list<Expense>
+	 */
+	public function findCashBetween(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($qb->expr()->eq('payment_method', $qb->createNamedParameter('cash')))
+			->andWhere($qb->expr()->gte('paid_on', $qb->createNamedParameter($from)))
+			->andWhere($qb->expr()->lt('paid_on', $qb->createNamedParameter($to)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	public function findReversalOf(int $companyId, int $expenseId): ?Expense {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('reverses_id', $qb->createNamedParameter($expenseId, IQueryBuilder::PARAM_INT)))
+			->setMaxResults(1);
+		return $this->findEntities($qb)[0] ?? null;
+	}
+
 	public function countReversals(int $companyId, int $expenseId): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select($qb->func()->count('*', 'n'))

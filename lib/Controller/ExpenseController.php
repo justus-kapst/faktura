@@ -134,9 +134,9 @@ class ExpenseController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/expenses/{id}/reverse')]
-	public function reverse(int $companyId, int $id, ?string $date = null): Response {
-		return $this->handle(function () use ($companyId, $id, $date): array {
-			$reversal = $this->expenses->reverse($this->userId(), $companyId, $id, $date ?: null);
+	public function reverse(int $companyId, int $id, ?string $date = null, ?string $reason = null): Response {
+		return $this->handle(function () use ($companyId, $id, $date, $reason): array {
+			$reversal = $this->expenses->reverse($this->userId(), $companyId, $id, $date ?: null, $reason ?: null);
 			return $this->expenses->get($this->userId(), $companyId, (int)$reversal->getId());
 		}, Http::STATUS_CREATED);
 	}
