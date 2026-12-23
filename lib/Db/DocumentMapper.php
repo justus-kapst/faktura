@@ -37,7 +37,7 @@ class DocumentMapper extends CompanyScopedMapper {
 	 * @param list<string> $types
 	 * @return list<Document>
 	 */
-	public function search(int $companyId, array $types, ?string $status, ?int $customerId, int $limit = 200, int $offset = 0): array {
+	public function search(int $companyId, array $types, ?string $status, ?int $customerId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')
 			->from($this->getTableName())
@@ -51,9 +51,7 @@ class DocumentMapper extends CompanyScopedMapper {
 		if ($customerId !== null) {
 			$qb->andWhere($qb->expr()->eq('customer_id', $qb->createNamedParameter($customerId, IQueryBuilder::PARAM_INT)));
 		}
-		$qb->orderBy('created_at', 'DESC')->addOrderBy('id', 'DESC')
-			->setMaxResults($limit)
-			->setFirstResult($offset);
+		$qb->orderBy('created_at', 'DESC')->addOrderBy('id', 'DESC');
 		return $this->findEntities($qb);
 	}
 

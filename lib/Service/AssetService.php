@@ -361,6 +361,6 @@ class AssetService {
 	}
 
 	private static function isDate(string $value): bool {
-		return (DateTimeImmutable::createFromFormat('!Y-m-d', $value)?->format('Y-m-d') ?? '') === $value;
+		return (DateTimeImmutable::createFromFormat('!Y-m-d', $value) ?: null)?->format('Y-m-d') === $value;
 	}
 }

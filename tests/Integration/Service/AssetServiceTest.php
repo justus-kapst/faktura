@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Backup\BackupTables;
+use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AnnualReportService;
 use OCA\Faktura\Service\AssetService;
@@ -89,6 +90,35 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame(['cost' => 180000, 'opening' => 150000, 'amount' => 60000, 'deductible' => 60000, 'closing' => 90000], $register['totals']);
 		self::assertSame(100000, $register['rules']['lowValueLimit']);
 		self::assertNull(Server::get(AuditLogService::class)->verify($this->companyId));
+	}
+
+	public function testExpenseOfAnAssetCannotBeReversed(): void {
+		$this->bookLaptop();
+		$candidate = $this->assets->candidates(self::USER, $this->companyId)[0];
+		$asset = $this->assets->create(self::USER, $this->companyId, [
+			'name' => 'Laptop', 'acquiredOn' => '2026-08-20', 'cost' => '1800', 'usefulLifeYears' => 3, 'method' => 'linear',
+			'expenseLineId' => $candidate['expenseLineId'],
+		]);
+		$expenses = Server::get(ExpenseService::class);
+		try {
+			$expenses->reverse(self::USER, $this->companyId, $candidate['expenseId']);
+			self::fail('Expense of an asset reversed');
+		} catch (FinalizationException $e) {
+			self::assertSame('expense_asset', $e->reason);
+		}
+		$this->assets->delete(self::USER, $this->companyId, $asset['id']);
+		self::assertSame(-218400, $expenses->reverse(self::USER, $this->companyId, $candidate['expenseId'])->getGrossTotal());
+	}
+
+	public function testInvalidDateGivesAMessage(): void {
+		foreach (['20.08.2026', '2026-02-30', 'x'] as $date) {
+			try {
+				$this->assets->create(self::USER, $this->companyId, ['name' => 'Server', 'acquiredOn' => $date, 'cost' => '500', 'usefulLifeYears' => 3, 'method' => 'linear']);
+				self::fail('Accepted ' . $date);
+			} catch (ValidationException $e) {
+				self::assertArrayHasKey('acquiredOn', $e->errors);
+			}
+		}
 	}
 
 	public function testValidationAndPrivateShare(): void {
