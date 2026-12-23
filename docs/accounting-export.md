@@ -7,7 +7,7 @@ imports into their accounting software. Menu: **Accounting export**.
 |---|---|---|
 | DE | DATEV Buchungsstapel, EXTF version 700, format version 13 | `EXTF_Buchungsstapel_<year>-<period>.csv` |
 | AT | RZL "Datenimport Buchungen, Euro-Version mit Trennzeichen" | `RZL_Buchungen_<year>-<period>.txt` |
-| AT | BMD | postponed, needs the import specification |
+| AT | BMD | planned, needs the import specification |
 
 Period: one month, one quarter or the whole year. Every download is written
 to the audit log with its SHA-256.
@@ -98,7 +98,7 @@ change the settings.
 ## Open questions
 
 See ROADMAP.md, "Open tax / legal questions": accounts and keys to be agreed
-with the tax advisor; both formats still have to be tested with a real import.
+with the tax advisor; both formats have not been verified with a real import yet.
 
 ## Receipt images (DATEV)
 

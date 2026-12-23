@@ -86,7 +86,7 @@ class DocumentFinalizer {
 
 			$vat = $this->recalculate($document, $lines);
 			// Credit notes are exported as UNTDID 1001 type 381 with positive
-			// amounts; the type implies the sign (decision 2026-12-09). A
+			// amounts; the type implies the sign. A
 			// negative total is therefore never valid for either type.
 			if ($vat->getGrossTotal()->isNegative()) {
 				throw new FinalizationException('total', 'The total must not be negative. Use a credit note (with positive amounts) to correct an invoice.');

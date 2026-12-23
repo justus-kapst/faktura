@@ -1,7 +1,6 @@
 # Phase 2: expenses, cash-basis accounting, travel expenses
 
-Status: draft for implementation (2026-12-09). Tax points marked **review**
-are not verified with a tax advisor.
+Tax points marked **review** are not verified with a tax advisor.
 
 ## Goal
 
@@ -168,7 +167,7 @@ AT Kilometergeld EUR 0.50/km (since 2025), Tagesgeld EUR 30 per 24 h (since
 for commuting only), Verpflegungsmehraufwand EUR 14 / 28. A trip creates a
 booked expense in category `travel`.
 
-Implemented (2026-12-09): no separate trip table. The editor's "Add business
+Implementation: no separate trip table. The editor's "Add business
 trip" dialog sends departure, return, route, purpose and kilometres to
 `POST /companies/{id}/travel-allowance`; the country module computes the
 allowance and the lines (category `travel`, 0 % VAT, no input tax) are added

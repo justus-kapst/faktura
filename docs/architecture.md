@@ -199,7 +199,7 @@ scoped libraries and validating it with Mustang.
   (e.g. `Buchhaltung/Faktura`). All members of the team folder's group then
   see the archive; Nextcloud's permissions/ACL of the team folder decide who
   may change or delete files, so give members read-only access there.
-  Not yet tested with the app installed.
+  This setup has not been verified with the Group folders app installed yet.
 - When a Nextcloud user is deleted (`UserDeletedEvent`), their memberships are
   removed. Nextcloud deletes their files too, so before deleting the archive
   user, hand the archive over and move the files

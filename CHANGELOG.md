@@ -57,7 +57,7 @@ Thanks to @justus-kapst for the fixes in this release.
 
 ## [0.7.0] - 2026-12-21
 
-Note: reading receipts with AI was tested with a small local model through the Nextcloud Assistant, but not yet with a real Claude API key.
+Note: reading receipts with AI is experimental. It was verified with a small local model through the Nextcloud Assistant; the direct connection to the Claude API has not been verified with a real API key yet.
 
 ### Added
 - Automatic dunning (Company settings → Payment reminders, off by default): once a day Faktura checks which overdue invoices are due for their next reminder. "Propose" lists them under Overdue for approval ("Approve and send", "Approve and send all") with a notification; "Send automatically" issues and e-mails them with the invoice attached and a copy to the company address, followed by a summary notification. Settings: up to which level it runs (e.g. the final reminder stays manual) and from which hour. A reminder is only automatic after the waiting days of its level and the payment deadline of the previous reminder, never for direct-debit invoices, for invoices marked "Do not remind automatically" (new, per invoice under Overdue) or for customers without e-mail address, and the highest level is not repeated. Automatic reminders charge fees and interest only to business customers. Nothing is sent without a mail server or while the bank sync has not fetched for two days. `occ faktura:dunning:run` runs it at once. See docs/dunning.md.

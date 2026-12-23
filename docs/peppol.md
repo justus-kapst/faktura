@@ -1,9 +1,8 @@
 # UBL and Peppol
 
-Decision 2026-12-10 (see the evaluation document in the project): Faktura
-does not run its own Peppol access point. It produces the UBL format that
+Faktura does not run its own Peppol access point. It produces the UBL format that
 Peppol uses and lets the user download it. Sending through a third-party
-access point is added once a customer requires Peppol.
+access point can be added once there is demand.
 
 Peppol is not mandatory in Austria or Germany. Faktura already covers the
 existing obligations with ZUGFeRD, XRechnung (CII) and ebInterface.

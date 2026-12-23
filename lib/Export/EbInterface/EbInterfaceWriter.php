@@ -487,7 +487,7 @@ class EbInterfaceWriter {
 		if ($title !== null || $document->getType() !== 'credit_note') {
 			return $title;
 		}
-		// Never "Gutschrift": in VAT law that means self-billing (decision 2026-12-09)
+		// Never "Gutschrift": in VAT law that means self-billing
 		return $language === 'de' ? 'Rechnungskorrektur' : 'Invoice correction';
 	}
 
