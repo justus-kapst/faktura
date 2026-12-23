@@ -1585,6 +1585,8 @@ T = {
  "Open, all years": "Offen, alle Jahre",
  "Invoiced in all years (net)": "Fakturiert in allen Jahren (netto)",
  "Invoices of all years are shown here, whatever year is chosen.": "Hier werden Rechnungen aller Jahre angezeigt, unabhängig vom gewählten Jahr.",
+ "The bank has more transactions than can be fetched at once. Reduce \"First fetch: days back\" in the bank sync settings.": "Die Bank hat mehr Umsätze, als auf einmal abgerufen werden können. Bitte in den Einstellungen des Bankabgleichs den Wert für „Erster Abruf: Tage zurück“ verringern.",
+ "The bank has returned a direct debit of this file, so it was collected and cannot be cancelled.": "Die Bank hat eine Lastschrift dieser Datei zurückgegeben. Die Datei wurde also eingezogen und kann nicht mehr storniert werden.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

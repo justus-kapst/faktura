@@ -16,7 +16,8 @@ namespace OCA\Faktura\Payment\Matching;
  *    (references, end-to-end id):
  *    - amount equals the open amount: booked;
  *    - amount is lower and the full number (with prefix) was found:
- *      booked as partial payment;
+ *      booked as partial payment; a number without letters ("1001") may
+ *      be anything, so the payer has to fit as well;
  *    - more than the open amount: left for review.
  * 2. The numbers of several open invoices are in the reference and their
  *    open amounts add up to the amount exactly: booked on all of them.
@@ -61,7 +62,8 @@ final class AutoBookPolicy {
 			if (in_array('amount_exact', $p->reasons, true)) {
 				return ['proposal' => $p, 'rule' => self::RULE_NUMBER];
 			}
-			if (in_array('amount_partial', $p->reasons, true) && in_array('number', $p->reasons, true)) {
+			if (in_array('amount_partial', $p->reasons, true) && in_array('number', $p->reasons, true)
+				&& (preg_match('/\pL/u', $p->allocations[0]->item->documentNumber) === 1 || array_intersect(['iban', 'name'], $p->reasons) !== [])) {
 				return ['proposal' => $p, 'rule' => self::RULE_PARTIAL];
 			}
 			return null;

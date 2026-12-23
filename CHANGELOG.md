@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Refunds of a credit note can be recorded at the credit note.
 - Income without VAT is shown separately: field 48 (DE) or KZ 020 (AT) in the VAT return, income at the German zero rate (§ 12 Abs. 3 UStG, e.g. photovoltaics) in field 87, and in the Anlage EÜR in the field for tax-free income instead of the one for income subject to VAT. For this, the VAT of a payment is split per rate in the cash-basis summary, rounded as in the VAT return.
 - Invoice list: "Open", "Of which overdue" and the filters of the same name count the invoices of all years. The chosen year applies to the rest of the list.
+- Bank sync: a partial payment is booked by a number without letters (such as 1001) only if the payer fits too. Before, a customer number could be taken for an invoice.
 
 ### Fixed
 - Requests that store files at the same moment (e.g. several receipts recorded by an automation) no longer fail with "locked", and two companies with the same archive folder and the same file name can no longer overwrite each other's file.
@@ -24,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Accounting export to EKR: revenue with 4.9 % VAT has an account of its own.
 - Negative lines (discounts) had two minus signs on credit notes, and a negative price in e-invoices, which is not allowed there. The e-invoice now has a negative quantity instead.
 - Invoice list: a late answer no longer shows the entries of another year or filter.
+- SEPA: "Book as paid" leaves out returned direct debits, and a file with a return can no longer be cancelled.
+- SEPA: invoices to be paid by transfer are now refused on the server as well when a direct debit file is created.
+- Bank: equal transactions on two own accounts (such as the same monthly fee), or with a placeholder like NONREF as bank reference, were skipped as duplicates. They are now imported.
+- CSV import: amounts that do not fit the chosen separators are refused instead of being read 100 times too high; amounts with a currency sign no longer lead to the wrong separators, and two-digit years are refused in a four-digit format.
+- Bank sync: if the bank has more transactions than can be fetched, the sync reports an error instead of leaving some out silently.
 
 ## [0.7.2] - 2026-12-23
 

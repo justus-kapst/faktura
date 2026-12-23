@@ -36,6 +36,28 @@ final class CsvStatementParserTest extends TestCase {
 		self::assertSame($expected, CsvValueParser::amount($raw, 'EUR', $dec, $thousands)->getMinor());
 	}
 
+	/** The mapping has the wrong separators: refused instead of 100 times too much. */
+	#[DataProvider('otherSeparatorsProvider')]
+	public function testRejectsAmountsOfAnotherFormat(string $raw, string $dec, string $thousands): void {
+		$this->expectException(InvalidArgumentException::class);
+		CsvValueParser::amount($raw, 'EUR', $dec, $thousands);
+	}
+
+	/** @return array<string, array{string, string, string}> */
+	public static function otherSeparatorsProvider(): array {
+		return [
+			'decimal point' => ['1234.56', ',', '.'],
+			'decimal comma' => ['12,50', '.', ','],
+			'english thousands' => ['1,234.56', ',', '.'],
+			'group too short' => ['1.23,45', ',', '.'],
+		];
+	}
+
+	public function testRejectsTwoDigitYearInAFourDigitFormat(): void {
+		$this->expectException(InvalidArgumentException::class);
+		CsvValueParser::date('01.02.26', 'd.m.Y');
+	}
+
 	public function testRejectsGarbageAmount(): void {
 		$this->expectException(InvalidArgumentException::class);
 		CsvValueParser::amount('12,3,4', 'EUR', ',', '.');

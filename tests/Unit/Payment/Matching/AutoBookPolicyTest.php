@@ -85,4 +85,12 @@ final class AutoBookPolicyTest extends TestCase {
 	public function testOutgoingMoneyIsNotBookedOnInvoices(): void {
 		self::assertNull(self::decide(self::tx(-11900, 'RE-2026-0012'), [self::item(1, 'RE-2026-0012', 11900)]));
 	}
+
+	public function testPartialPaymentByAPlainNumberNeedsThePayer(): void {
+		$items = [self::item(1, '1001', 50000, 'Meier AG', [self::IBAN])];
+		self::assertNull(self::decide(self::tx(10000, 'Kundennummer 1001 Abschlag', 'Fremd GmbH'), $items));
+		self::assertSame('number_partial', self::decide(self::tx(10000, 'Abschlag 1001', 'Meier AG'), $items)['rule'] ?? null);
+		self::assertSame('number_partial', self::decide(self::tx(10000, 'Abschlag 1001', null, self::IBAN), $items)['rule'] ?? null);
+		self::assertSame('number', self::decide(self::tx(50000, 'Rechnung 1001', 'Fremd GmbH'), $items)['rule'] ?? null);
+	}
 }

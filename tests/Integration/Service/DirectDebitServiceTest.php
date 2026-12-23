@@ -509,4 +509,50 @@ final class DirectDebitServiceTest extends TestCase {
 			self::assertSame('The bank account is archived', $e->errors['bankAccountId']);
 		}
 	}
+
+	public function testBookAsPaidLeavesReturnedInvoicesOpen(): void {
+		$this->mandate();
+		$first = $this->invoice('10');
+		$this->debits->markPaid(self::USER, $this->companyId, $this->collect($first)['id'], []);
+		$a = $this->invoice('100');
+		$b = $this->invoice('50');
+		$run = $this->collect($a, $b);
+		$bank = Server::get(BankImportService::class);
+		// The bank shows the file as one amount; the return comes before "Book as paid"
+		$bank->import(self::USER, $this->companyId, 'a.xml', self::statement(['2026-12-12', '120.00', 'DBIT', $run['e2e'], 'RUECKLASTSCHRIFT']));
+
+		// The bank collected the file, so it cannot be cancelled any more
+		try {
+			$this->debits->cancel(self::USER, $this->companyId, $run['id']);
+			self::fail('File with a return cancelled');
+		} catch (FinalizationException $e) {
+			self::assertSame('sepa_run_returned', $e->reason);
+		}
+
+		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
+		self::assertSame('paid', $this->reload($b)->getPaymentStatus());
+	}
+
+	/** @return array{id: int, e2e: string} */
+	private function collect(Document ...$documents): array {
+		$run = $this->debits->create(self::USER, $this->companyId, [
+			'documentIds' => array_map(static fn (Document $d) => $d->getId(), $documents), 'collectionDate' => self::businessDay(3),
+		]);
+		return ['id' => (int)$run['id'], 'e2e' => $run['items'][0]['endToEndId']];
+	}
+
+	/** CAMT statement with several entries [date, amount, CRDT|DBIT, EndToEndId, text], in this order. */
+	private static function statement(array ...$rows): string {
+		$entries = '';
+		foreach ($rows as [$date, $amount, $sign, $e2e, $text]) {
+			$ref = substr(md5($date . $amount . $sign . $e2e . $text), 0, 12);
+			$entries .= "<Ntry><Amt Ccy=\"EUR\">$amount</Amt><CdtDbtInd>$sign</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>$date</Dt></BookgDt>"
+				. "<AcctSvcrRef>$ref</AcctSvcrRef><BkTxCd/><NtryDtls><TxDtls><Refs><EndToEndId>$e2e</EndToEndId></Refs>"
+				. "<RmtInf><Ustrd>$text</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>";
+		}
+		return '<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>'
+			. '<GrpHdr><MsgId>1</MsgId><CreDtTm>2026-12-09T00:00:00</CreDtTm></GrpHdr><Stmt><Id>1</Id>'
+			. '<Acct><Id><IBAN>AT611904300234573201</IBAN></Id></Acct>' . $entries . '</Stmt></BkToCstmrStmt></Document>';
+	}
 }

@@ -95,7 +95,10 @@ export function guessFormats(dates, amounts) {
 	} else if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(date)) {
 		dateFormat = dates.some((d) => Number(d.split('/')[1]) > 12) ? 'm/d/Y' : 'd/m/Y'
 	}
-	const commaDecimal = amounts.some((a) => /,\d{1,2}-?$/.test(a.trim()))
+	// Without currency and sign; "1.500" can only be a thousand and a half
+	const numbers = amounts.map((a) => a.replace(/[^\d.,]/g, ''))
+	const commaDecimal = numbers.some((a) => /,\d{1,2}$/.test(a))
+		|| (!numbers.some((a) => /\.\d{1,2}$/.test(a)) && numbers.some((a) => /^\d{1,3}(\.\d{3})+$/.test(a)))
 	return { dateFormat, decimalSeparator: commaDecimal ? ',' : '.', thousandsSeparator: commaDecimal ? '.' : ',' }
 }
 

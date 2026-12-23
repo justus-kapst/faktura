@@ -35,6 +35,18 @@ describe('guessFormats', () => {
 		expect(guessFormats(['2026-12-08'], ['-12.50'])).toEqual({ dateFormat: 'Y-m-d', decimalSeparator: '.', thousandsSeparator: ',' })
 	})
 
+	it('ignores currency signs behind the amount', () => {
+		for (const amount of ['12,50 €', '1.234,56 EUR', 'EUR 7,00', '12,50-']) {
+			expect(guessFormats(['08.12.2026'], [amount]).decimalSeparator).toBe(',')
+		}
+		expect(guessFormats(['2026-12-08'], ['12.50 EUR']).decimalSeparator).toBe('.')
+	})
+
+	it('takes three digits after the only point as thousands', () => {
+		expect(guessFormats(['08.12.2026'], ['1.500']).decimalSeparator).toBe(',')
+		expect(guessFormats(['08.12.2026'], ['1,500']).decimalSeparator).toBe('.')
+	})
+
 	it('detects US dates', () => {
 		expect(guessFormats(['12/08/2026', '12/24/2026'], ['1.00']).dateFormat).toBe('m/d/Y')
 	})

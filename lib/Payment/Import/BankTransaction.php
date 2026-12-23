@@ -57,10 +57,11 @@ final class BankTransaction {
 	/**
 	 * Stable fingerprint for duplicate detection when the same period is
 	 * imported twice (e.g. overlapping CSV exports). Uses the bank reference
-	 * if there is one, otherwise the content.
+	 * if there is one, otherwise the content. Placeholders some banks send
+	 * instead of a reference (also numbered per batch part) are none.
 	 */
 	public function fingerprint(): string {
-		if ($this->bankReference !== null && $this->bankReference !== '') {
+		if ($this->bankReference !== null && $this->bankReference !== '' && !preg_match('#^(NONREF|NOTPROVIDED)(/\d+)?$#i', $this->bankReference)) {
 			return hash('sha256', $this->source . "\n" . $this->bankReference);
 		}
 		return hash('sha256', implode("\n", [
