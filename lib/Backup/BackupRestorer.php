@@ -223,9 +223,9 @@ class BackupRestorer {
 						}
 						$row['enabled'] = false;
 						$row['running_since'] = null;
-						if (!$this->users->userExists((string)$row['user_id'])) {
-							$row['user_id'] = $userId;
-						}
+						// A folder source reads the files of its user. The backup is an uploaded
+						// file, so it must not name anybody but the user who restores it.
+						$row['user_id'] = $userId;
 						break;
 					case 'faktura_bank_connections':
 						// Without session (not in the backup) the bank has to be connected again

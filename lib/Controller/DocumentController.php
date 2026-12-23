@@ -209,6 +209,8 @@ class DocumentController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/documents/{id}/xml')]
 	public function xml(int $companyId, int $id): Response {
 		return $this->handle(function () use ($companyId, $id): Response {
+			// get() checks that the user is a member of the company; export() does not
+			$this->documents->get($this->userId(), $companyId, $id);
 			$file = $this->export->export($companyId, $id, $this->userId())['xml'];
 			return self::fileResponse($file->getContent(), $file->getName(), 'application/xml', true);
 		});

@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
+### Security
+- Downloading the e-invoice XML of a document did not check that the user is a member of the company. Any user of the same Nextcloud who may use Faktura could download the XML of finalized invoices and credit notes of other companies (customer, amounts, IBAN). Affects all versions up to 0.7.0.
+- Restoring a manipulated backup could set up a receipt inbox folder that reads PDF, XML and image files of another user of the same Nextcloud. Restored receipt inbox sources now always belong to the user who restores the backup. Affects 0.6.0 to 0.7.0.
+
 ## [0.7.0] - 2026-12-21
 
 Note: reading receipts with AI was tested with a small local model through the Nextcloud Assistant, but not yet with a real Claude API key.
