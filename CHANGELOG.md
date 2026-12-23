@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Invoice list: "Open", "Of which overdue" and the filters of the same name count the invoices of all years. The chosen year applies to the rest of the list.
+
+### Fixed
+- Invoice list: a late answer no longer shows the entries of another year or filter.
+
 ## [0.7.2] - 2026-12-23
 
 Thanks to @justus-kapst for the fixes in this release.
