@@ -33,6 +33,18 @@ export function companyCountryOptions() {
 }
 
 /**
+ * Country preselected for a new company. The language does not tell: "Deutsch"
+ * is used in both countries, and Nextcloud takes it as the region if none is
+ * set. The time zone of the device does.
+ *
+ * @return {string} country code
+ */
+export function defaultCompanyCountry() {
+	const { timeZone } = new Intl.DateTimeFormat().resolvedOptions()
+	return ['Europe/Berlin', 'Europe/Busingen'].includes(timeZone) ? 'DE' : 'AT'
+}
+
+/**
  *
  */
 export function companyFields() {

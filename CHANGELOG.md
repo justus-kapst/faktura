@@ -37,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Direct debits: "Book as paid" books the invoices the bank has collected by then. Those collected later stay open until the file is booked again. Before, all were booked at once, also with a date in the future. A file that is partly booked this way can no longer be cancelled.
 - Reversals dated before the receipt date of the expense count on the receipt date now, in the VAT return and in the accounting export. **If you have such a reversal**, both months show other figures than before: please compare them with the returns you filed and tell your tax advisor.
 - A reversed expense says "Reversed" when it is opened, with a link to its reversal, and no longer offers "Reverse". The reversal links back.
-- Setting up a company: Germany is preselected when the language settings are those of Germany, also with plain "German".
+- Setting up a company: Germany is preselected when the device is set to the German time zone, otherwise Austria.
 - API and MCP: amounts of expenses, fixed costs, fixed assets, reminder fees and bank assignments with more than two decimal places are refused, also "1.200", which was taken as 1.20.
 
 ### Fixed
