@@ -14,6 +14,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AssetService;
+use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CompanyService;
@@ -91,10 +92,10 @@ final class ReportsAgreementTest extends TestCase {
 	}
 
 	/** @param array<string, mixed> $line */
-	private function expense(array $line, ?string $date = null): int {
+	private function expense(array $line, ?string $date = null, array $supplier = []): int {
 		$expenses = Server::get(ExpenseService::class);
 		$date ??= $this->today;
-		$e = $expenses->create(self::USER, $this->companyId, ['supplierName' => 'Händler', 'receiptDate' => $date, 'paidOn' => $date, 'lines' => [$line + ['vatRate' => '19']]]);
+		$e = $expenses->create(self::USER, $this->companyId, $supplier + ['supplierName' => 'Händler', 'receiptDate' => $date, 'paidOn' => $date, 'lines' => [$line + ['vatRate' => '19']]]);
 		return (int)$expenses->book(self::USER, $this->companyId, (int)$e->getId())->getId();
 	}
 
@@ -446,5 +447,100 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame($late, Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $month)['late']['records']);
 		$export->export(self::USER, $this->companyId, 'datev', $year, $month);
 		self::assertSame([], $export->preview(self::USER, $this->companyId, 'datev', $year, $month)['late']['records']);
+	}
+
+	/** The tax advisor still has it in the file. */
+	public function testAPaymentDeletedAfterTheExportIsListed(): void {
+		$date = date('Y-m-15', (int)strtotime('first day of last month'));
+		[$year, $month] = [(int)substr($date, 0, 4), substr($date, 5, 2)];
+		$export = Server::get(AccountingExportService::class);
+		$payments = Server::get(PaymentService::class);
+		$late = fn (): array => $export->preview(self::USER, $this->companyId, 'datev', $year, $month)['late']['records'];
+		$customer = $this->customer('DE');
+		$invoice = $this->document($customer, [['100', 'standard']]);
+		$credit = $this->document($customer, [['100', 'standard']], ['type' => 'credit_note', 'referencedDocumentId' => $invoice]);
+		$paid = $payments->add(self::USER, $this->companyId, $invoice, ['amount' => '119', 'paidOn' => $date]);
+		$refund = $payments->add(self::USER, $this->companyId, $credit, ['amount' => '19', 'paidOn' => $date]);
+		$other = $payments->add(self::USER, $this->companyId, $credit, ['amount' => '1', 'paidOn' => $this->today]);
+		$export->export(self::USER, $this->companyId, 'datev', $year, $month);
+		sleep(2);
+		// Recorded and deleted since: the file never had it. Of another month: not in this file.
+		$new = $payments->add(self::USER, $this->companyId, $credit, ['amount' => '2', 'paidOn' => $date]);
+		foreach ([$new, $other] as $p) {
+			$payments->delete(self::USER, $this->companyId, (int)$p->getId());
+		}
+		self::assertSame([], $late());
+		// A restored backup gives the payments new ids; the log keeps the old ones
+		$db = Server::get(IDBConnection::class);
+		$db->beginTransaction();
+		Server::get(AuditLogService::class)->record($this->companyId, self::USER, 'document', $credit, 'payment', ['payment_id' => (int)$refund->getId(), 'amount' => 1900, 'paid_on' => $date]);
+		$db->commit();
+
+		foreach ([$paid, $refund] as $p) {
+			$payments->delete(self::USER, $this->companyId, (int)$p->getId());
+		}
+		self::assertEqualsCanonicalizing([['payment_deleted', $date, -11900], ['payment_deleted', $date, 1900]], array_map(static fn (array $r): array => [$r['kind'], $r['date'], $r['amount']], $late()));
+		// The VAT of this company depends on payments
+		self::assertSame($late(), Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $month)['late']['records']);
+		$export->export(self::USER, $this->companyId, 'datev', $year, $month);
+		self::assertSame([], $late());
+	}
+
+	/** With accrual taxation the VAT still follows the payments of a down payment and cash discounts. */
+	public function testDownPaymentOnThePersonalAccountAndDeletedAfterTheExport(): void {
+		$date = date('Y-m-15', (int)strtotime('first day of last month'));
+		[$year, $month] = [(int)substr($date, 0, 4), substr($date, 5, 2)];
+		$documents = Server::get(DocumentService::class);
+		$payments = Server::get(PaymentService::class);
+		$export = Server::get(AccountingExportService::class);
+		$this->change(static fn ($c) => $c->setVatCashBasis(false));
+		$export->updateSettings(self::USER, $this->companyId, ['chart' => 'SKR03', 'consultantNumber' => '1001', 'clientNumber' => '1', 'personalDebtors' => true, 'firstDebtorAccount' => '10001']);
+		$customer = $this->customer('DE');
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $customer, 'lines' => [
+			['name' => 'Arbeit', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard'],
+		]]);
+		$down = $documents->downPayment(self::USER, $this->companyId, (int)$quote->getId(), ['percent' => '30']);
+		$documents->finalize(self::USER, $this->companyId, (int)$down->getId());
+		$downPaid = $payments->add(self::USER, $this->companyId, (int)$down->getId(), ['amount' => '357', 'paidOn' => $date]);
+		$file = $export->export(self::USER, $this->companyId, 'datev', $year, $month);
+		self::assertSame(2, $file['count'], 'the payment and its revenue');
+		self::assertSame(2, substr_count($file['content'], '10001'), 'both on the account of the customer');
+
+		// An ordinary payment does not change this VAT return, a discount does
+		$ordinary = $this->document($customer, [['100', 'standard']]);
+		$discounted = $this->document($customer, [['100', 'standard']], ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => 14]);
+		$paid = [
+			$payments->add(self::USER, $this->companyId, $ordinary, ['amount' => '119', 'paidOn' => $date]),
+			$payments->add(self::USER, $this->companyId, $discounted, ['amount' => '116.62', 'paidOn' => $date, 'withDiscount' => true]),
+		];
+		$export->export(self::USER, $this->companyId, 'datev', $year, $month);
+		sleep(2);
+		$late = fn (): array => array_map(static fn (array $r): array => [$r['kind'], $r['amount']], Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $month)['late']['records']);
+		self::assertSame([], $late());
+		foreach ([$downPaid, ...$paid] as $p) {
+			$payments->delete(self::USER, $this->companyId, (int)$p->getId());
+		}
+		self::assertEqualsCanonicalizing([['payment_deleted', -35700], ['payment_deleted', -238]], $late());
+		$payments->add(self::USER, $this->companyId, (int)$down->getId(), ['amount' => '100', 'paidOn' => $date]);
+		$payments->add(self::USER, $this->companyId, $ordinary, ['amount' => '100', 'paidOn' => $date]);
+		self::assertEqualsCanonicalizing([['payment_deleted', -35700], ['payment_deleted', -238], ['payment', 10000]], $late());
+	}
+
+	public function testPurchasesWithoutVatThatMayBeReverseChargeAreReported(): void {
+		$service = ['category' => 'telecom', 'amount' => '50', 'vatRate' => '0'];
+		$expected = [
+			$this->expense($service, null, ['supplierName' => 'Cloud Ltd', 'supplierVatId' => 'IE6388047V']),
+			$this->expense($service, null, ['supplierName' => 'Hosting Inc.', 'supplierCountry' => 'US']),
+			$this->expense(['category' => 'subcontractors'] + $service, null, ['supplierName' => 'Trockenbau', 'supplierVatId' => 'DE123456789']),
+			// The scan takes the country from the address of a branch
+			$this->expense($service, null, ['supplierName' => 'Ads Ltd', 'supplierCountry' => 'DE', 'supplierVatId' => 'IE6388047V']),
+		];
+		$this->expense($service, null, ['supplierName' => 'Post', 'supplierCountry' => 'DE']);
+		$this->expense($service);
+		$this->expense(['category' => 'subcontractors', 'amount' => '119']);
+		$this->expense(['vatRate' => '20'] + $service, null, ['supplierName' => 'Hotel Wien', 'supplierCountry' => 'AT']);
+		$numbers = array_map(fn (int $id): string => (string)Server::get(ExpenseService::class)->get(self::USER, $this->companyId, $id)['expense']->getNumber(), $expected);
+		$reported = array_column(array_filter($this->warnings(), static fn (array $w): bool => $w['code'] === 'reverse_charge'), 'document');
+		self::assertSame([$numbers[0] . ' (Cloud Ltd)', $numbers[1] . ' (Hosting Inc.)', $numbers[2] . ' (Trockenbau)', $numbers[3] . ' (Ads Ltd)'], $reported);
 	}
 }

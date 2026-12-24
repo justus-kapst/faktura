@@ -63,7 +63,7 @@
 						</template>
 						{{ running ? t('faktura', 'Backing up') : t('faktura', 'Back up now to {folder}', { folder: data.targetFolder }) }}
 					</NcButton>
-					<NcButton :href="downloadUrl" :disabled="busy">
+					<NcButton :href="busy ? undefined : downloadUrl" :disabled="busy">
 						<template #icon>
 							<NcIconSvgWrapper :path="mdiDownload" />
 						</template>

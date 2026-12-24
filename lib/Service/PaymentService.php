@@ -237,11 +237,13 @@ class PaymentService {
 				$this->payments->delete($discount);
 				$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
 					'payment_id' => $discount->getId(), 'amount' => $discount->getAmount(), 'paid_on' => substr($discount->getPaidOn(), 0, 10),
+					'method' => Payment::DISCOUNT, 'created_at' => $discount->getCreatedAt(),
 				]);
 			}
 			$this->payments->delete($payment);
 			$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
 				'payment_id' => $paymentId, 'amount' => $payment->getAmount(), 'paid_on' => substr($payment->getPaidOn(), 0, 10),
+				'method' => $payment->getMethod(), 'created_at' => $payment->getCreatedAt(),
 			]);
 			$this->recalculate($companyId, $payment->getDocumentId());
 		}, $this->db);

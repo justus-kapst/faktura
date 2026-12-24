@@ -14,7 +14,8 @@
 			</NcNoteCard>
 			<template v-else>
 				<p class="muted">
-					{{ t('faktura', 'Bookings of issued invoices and credit notes, booked expenses and received payments for your tax advisor. Customers are booked on one collective debtor account.') }}
+					{{ t('faktura', 'Bookings of issued invoices and credit notes, booked expenses and received payments for your tax advisor.') }}
+					{{ data.settings.personalDebtors ? t('faktura', 'Each customer is booked on a debtor account of their own.') : t('faktura', 'Customers are booked on one collective debtor account.') }}
 				</p>
 				<div class="accounting__row">
 					<NcSelect
@@ -41,19 +42,20 @@
 						:reduce="(o) => o.value"
 						:clearable="false"
 						@update:modelValue="loadPreview" />
-					<NcButton variant="primary" :href="downloadUrl" :disabled="!preview || !preview.count || needsNumbers">
+					<!-- A link ignores "disabled", so there is only one when it can be used -->
+					<NcButton variant="primary" :href="canDownload ? downloadUrl : undefined" :disabled="!canDownload">
 						{{ t('faktura', 'Download {format}', { format: formatLabel(format) }) }}
 					</NcButton>
 					<NcButton
 						v-if="format === 'datev'"
-						:href="receiptsUrl"
-						:disabled="!preview || !preview.count || needsNumbers"
+						:href="canDownload ? receiptsUrl : undefined"
+						:disabled="!canDownload"
 						:title="t('faktura', 'ZIP with the booking file and the receipt images for DATEV Belegtransfer; the bookings link to their receipts')">
 						{{ t('faktura', 'Download with receipt images') }}
 					</NcButton>
 				</div>
 				<NcNoteCard v-if="needsNumbers" type="warning">
-					{{ t('faktura', 'DATEV needs the consultant and client number. Enter them in the settings below.') }}
+					{{ t('faktura', 'DATEV needs the consultant and client number. Enter them in the settings below and save.') }}
 				</NcNoteCard>
 				<p v-if="preview" class="muted">
 					{{ n('faktura', '%n booking from {from} to {to}', '%n bookings from {from} to {to}', preview.count, { from: formatDate(preview.from), to: formatDate(preview.until) }) }}
@@ -243,6 +245,7 @@ const creditors = ref([])
 
 const groups = computed(() => accountGroups(form.accounts, categories.value))
 const needsNumbers = computed(() => format.value === 'datev' && (!data.value?.settings.consultantNumber || !data.value?.settings.clientNumber))
+const canDownload = computed(() => !!preview.value?.count && !needsNumbers.value)
 const downloadUrl = computed(() => api.accounting.downloadUrl(props.companyId, format.value, year.value, period.value))
 const receiptsUrl = computed(() => api.accounting.downloadUrl(props.companyId, format.value, year.value, period.value, true))
 

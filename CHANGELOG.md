@@ -6,8 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- Accounting export: purchases without VAT from abroad or from subcontractors are listed as a warning, because the company may owe the VAT itself (reverse charge). "From abroad" means the country or the VAT ID entered for the supplier; without either Faktura cannot tell. Neither the file nor the VAT return shows this VAT. Before, nothing pointed it out.
+- Accounting export and VAT return: a payment that was deleted after the last export of the period is listed. Before, the tax advisor kept a payment that no longer existed in Faktura, and nobody was told.
+
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- Accounting export with personal debtor accounts: after restoring a backup, older invoices and payments were booked on the collective account or on the account of another customer. If you have restored a backup, please export the periods since then again and compare them.
+- Accounting export: the download buttons led to an error page while the consultant or client number was missing. Now they are disabled and it says that the numbers have to be saved. The backup download is disabled as well while a backup is running.
+- Accounting export: the text says whether customers have debtor accounts of their own.
 
 ## [0.11.0] - 2026-12-24
 

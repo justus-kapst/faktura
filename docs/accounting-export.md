@@ -42,9 +42,17 @@ A payment is always booked in full against the customer. If it exceeds the
 invoice, the excess has no VAT, stays open on the debtor account and is
 reported as a warning (`overpaid`).
 
+Reverse charge on purchases is not supported yet: the VAT the company owes
+itself is neither in this file nor in the VAT return. Purchases without VAT
+from a foreign supplier (country or VAT ID) or in the category
+"Subcontractors" are therefore reported as a warning (`reverse_charge`), so
+that the tax advisor can book it. If neither the country nor the VAT ID of the
+supplier is entered, a purchase from abroad is not recognised.
+
 Entries dated in a period but booked after the last export of that whole
 period are listed in the export view and in the VAT return view. The time of
-the export comes from the audit log. Payments deleted since are not listed.
+the export comes from the audit log. Payments that were in the export and
+were deleted since are listed too: the tax advisor still has them.
 
 Customers are booked on **one collective debtor account** by default. With
 "Personal debtor account per customer" each customer is booked on their own

@@ -24,10 +24,12 @@ use OCA\Faktura\Db\InboxSourceMapper;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BackupService;
 use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\DocumentService;
@@ -227,6 +229,32 @@ final class BackupRestoreTest extends TestCase {
 		$again = $this->restore($zip, self::OTHER);
 		self::assertSame('Faktura (wiederhergestellt)', $again['folder']);
 		self::assertNull(Server::get(AuditLogService::class)->verify($again['companyId']));
+	}
+
+	/** Customers get new ids, their debtor accounts and what is known about earlier exports stay. */
+	public function testTheAccountingExportOfARestoredBackupIsTheSame(): void {
+		$invoice = $this->finalizedInvoice();
+		$other = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Zweite GmbH', 'countryCode' => 'AT', 'street' => 'Weg 1', 'postalCode' => '1010', 'city' => 'Wien']);
+		$documents = Server::get(DocumentService::class);
+		$discounted = (int)$documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $other->getId(), 'issueDate' => '2026-12-10', 'discountPercent' => '2', 'discountDays' => 14,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'HUR', 'unitPrice' => '95', 'vatRateKey' => 'standard']],
+		])->getId();
+		$documents->finalize(self::USER, $this->companyId, $discounted);
+		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $discounted, ['amount' => '111.72', 'paidOn' => '2026-12-12', 'withDiscount' => true]);
+		Server::get(PaymentService::class)->record($this->companyId, $invoice->getId(), 5000, '2026-12-10', 'transfer', null, null, self::USER);
+		$service = Server::get(AccountingExportService::class);
+		$service->updateSettings(self::USER, $this->companyId, ['chart' => 'EKR', 'personalDebtors' => true, 'firstDebtorAccount' => '20001']);
+		$before = $service->export(self::USER, $this->companyId, 'rzl', 2026, '12');
+		self::assertStringContainsString('20001', $before['content']);
+		self::assertStringContainsString('20002', $before['content']);
+
+		$restored = $this->restore($this->backup(), self::USER)['companyId'];
+		$after = $service->export(self::USER, $restored, 'rzl', 2026, '12');
+		self::assertSame($before['content'], $after['content']);
+		// Two invoices, two payments and the cash discount
+		self::assertSame(5, $after['count']);
+		self::assertStringContainsString('Skonto', $after['content']);
 	}
 
 	/** A restored folder source must never read the files of the user it belonged to. */
