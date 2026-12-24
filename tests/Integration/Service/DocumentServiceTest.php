@@ -301,7 +301,7 @@ final class DocumentServiceTest extends TestCase {
 		}
 
 		$customers->update('alice', $company->getId(), $customer->getId(), [
-			'name' => 'Kunde GmbH', 'countryCode' => 'DE', 'city' => 'München', 'postalCode' => '80331', 'vatId' => 'DE123456789',
+			'name' => 'Kunde GmbH', 'countryCode' => 'DE', 'street' => 'Marienplatz 1', 'city' => 'München', 'postalCode' => '80331', 'vatId' => 'DE123456789',
 		]);
 		$final = $this->documents->finalize('alice', $company->getId(), $doc->getId());
 		self::assertSame('final', $final->getStatus());
