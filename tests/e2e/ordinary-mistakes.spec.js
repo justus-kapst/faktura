@@ -17,6 +17,7 @@ const lastMonth = iso(new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.
 const monthName = (month) => new Date(month + '-15').toLocaleDateString('de-AT', { month: 'long', year: 'numeric' })
 
 let companyId
+let companyName
 
 test.describe.configure({ mode: 'serial' })
 test.use({ actionTimeout: 15_000 })
@@ -60,9 +61,11 @@ async function chooseType(page, scope, name) {
 	await page.getByRole('option', { name }).click()
 }
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page }, testInfo) => {
 	if (!companyId) {
-		const company = await api(page, 'POST', '', { name: 'Kasse Alltag', countryCode: 'AT', vatId: 'ATU12345675', street: 'Ring 1', postalCode: '1010', city: 'Wien' })
+		// A retry starts over with a company of its own
+		companyName = 'Kasse Alltag' + (testInfo.retry ? ' ' + testInfo.retry : '')
+		const company = await api(page, 'POST', '', { name: companyName, countryCode: 'AT', vatId: 'ATU12345675', street: 'Ring 1', postalCode: '1010', city: 'Wien' })
 		companyId = company.id
 	}
 	await page.addInitScript((id) => localStorage.setItem('faktura.companyId', String(id)), companyId)
@@ -543,6 +546,8 @@ test('an invoice and a quote can be downloaded instead of sent', async ({ page }
 	await page.goto(app + '#/quotes/' + quote.id)
 	const button = page.getByRole('button', { name: 'PDF herunterladen' })
 	const question = dialog(page, 'Dieses Angebot herunterladen')
+	// The empty quote stays on screen until it may be left
+	await expect(page.getByText('Abholer GmbH').first()).toBeVisible()
 	await button.click()
 	await question.getByRole('button', { name: 'Abbrechen' }).click()
 	expect((await api(page, 'GET', `/${companyId}/documents/${quote.id}`)).status).toBe('draft')
@@ -632,17 +637,18 @@ test('an invoice dated in another year asks before it is finalized', async ({ pa
 	}
 })
 
-test('switching the company saves the open draft where it belongs and shows the list of the other company', async ({ page }) => {
-	const other = await api(page, 'POST', '', { name: 'Zweite Firma', countryCode: 'DE', street: 'Weg 2', postalCode: '10115', city: 'Berlin' })
+test('switching the company saves the open draft where it belongs and shows the list of the other company', async ({ page }, testInfo) => {
+	const otherName = 'Zweite Firma' + (testInfo.retry ? ' ' + testInfo.retry : '')
+	const other = await api(page, 'POST', '', { name: otherName, countryCode: 'DE', street: 'Weg 2', postalCode: '10115', city: 'Berlin' })
 	const draft = await api(page, 'POST', `/${companyId}/documents`, { type: 'invoice', lines: [{ name: 'Arbeit', quantity: '1', unitCode: 'C62', unitPrice: '100', vatRateKey: 'standard' }] })
 	const choose = async (name) => {
 		await page.getByRole('combobox', { name: 'Firma', exact: true }).click()
-		await page.getByRole('option', { name }).click()
+		await page.getByRole('option', { name, exact: true }).click()
 	}
 	await page.goto(app + '#/invoices/' + draft.id)
 	const price = page.getByRole('textbox', { name: 'Einzelpreis Zeile 1' })
 	await price.fill('1.500')
-	await choose('Zweite Firma')
+	await choose(otherName)
 	await expect(page.getByText('Noch keine Rechnungen')).toBeVisible()
 	await expect(page).toHaveURL(/#\/invoices$/)
 	expect((await api(page, 'GET', `/${companyId}/documents/${draft.id}`)).lines[0].unitPrice).toBe('1500')
@@ -652,20 +658,20 @@ test('switching the company saves the open draft where it belongs and shows the 
 	const supplier = page.getByRole('textbox', { name: 'Lieferant', exact: true })
 	await page.goto(app + '#/expenses/new')
 	await supplier.fill('Büro')
-	await choose('Kasse Alltag')
-	await expect(footer).toContainText('Kasse Alltag')
+	await choose(companyName)
+	await expect(footer).toContainText(companyName)
 	await expect(supplier).toHaveValue('Büro')
 	await page.getByRole('button', { name: 'Entwurf speichern' }).click()
 	await expect(page).toHaveURL(/#\/expenses\/\d+$/)
 
 	// Input that cannot be saved is asked about, and "Cancel" stays in the company
 	await supplier.fill('Büro & Co')
-	await choose('Zweite Firma')
+	await choose(otherName)
 	const question = dialog(page, 'Ohne Speichern verlassen')
 	await question.getByRole('button', { name: 'Abbrechen' }).click()
 	await expect(supplier).toHaveValue('Büro & Co')
-	await expect(footer).toContainText('Kasse Alltag')
-	await choose('Zweite Firma')
+	await expect(footer).toContainText(companyName)
+	await choose(otherName)
 	await question.getByRole('button', { name: 'Ohne Speichern verlassen' }).click()
 	await expect(page.getByText('Keine Ausgaben in diesem Jahr')).toBeVisible()
 	expect(await api(page, 'GET', `/${other.id}/expenses`)).toHaveLength(0)
