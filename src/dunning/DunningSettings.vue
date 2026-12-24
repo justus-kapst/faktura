@@ -143,6 +143,7 @@ import { api, errorText, hasFieldErrors } from '../api.js'
 import { formatDate, localToday } from '../documents.js'
 import { inputDecimal } from '../format.js'
 import { parseAmount, sendDecimal } from '../money.js'
+import { currentCompany } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
