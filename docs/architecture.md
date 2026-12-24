@@ -33,7 +33,7 @@ All tables are prefixed `faktura_`.
 | `articles` | Name, unit (UN/ECE Rec 20), unit price (`_e6`), VAT rate key |
 | `vehicles` | Licence plate (once per company), name; expense lines keep a copy of the plate |
 | `number_ranges` | Per document type and year: pattern (e.g. `RE-{YYYY}-{NNNN}`), first and next value. The first value of invoices, corrections and expenses can be set only until a number was assigned |
-| `documents` | Quotes, invoices and correction documents (`type`), status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
+| `documents` | Quotes, order confirmations, delivery notes, invoices and correction documents (`type`), `source_document_id` (made from), `prepayment` (down payment invoice), cash discount, status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
 | `document_lines` | Position, quantity, unit, unit price, discount, VAT category and rate (all `_e6`), net amount in cents |
 | `document_taxes` | VAT breakdown per category and rate |
 | `audit_log` | Who, when, what, payload, hash of the previous entry |
@@ -185,6 +185,18 @@ scoped libraries and validating it with Mustang.
 - Payments are mutable bookkeeping data, not part of the immutable invoice:
   adding or deleting one is recorded in the audit log, the invoice itself is
   never touched.
+- Cash discount: a payment that leaves at most the agreed discount open can be
+  recorded "with discount". The rest is stored as a second payment with the
+  method `discount`, so the invoice is paid without a change to it. It is no
+  income: the VAT return and the booking export reduce turnover and VAT in the
+  ratio of the invoice's VAT rates on the day of the payment.
+- Down payments (`DownPayments`): a down payment invoice is an invoice with
+  `prepayment`, whose lines are a share of the order per VAT rate. Its VAT
+  belongs to the period of the payment. The final invoice takes off paid down
+  payments with negative lines (`deducts_document_id`), one per VAT rate, and
+  can only be finalized if each is deducted in full and only once. Order
+  confirmations, delivery notes and quotes are "papers": no tax, no archive
+  duty of their own, status draft/sent instead of finalized.
 - Dunning settings live in `companies.dunning_settings` (JSON: up to five
   levels and an optional interest rate). Level 1 is due a number of days after
   the due date, later levels a number of days after the previous reminder; the

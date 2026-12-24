@@ -131,6 +131,12 @@ final class EInvoiceRendererTest extends TestCase {
 		$this->assertStringNotContainsString('data:image/png', $html);
 	}
 
+	#[\PHPUnit\Framework\Attributes\DataProvider('layouts')]
+	public function testCashDiscountIsPrintedInEveryLayout(string $layout): void {
+		$html = $this->pdf->renderHtml(InvoiceFixtures::terms('skonto'), ['layout' => $layout]);
+		$this->assertStringContainsString('Bei Zahlung bis 16.12.2026 können Sie 3 % Skonto', $html);
+	}
+
 	public function testNoPaymentBoxForDirectDebitOrWithoutIban(): void {
 		$debit = InvoiceFixtures::invoice('invoice', ['buyer' => InvoiceFixtures::buyer(['sepa_direct_debit' => ['mandate_reference' => 'K-1', 'debtor_iban' => 'DE89370400440532013000', 'creditor_id' => 'DE98ZZZ09999999999']])]);
 		$this->assertStringNotContainsString('class="pay"', $this->pdf->renderHtml($debit));

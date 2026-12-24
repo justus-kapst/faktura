@@ -8,9 +8,11 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
+use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Mail\MailTexts;
+use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -38,6 +40,8 @@ class DocumentSettingsService {
 			'numberRanges' => $this->numbers->overview($companyId, $this->today()),
 			'paymentTermsDays' => $company->getPaymentTermsDays(),
 			'quoteValidDays' => $company->getQuoteValidDays(),
+			'discountPercent' => self::percent($company),
+			'discountDays' => $company->getDiscountDays(),
 			'texts' => DocumentTexts::of($company),
 			'mailExamples' => ['invoiceMail' => MailTexts::example('invoice'), 'quoteMail' => MailTexts::example('quote')],
 		];
@@ -56,6 +60,13 @@ class DocumentSettingsService {
 		$v = new Validator($input);
 		$paymentTerms = $v->int('paymentTermsDays', 0, 365);
 		$validDays = $v->int('quoteValidDays', 0, 365);
+		$discount = $v->decimalE6('discountPercent');
+		$discountDays = $v->int('discountDays', 0, 365);
+		if ($discount !== null && ($discount < 0 || $discount >= 100_000_000)) {
+			$v->addError('discountPercent', 'Out of range');
+		} elseif (($discount ?? 0) > 0 && $discountDays === null && !isset($v->errors()['discountDays'])) {
+			$v->addError('discountDays', 'Required');
+		}
 		$tv = new Validator(is_array($input['texts'] ?? null) ? $input['texts'] : []);
 		$texts = [];
 		foreach (DocumentTexts::KEYS as $key) {
@@ -69,13 +80,15 @@ class DocumentSettingsService {
 
 		$today = $this->today();
 		$this->numbers->prepareConfigure($companyId, $today);
-		$this->atomic(function () use ($userId, $companyId, $paymentTerms, $validDays, $texts, $ranges, $today): void {
+		$this->atomic(function () use ($userId, $companyId, $paymentTerms, $validDays, $discount, $discountDays, $texts, $ranges, $today): void {
 			$this->audit->lock($companyId);
 			$company = $this->companies->find($companyId);
 			$before = $this->state($companyId, $today);
 			$texts = array_filter($texts, static fn (?string $t): bool => $t !== null);
 			$company->setPaymentTermsDays($paymentTerms);
 			$company->setQuoteValidDays($validDays);
+			$company->setDiscountPercentE6(($discount ?? 0) > 0 ? $discount : null);
+			$company->setDiscountDays(($discount ?? 0) > 0 ? $discountDays : null);
 			$company->setDocumentTexts($texts === [] ? null : json_encode($texts, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 			$company->setUpdatedAt($this->time->getTime());
 			$this->companies->update($company);
@@ -116,11 +129,16 @@ class DocumentSettingsService {
 	/** @return array<string, mixed> flat, for the audit log */
 	private function state(int $companyId, DateTimeImmutable $today): array {
 		$company = $this->companies->find($companyId);
-		$state = ['paymentTermsDays' => $company->getPaymentTermsDays(), 'quoteValidDays' => $company->getQuoteValidDays()] + DocumentTexts::of($company);
+		$state = ['paymentTermsDays' => $company->getPaymentTermsDays(), 'quoteValidDays' => $company->getQuoteValidDays(),
+			'discountPercent' => self::percent($company), 'discountDays' => $company->getDiscountDays()] + DocumentTexts::of($company);
 		foreach ($this->numbers->overview($companyId, $today) as $range) {
 			$state['numberRange.' . $range['type']] = $range['preview'] . ' (' . $range['pattern'] . ')';
 		}
 		return $state;
+	}
+
+	private static function percent(Company $company): ?string {
+		return $company->getDiscountPercentE6() === null ? null : ScaledDecimal::toString($company->getDiscountPercentE6());
 	}
 
 	private function today(): DateTimeImmutable {

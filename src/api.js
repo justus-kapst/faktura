@@ -144,6 +144,7 @@ export const api = {
 		create: (companyId, data) => request('post', `/companies/${companyId}/customers`, data),
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/customers/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/customers/${id}`),
+		import: (companyId, rows, dryRun) => request('post', `/companies/${companyId}/customer-import`, { rows, dryRun }),
 		vies: (companyId, id) => request('post', `/companies/${companyId}/customers/${id}/vies`),
 	},
 	documents: {
@@ -158,6 +159,7 @@ export const api = {
 		setStatus: (companyId, id, status) => request('post', `/companies/${companyId}/documents/${id}/status`, { status }),
 		copy: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/copy`),
 		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),
+		downPayment: (companyId, id, percent) => request('post', `/companies/${companyId}/documents/${id}/down-payment`, { percent }),
 		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),
 		mailServer: (companyId) => request('get', `/companies/${companyId}/mail-server`),
@@ -288,6 +290,8 @@ export const api = {
 		openDocuments: (companyId) => request('get', `/companies/${companyId}/bank/open-documents`),
 		confirm: (companyId, id, allocations) => request('post', `/companies/${companyId}/bank/entries/${id}/confirm`, { allocations }),
 		returnDebit: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/return-debit`),
+		expenses: (companyId, id) => request('get', `/companies/${companyId}/bank/entries/${id}/expenses`),
+		assignExpense: (companyId, id, expenseId = null) => request('post', `/companies/${companyId}/bank/entries/${id}/expense`, { expenseId }),
 		ignore: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/ignore`),
 		reopen: (companyId, id) => request('post', `/companies/${companyId}/bank/entries/${id}/reopen`),
 		csvMapping: (companyId, bankAccountId = null) => request('get', `/companies/${companyId}/bank/csv-mapping`, undefined, bankAccountId ? { bankAccountId } : undefined),
@@ -335,6 +339,7 @@ export const api = {
 		create: (companyId, data) => request('post', `/companies/${companyId}/articles`, data),
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/articles/${id}`, data),
 		remove: (companyId, id) => request('delete', `/companies/${companyId}/articles/${id}`),
+		import: (companyId, rows, dryRun) => request('post', `/companies/${companyId}/article-import`, { rows, dryRun }),
 	},
 	expenses: {
 		list: (companyId, params) => request('get', `/companies/${companyId}/expenses`, undefined, params),

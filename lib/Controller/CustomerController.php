@@ -45,6 +45,13 @@ class CustomerController extends Controller {
 		return $this->handle(fn () => $this->customers->create($this->userId(), $companyId, $this->request->getParams()), Http::STATUS_CREATED);
 	}
 
+	/** Rows of a file, already in the shape of create(); "dryRun" only checks them. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/customer-import')]
+	public function import(int $companyId, array $rows = [], bool $dryRun = false): Response {
+		return $this->handle(fn () => $this->customers->import($this->userId(), $companyId, array_values($rows), $dryRun));
+	}
+
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/customers/{id}')]
 	public function show(int $companyId, int $id): Response {

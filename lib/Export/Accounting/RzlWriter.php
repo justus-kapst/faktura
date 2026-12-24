@@ -40,12 +40,12 @@ final class RzlWriter {
 		// Revenue lines of one document form one (split) booking
 		$groups = [];
 		foreach ($bookings as $b) {
-			$key = in_array($b->kind, ['invoice', 'credit_note'], true) ? $b->kind . ':' . $b->number : spl_object_id($b);
+			$key = in_array($b->kind, ['invoice', 'credit_note', 'discount'], true) ? $b->kind . ':' . $b->number . ':' . $b->date . ($b->kind === 'discount' ? ':' . (int)$b->debit : '') : spl_object_id($b);
 			$groups[$key][] = $b;
 		}
 		foreach ($groups as $group) {
 			$first = $group[0];
-			if (in_array($first->kind, ['invoice', 'credit_note'], true)) {
+			if (in_array($first->kind, ['invoice', 'credit_note', 'discount'], true)) {
 				array_push($lines, ...$this->revenue($group));
 			} elseif (in_array($first->kind, ['payment', 'expense_payment'], true)) {
 				array_push($lines, ...$this->payment($first));
@@ -65,7 +65,7 @@ final class RzlWriter {
 	 */
 	private function revenue(array $group): array {
 		$first = $group[0];
-		$credit = $first->kind === 'credit_note';
+		$credit = $first->kind !== 'invoice';
 		// A negative line (discount) is booked on the other side: signed here
 		$sign = static fn (Booking $b): int => $b->debit === $credit ? -1 : 1;
 		$gross = array_sum(array_map(static fn (Booking $b): int => $sign($b) * $b->amount, $group));

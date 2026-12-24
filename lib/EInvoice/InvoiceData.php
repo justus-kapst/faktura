@@ -17,11 +17,12 @@ use OCA\Faktura\Money\Money;
  */
 final class InvoiceData {
 	/**
-	 * @param 'invoice'|'credit_note' $type
+	 * @param 'invoice'|'credit_note'|'quote'|'order_confirmation'|'delivery_note' $type
 	 * @param array<string, mixed> $seller company snapshot
 	 * @param array<string, mixed> $buyer customer snapshot
 	 * @param list<InvoiceLine> $lines
 	 * @param list<array{category: string, rate: string, base: Money, tax: Money, exemption?: ?string}> $taxes
+	 * @param ?array{percent: string, days: int, until: DateTimeImmutable, amount: Money} $cashDiscount
 	 */
 	public function __construct(
 		public readonly string $type,
@@ -48,12 +49,14 @@ final class InvoiceData {
 		public readonly ?string $referencedNumber = null,
 		public readonly ?DateTimeImmutable $referencedIssueDate = null,
 		public readonly ?DateTimeImmutable $validUntil = null,
+		public readonly ?array $cashDiscount = null,
+		public readonly bool $prepayment = false,
 	) {
 	}
 
-	/** UNTDID 1001: 380 commercial invoice, 381 credit note (positive amounts). */
-	public function typeCode(): string {
-		return $this->type === 'credit_note' ? '381' : '380';
+	/** UNTDID 1001: 380 commercial invoice, 386 prepayment invoice, 381 credit note (positive amounts). XRechnung does not allow 386 (BR-DE-17). */
+	public function typeCode(bool $xrechnung = false): string {
+		return $this->type === 'credit_note' ? '381' : ($this->prepayment && !$xrechnung ? '386' : '380');
 	}
 
 	/**

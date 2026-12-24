@@ -45,6 +45,13 @@ class ArticleController extends Controller {
 		return $this->handle(fn () => self::present($this->articles->create($this->userId(), $companyId, $this->request->getParams())), Http::STATUS_CREATED);
 	}
 
+	/** Rows of a file, already in the shape of create(); "dryRun" only checks them. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/article-import')]
+	public function import(int $companyId, array $rows = [], bool $dryRun = false): Response {
+		return $this->handle(fn () => $this->articles->import($this->userId(), $companyId, array_values($rows), $dryRun));
+	}
+
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/articles/{id}')]
 	public function show(int $companyId, int $id): Response {

@@ -27,13 +27,13 @@
 					{{ t('faktura', 'Save') }}
 				</NcButton>
 				<NcButton
-					v-if="doc.type !== 'quote' && !isTemplate"
+					v-if="!paper && !isTemplate"
 					variant="primary"
 					:disabled="busy"
 					@click="checkAndConfirm">
 					{{ t('faktura', 'Finalize') }}
 				</NcButton>
-				<template v-else-if="doc.type === 'quote'">
+				<template v-else-if="paper">
 					<NcButton :disabled="busy" @click="setStatus('sent')">
 						{{ t('faktura', 'Mark as sent') }}
 					</NcButton>
@@ -49,10 +49,20 @@
 				<NcActionButton v-if="doc.type === 'invoice' && doc.status === 'final'" :disabled="busy" @click="derive('credit_note')">
 					{{ t('faktura', 'Create correction') }}
 				</NcActionButton>
-				<NcActionButton v-if="doc.type !== 'credit_note'" :disabled="busy" @click="copy">
+				<NcActionButton
+					v-for="type in nextTypes"
+					:key="type"
+					:disabled="busy"
+					@click="derive(type)">
+					{{ deriveLabel(type) }}
+				</NcActionButton>
+				<NcActionButton v-if="canAskDownPayment" :disabled="busy" @click="openDownPayment">
+					{{ t('faktura', 'Create down payment invoice') }}
+				</NcActionButton>
+				<NcActionButton v-if="doc.type !== 'credit_note' && !doc.prepayment" :disabled="busy" @click="copy">
 					{{ t('faktura', 'Copy to a new draft') }}
 				</NcActionButton>
-				<NcActionButton v-if="doc.type !== 'credit_note'" @click="repeat = true">
+				<NcActionButton v-if="['invoice', 'quote'].includes(doc.type) && !doc.prepayment" @click="repeat = true">
 					{{ t('faktura', 'Repeat (recurring invoice)') }}
 				</NcActionButton>
 				<NcActionButton v-if="editable" @click="remove">
@@ -90,6 +100,13 @@
 				v-if="isTemplate"
 				type="info"
 				:text="t('faktura', 'Changes apply to invoices created from now on. Placeholders: {month}, {quarter}, {year}, {period}.', {}, undefined, { escape: false })" />
+			<NcNoteCard v-if="editable && openDownPayments.length" type="warning">
+				<p v-for="d in openDownPayments" :key="d.id">
+					{{ t('faktura', 'Down payment invoice {number} is not deducted here:', { number: d.number }) }}
+					{{ d.reason ? t('faktura', d.reason) : t('faktura', 'It was paid after this draft was created. Delete the draft and create the invoice again from the order.') }}
+					<a href="#" @click.prevent="$emit('open', d.id, 'invoice')">{{ t('faktura', 'Open') }}</a>
+				</p>
+			</NcNoteCard>
 			<div v-if="viewMode" class="docview">
 				<div class="docview__paper">
 					<iframe
@@ -104,13 +121,17 @@
 								? t('faktura', '{amount} open', { amount: money(openCentsOf(doc)) })
 								: money(doc.grossTotal) }}
 						</strong>
-						<strong v-else class="docview__amount">{{ money(doc.grossTotal) }}</strong>
+						<strong v-else-if="doc.type !== 'delivery_note'" class="docview__amount">{{ money(doc.grossTotal) }}</strong>
 						<span class="badge" :class="'badge--' + rowStatus.key">{{ rowStatus.label }}</span>
 						<span class="docview__customer">{{ customerName }}</span>
+						<span v-if="madeFrom" class="docview__customer">
+							{{ t('faktura', 'Created from') }}
+							<a href="#" @click.prevent="$emit('open', madeFrom.id, madeFrom.type)">{{ madeFrom.number ?? typeLabel(madeFrom.type) }}</a>
+						</span>
 					</div>
 					<div class="docview__actions">
 						<NcButton
-							v-if="!isViewer && (doc.status === 'final' || doc.type === 'quote')"
+							v-if="!isViewer && (doc.status === 'final' || paper)"
 							:variant="doc.sentAt ? 'secondary' : 'primary'"
 							:disabled="busy"
 							@click="openSendMail">
@@ -125,11 +146,11 @@
 							</template>
 							{{ t('faktura', 'Download PDF') }}
 						</NcButton>
-						<template v-if="!isViewer && doc.type === 'quote'">
+						<template v-if="!isViewer && paper">
 							<NcButton variant="primary" :disabled="busy" @click="derive('invoice')">
-								{{ t('faktura', 'Accept and create invoice') }}
+								{{ doc.type === 'quote' ? t('faktura', 'Accept and create invoice') : t('faktura', 'Create invoice') }}
 							</NcButton>
-							<NcButton v-if="doc.status === 'sent'" :disabled="busy" @click="setStatus('rejected')">
+							<NcButton v-if="doc.type === 'quote' && doc.status === 'sent'" :disabled="busy" @click="setStatus('rejected')">
 								{{ t('faktura', 'Mark as rejected') }}
 							</NcButton>
 						</template>
@@ -146,15 +167,15 @@
 						<ul>
 							<li>
 								<a :href="api.documents.pdfUrl(companyId, doc.id)" target="_blank">{{ t('faktura', 'Open PDF') }}</a>
-								<span v-if="doc.status === 'final' && doc.type !== 'quote'" class="muted"> · {{ t('faktura', 'with embedded e-invoice') }}</span>
+								<span v-if="doc.status === 'final'" class="muted"> · {{ t('faktura', 'with embedded e-invoice') }}</span>
 							</li>
 							<li v-if="doc.status === 'final'">
 								<a :href="api.documents.xmlUrl(companyId, doc.id)">{{ t('faktura', 'Download XML') }}</a>
 							</li>
-							<li v-if="doc.status === 'final' && doc.countryCode === 'AT' && doc.type !== 'quote'">
+							<li v-if="doc.status === 'final' && doc.countryCode === 'AT'">
 								<a :href="api.documents.ebInterfaceUrl(companyId, doc.id)" :title="t('faktura', 'Austrian e-invoice format, e.g. for e-rechnung.gv.at')">{{ t('faktura', 'Download ebInterface') }}</a>
 							</li>
-							<li v-if="doc.status === 'final' && doc.type !== 'quote'">
+							<li v-if="doc.status === 'final'">
 								<a
 									href="#"
 									:title="t('faktura', 'UBL file in the Peppol BIS Billing 3.0 format, for upload to a Peppol access point')"
@@ -163,7 +184,7 @@
 						</ul>
 					</section>
 					<PaymentPanel
-						v-if="doc.status === 'final' && doc.type !== 'quote'"
+						v-if="doc.status === 'final'"
 						:key="'payments-' + doc.id"
 						:companyId="companyId"
 						:document="doc"
@@ -171,7 +192,9 @@
 					<p class="docview__hint">
 						{{ doc.type === 'quote'
 							? t('faktura', 'Sent quotes cannot be changed. For a new version, create a new quote.')
-							: t('faktura', 'This document is finalized and cannot be changed. To correct it, create a correction (credit note).') }}
+							: paper
+								? t('faktura', 'This document was handed out and cannot be changed. For a new version, copy it to a new draft.')
+								: t('faktura', 'This document is finalized and cannot be changed. To correct it, create a correction (credit note).') }}
 					</p>
 				</aside>
 			</div>
@@ -237,6 +260,10 @@
 								{{ t('faktura', 'Correction of') }}
 								<a href="#" @click.prevent="$emit('open', referenced.id)">{{ referenced.number }}</a>
 							</p>
+							<p v-if="madeFrom" class="doc__ref">
+								{{ t('faktura', 'Created from') }}
+								<a href="#" @click.prevent="$emit('open', madeFrom.id, madeFrom.type)">{{ madeFrom.number ?? typeLabel(madeFrom.type) }}</a>
+							</p>
 						</div>
 
 						<dl class="doc__meta">
@@ -250,7 +277,7 @@
 									:id="'issue-' + doc.id"
 									v-model="form.issueDate"
 									:ariaLabel="t('faktura', 'Date')"
-									:hint="isTemplate ? t('faktura', 'day of creation') : doc.type === 'quote' ? '' : t('faktura', 'day of finalizing')"
+									:hint="isTemplate ? t('faktura', 'day of creation') : paper ? '' : t('faktura', 'day of finalizing')"
 									:disabled="!editable"
 									:error="!!errors.issueDate" />
 							</dd>
@@ -260,7 +287,7 @@
 									:id="'from-' + doc.id"
 									v-model="form.serviceDateFrom"
 									:ariaLabel="t('faktura', 'Delivery date / from')"
-									:hint="t('faktura', 'as date')"
+									:hint="doc.prepayment ? t('faktura', 'not yet known') : t('faktura', 'as date')"
 									:disabled="!editable"
 									:error="!!errors.serviceDateFrom" />
 								<span aria-hidden="true">–</span>
@@ -315,7 +342,7 @@
 						v-model="form.title"
 						class="doc__title"
 						:disabled="!editable"
-						:placeholder="isTemplate ? t('faktura', 'Invoice') : typeLabel(doc.type)"
+						:placeholder="isTemplate ? t('faktura', 'Invoice') : doc.prepayment ? t('faktura', 'Down payment invoice') : typeLabel(doc.type)"
 						:title="t('faktura', 'Optional, replaces the word Invoice')"
 						:aria-label="t('faktura', 'Title')">
 					<span v-if="errors.title" class="doc__error">{{ errText('title') }}</span>
@@ -360,11 +387,17 @@
 						<div class="totals__gross">
 							<span>{{ t('faktura', 'Total') }}</span><span>{{ money(summary.gross) }}</span>
 						</div>
+						<p v-if="doc.type === 'delivery_note'" class="muted">
+							{{ t('faktura', 'Prices are not printed on the delivery note. They are kept for the invoice.') }}
+						</p>
 						<p v-if="taxFree" class="muted">
 							{{ t('faktura', 'Small business: no VAT is charged.') }}
 						</p>
 						<p v-else-if="doc.type === 'invoice' && !isTemplate" class="muted">
 							{{ t('faktura', 'Due {date}', { date: dueDateText }) }}
+						</p>
+						<p v-if="discountText" class="muted">
+							{{ discountText }}
 						</p>
 					</section>
 
@@ -446,6 +479,27 @@
 								label="label"
 								:clearable="false"
 								@update:modelValue="(o) => (form.paymentMeans = o.value)" />
+							<div v-if="doc.type === 'invoice' && !doc.prepayment" class="more__discount">
+								<NcTextField
+									v-model="form.discountPercent"
+									inputmode="decimal"
+									:disabled="!editable"
+									:label="t('faktura', 'Cash discount in %')"
+									:error="!!errors.discountPercent"
+									:helperText="errText('discountPercent')" />
+								<NcTextField
+									v-model="form.discountDays"
+									type="number"
+									min="0"
+									max="365"
+									:disabled="!editable"
+									:label="t('faktura', 'if paid within (days)')"
+									:error="!!errors.discountDays"
+									:helperText="errText('discountDays')" />
+							</div>
+							<p v-if="form.paymentMeans === 'direct_debit' && form.discountPercent" class="muted">
+								{{ t('faktura', 'With direct debit there is no cash discount: the full amount is collected.') }}
+							</p>
 							<NcSelect
 								:inputLabel="t('faktura', 'Document language')"
 								:disabled="!editable"
@@ -478,6 +532,29 @@
 			<p v-if="customerEmail" class="muted">
 				{{ t('faktura', '"Finalize and send by e-mail" then opens the e-mail to {email} for review before sending.', { email: customerEmail }) }}
 			</p>
+		</ConfirmDialog>
+
+		<ConfirmDialog
+			v-if="downPayment"
+			:name="t('faktura', 'Create down payment invoice')"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { downPayment = null } },
+				{ label: t('faktura', 'Create draft'), variant: 'primary', disabled: busy, callback: () => { createDownPayment(); return false } },
+			]"
+			@update:open="(open) => { if (!open) downPayment = null }">
+			<NcTextField
+				v-model="downPayment.percent"
+				inputmode="decimal"
+				:label="t('faktura', 'Down payment in % of the total')"
+				:error="!!downPayment.error"
+				:helperText="downPayment.error || downPaymentAmount" />
+			<ul class="fk-dialog__facts">
+				<li v-if="doc.type === 'quote' && doc.status !== 'accepted'">
+					{{ t('faktura', 'The quote is marked as accepted.') }}
+				</li>
+				<li>{{ t('faktura', 'VAT on a down payment is due when the money arrives.') }}</li>
+				<li>{{ t('faktura', 'Once it is paid, "Create invoice" takes it off the final invoice.') }}</li>
+			</ul>
 		</ConfirmDialog>
 
 		<RecurringDialog
@@ -542,10 +619,10 @@ import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
+import { isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
-import { centsToDecimal, sendDecimal, totals, typedLineNet } from '../money.js'
+import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
 import { frequencyLabel, modeLabel } from '../recurring.js'
 import { currentCompany, isViewer, returnTo, setLeaveGuard } from '../store.js'
 
@@ -578,6 +655,10 @@ const showMore = ref(false)
 const customerBox = ref(null)
 const changingCustomer = ref(false)
 const referenced = ref(null)
+/** the document this one was created from */
+const madeFrom = ref(null)
+/** open dialog for a down payment invoice: { percent, error } */
+const downPayment = ref(null)
 /** recurring schedule of a template */
 const schedule = ref(null)
 const scheduleEdit = ref(false)
@@ -618,11 +699,14 @@ const barTitle = computed(() => {
 	if (isTemplate.value) {
 		return t('faktura', 'Template for recurring invoice')
 	}
-	return (typeLabel(doc.value.type) + ' ' + (doc.value.number ?? '')).trim()
+	const label = doc.value.prepayment ? t('faktura', 'Down payment invoice') : typeLabel(doc.value.type)
+	return (label + ' ' + (doc.value.number ?? '')).trim()
 })
 const saveState = computed(() => (saving.value ? 'saving' : saveFailed.value ? 'error' : dirty.value ? 'dirty' : 'saved'))
-/** Invoices and corrections are checked live; quotes and templates are never finalized */
-const checkable = computed(() => editable.value && !isTemplate.value && doc.value?.type !== 'quote')
+/** Quotes, order confirmations and delivery notes are sent, not finalized */
+const paper = computed(() => isPaper(doc.value?.type))
+/** Invoices and corrections are checked live; papers and templates are never finalized */
+const checkable = computed(() => editable.value && !isTemplate.value && !paper.value)
 const paymentDays = computed(() => selectedCustomer.value?.paymentTermsDays ?? currentCompany.value?.paymentTermsDays ?? DEFAULT_PAYMENT_DAYS)
 const dueDateText = computed(() => formatDate(form.value.dueDate || addDays(form.value.issueDate || localToday(), paymentDays.value)))
 /** Shown in the empty due date: what the finalization will fill in */
@@ -637,6 +721,15 @@ const validHint = computed(() => {
 		? t('faktura', 'not limited')
 		: t('faktura', '+{days} days · {date}', { days, date: formatDate(addDays(form.value.issueDate || localToday(), days)) })
 })
+
+/** What can follow, apart from the main button of the page */
+const nextTypes = computed(() => ({
+	quote: ['order_confirmation', 'delivery_note'],
+	order_confirmation: ['delivery_note'],
+	invoice: doc.value?.status === 'final' && !doc.value.prepayment ? ['delivery_note'] : [],
+}[doc.value?.type] ?? []))
+const canAskDownPayment = computed(() => ['quote', 'order_confirmation'].includes(doc.value?.type) && doc.value.status !== 'rejected')
+const openDownPayments = computed(() => doc.value?.openDownPayments ?? [])
 
 /** Finalized invoices and sent quotes are shown as the document, not as a form */
 const viewMode = computed(() => !!doc.value && !editable.value && !isTemplate.value && doc.value.status !== 'draft')
@@ -653,8 +746,11 @@ const timeline = computed(() => {
 	const d = doc.value
 	const when = (ts) => (ts ? formatTimestamp(ts) : null)
 	const steps = [{ key: 'created', label: t('faktura', 'Created'), at: when(d.createdAt) }]
-	if (d.type === 'quote') {
+	if (isPaper(d.type)) {
 		steps.push({ key: 'sent', label: t('faktura', 'Sent'), at: d.sentAt ? when(d.sentAt) : (d.status !== 'draft' ? '✓' : null), detail: d.sentTo ?? '' })
+		if (d.type !== 'quote') {
+			return steps
+		}
 		steps.push({ key: 'answer', label: d.status === 'rejected' ? statusLabel('rejected') : statusLabel('accepted'), at: ['accepted', 'rejected'].includes(d.status) ? '✓' : null })
 		return steps
 	}
@@ -670,6 +766,7 @@ const timeline = computed(() => {
 const moreSummary = computed(() => [
 	form.value.buyerReference,
 	form.value.paymentMeans ? paymentMeansOptions.find((o) => o.value === form.value.paymentMeans)?.label : null,
+	Number(parseDecimal(form.value.discountPercent)) > 0 ? t('faktura', '{percent} % cash discount', { percent: form.value.discountPercent }) : null,
 	form.value.language !== 'de' ? languages.find((l) => l.value === form.value.language)?.label : null,
 ].filter(Boolean).join(', '))
 
@@ -689,6 +786,8 @@ function toForm(d) {
 		validUntil: d.validUntil ?? '',
 		buyerReference: d.buyerReference ?? '',
 		paymentMeans: d.paymentMeans ?? null,
+		discountPercent: inputDecimal(d.discountPercent ?? ''),
+		discountDays: String(d.discountDays ?? ''),
 		language: d.language || 'de',
 		introText: d.introText ?? '',
 		outroText: d.outroText ?? '',
@@ -710,7 +809,8 @@ function payload() {
 	const { lines, ...header } = form.value
 	return {
 		...header,
-		lines: (lines ?? []).filter((l) => !isBlankLine(l)).map(({ articleId, name, description, quantity, unitCode, unitPrice, discountPercent, vatRateKey, orderPosition }) => (
+		discountPercent: sendDecimal(header.discountPercent),
+		lines: (lines ?? []).filter((l) => !isBlankLine(l)).map(({ articleId, name, description, quantity, unitCode, unitPrice, discountPercent, vatRateKey, orderPosition, deductsDocumentId }) => (
 			{
 				articleId,
 				name,
@@ -721,6 +821,7 @@ function payload() {
 				discountPercent: sendDecimal(discountPercent),
 				vatRateKey,
 				orderPosition: orderPosition || null,
+				deductsDocumentId: deductsDocumentId ?? null,
 			})),
 	}
 }
@@ -786,6 +887,26 @@ const summary = computed(() => {
 	})))
 })
 
+/** Amount and last day of the cash discount, as the finalization will compute them */
+const discountText = computed(() => {
+	const percent = parseDecimal(form.value.discountPercent)
+	const days = parseInt(form.value.discountDays, 10)
+	if (doc.value?.type !== 'invoice' || !(Number(percent) > 0) || Number.isNaN(days) || form.value.paymentMeans === 'direct_debit') {
+		return ''
+	}
+	const params = { percent: formatDecimal(percent, 0), amount: money(summary.value.gross - percentOf(summary.value.gross, percent)) }
+	return isTemplate.value
+		? t('faktura', '{amount} with {percent} % cash discount', params)
+		: t('faktura', '{amount} with {percent} % cash discount until {date}', { ...params, date: formatDate(addDays(form.value.issueDate || localToday(), days)) })
+})
+
+const downPaymentAmount = computed(() => {
+	const percent = parseDecimal(downPayment.value?.percent)
+	return Number(percent) > 0 && Number(percent) <= 100
+		? t('faktura', 'About {amount}', { amount: money(percentOf(summary.value.gross, percent)) })
+		: ''
+})
+
 /**
  *
  * @param cents
@@ -837,8 +958,14 @@ async function load() {
 	customers.value = c
 	articles.value = a
 	apply(d)
-	showMore.value = !!(form.value.buyerReference || form.value.paymentMeans || form.value.language !== 'de')
+	showMore.value = !!(form.value.buyerReference || form.value.paymentMeans || form.value.discountPercent || form.value.language !== 'de')
 	referenced.value = null
+	madeFrom.value = null
+	if (d.sourceDocumentId) {
+		api.documents.get(props.companyId, d.sourceDocumentId)
+			.then((r) => { madeFrom.value = { id: r.id, number: r.number, type: r.type } })
+			.catch(() => {})
+	}
 	if (d.referencedDocumentId) {
 		api.documents.get(props.companyId, d.referencedDocumentId)
 			.then((r) => { referenced.value = { id: r.id, number: r.number } })
@@ -990,7 +1117,7 @@ async function persist(quiet, background) {
 		}
 		const fieldErrors = Object.keys(errors.value).length > 0
 		saveError = fieldErrors ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
-		if (errors.value.buyerReference) {
+		if (errors.value.buyerReference || errors.value.discountPercent || errors.value.discountDays) {
 			showMore.value = true
 		}
 		// A background save only marks the fields; the banner is for everything the user waits for
@@ -1110,8 +1237,10 @@ async function downloadQuote() {
 		return
 	}
 	if (await confirmAction({
-		title: t('faktura', 'Download this quote?'),
-		lines: [t('faktura', 'The quote gets its number and is marked as sent. It can no longer be changed afterwards.')],
+		title: doc.value.type === 'quote' ? t('faktura', 'Download this quote?') : t('faktura', 'Download this document?'),
+		lines: [doc.value.type === 'quote'
+			? t('faktura', 'The quote gets its number and is marked as sent. It can no longer be changed afterwards.')
+			: t('faktura', 'The document gets its number and is marked as sent. It can no longer be changed afterwards.')],
 		action: t('faktura', 'Mark as sent and download'),
 		icon: mdiDownload,
 	}) && await setStatus('sent')) {
@@ -1301,15 +1430,46 @@ async function copy() {
 	}
 }
 
-/**
- *
- * @param type
- */
+/** @param {string} type document type to create */
+function deriveLabel(type) {
+	return {
+		order_confirmation: t('faktura', 'Create order confirmation'),
+		delivery_note: t('faktura', 'Create delivery note'),
+	}[type]
+}
+
+/** Asks for the share; the quote or order has to be complete for that */
+async function openDownPayment() {
+	if (dirty.value && !(await save(true))) {
+		return
+	}
+	downPayment.value = { percent: '30', error: '' }
+}
+
+async function createDownPayment() {
+	busy.value = true
+	try {
+		const created = await api.documents.downPayment(props.companyId, props.id, sendDecimal(downPayment.value.percent))
+		downPayment.value = null
+		emit('open', created.id, created.type)
+	} catch (e) {
+		if (downPayment.value) {
+			downPayment.value.error = errorText(e)
+		}
+	} finally {
+		busy.value = false
+	}
+}
+
+/** @param {string} type of the document to create from this one */
 async function derive(type) {
+	if (dirty.value && !(await save(true))) {
+		return
+	}
 	busy.value = true
 	try {
 		const created = await api.documents.derive(props.companyId, props.id, type)
-		emit('open', created.id)
+		emit('open', created.id, created.type)
 	} catch (e) {
 		showError(errorText(e))
 	} finally {
@@ -1916,6 +2076,12 @@ onBeforeUnmount(() => {
 
 .more__fields > * {
 	margin: 0 !important;
+}
+
+.more__discount {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 8px;
 }
 
 @media (max-width: 1100px) {

@@ -361,7 +361,7 @@ class InvoicePdfRenderer {
 	}
 
 	public function title(InvoiceData $d): string {
-		return $d->title ?? PdfTexts::texts($d->language)[$d->type];
+		return $d->title ?? PdfTexts::texts($d->language)[$d->prepayment ? 'prepayment' : $d->type];
 	}
 
 	/** @return array<string, mixed> */
@@ -411,8 +411,8 @@ class InvoicePdfRenderer {
 		$period = $d->serviceDateFrom !== null && $d->serviceDateTo !== null && $d->serviceDateFrom != $d->serviceDateTo;
 		$serviceDate = $period
 			? ['label' => $t['service_period'], 'value' => $f->date($d->serviceDateFrom) . ' – ' . $f->date($d->serviceDateTo)]
-			// A quote does not say when the work is done unless a date was entered
-			: ($d->type === 'quote' && $d->serviceDateFrom === null ? null : ['label' => $t['service_date'], 'value' => $f->date($d->serviceDateFrom ?? $d->issueDate)]);
+			// Without a date a quote or down payment does not say when the work is done
+			: (($d->prepayment || in_array($d->type, ['quote', 'order_confirmation'], true)) && $d->serviceDateFrom === null ? null : ['label' => $t['service_date'], 'value' => $f->date($d->serviceDateFrom ?? $d->issueDate)]);
 
 		$payment = null;
 		$paymentDetails = null;
@@ -431,6 +431,13 @@ class InvoicePdfRenderer {
 			$iban = (string)($d->seller['iban'] ?? '');
 			// Without an IBAN there is no account "below" to refer to
 			$payment = sprintf($t[$iban !== '' ? 'payment' : 'payment_no_account'], $f->date($d->dueDate), $d->number);
+			$cashDiscount = null;
+			if ($d->cashDiscount !== null) {
+				$c = $d->cashDiscount;
+				$percent = ($d->language === 'en' ? $c['percent'] : str_replace('.', ',', $c['percent'])) . ' %';
+				$cashDiscount = sprintf($t['cash_discount'], $f->date($c['until']), $percent, $f->money($c['amount']), $f->money($d->grossTotal->minus($c['amount'])));
+				$payment .= ' ' . $cashDiscount;
+			}
 			if ($iban !== '' && !$d->grossTotal->isZero()) {
 				$paymentDetails = [
 					'amount' => $f->money($d->grossTotal),
@@ -439,6 +446,7 @@ class InvoicePdfRenderer {
 					'iban' => self::formatIban($iban),
 					'bic' => (string)($d->seller['bic'] ?? ''),
 					'reference' => $d->number,
+					'cashDiscount' => $cashDiscount,
 					'epc' => EpcQrCode::payload((string)($d->seller['name'] ?? ''), $iban, $d->seller['bic'] ?? null, $d->grossTotal, $d->number),
 				];
 			}
@@ -467,7 +475,9 @@ class InvoicePdfRenderer {
 			'introText' => $d->introText,
 			'outroText' => $d->outroText,
 			'lines' => $lines,
-			'hasDiscount' => $hasDiscount,
+			'hasDiscount' => $hasDiscount && $d->type !== 'delivery_note',
+			// Delivery notes go to whoever takes the goods: no prices
+			'prices' => $d->type !== 'delivery_note',
 			'netTotal' => $money($d->netTotal),
 			'taxes' => $taxes,
 			'grossLabel' => $d->type === 'credit_note' ? $t['credit_total'] : $t['gross_total'],

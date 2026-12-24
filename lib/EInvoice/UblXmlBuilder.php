@@ -71,7 +71,7 @@ final class UblXmlBuilder {
 		if (!$creditNote && $d->dueDate !== null) {
 			$this->cbc($root, 'DueDate', $d->dueDate->format('Y-m-d'));
 		}
-		$this->cbc($root, $creditNote ? 'CreditNoteTypeCode' : 'InvoiceTypeCode', $d->typeCode());
+		$this->cbc($root, $creditNote ? 'CreditNoteTypeCode' : 'InvoiceTypeCode', $d->typeCode($xrechnung));
 
 		// Peppol allows a single document note (PEPPOL-EN16931-R002)
 		$notes = [];
@@ -109,7 +109,7 @@ final class UblXmlBuilder {
 		$this->seller($root, $d->seller, $sellerEndpoint, $debit);
 		$this->buyer($root, $d->buyer, $buyerEndpoint);
 		$this->delivery($root, $d, $period);
-		$this->payment($root, $d, $debit);
+		$this->payment($root, $d, $debit, $xrechnung);
 		$this->taxTotal($root, $d);
 
 		$totals = $this->cac($root, 'LegalMonetaryTotal');
@@ -307,7 +307,7 @@ final class UblXmlBuilder {
 	}
 
 	/** @param ?array<string, mixed> $debit */
-	private function payment(DOMElement $root, InvoiceData $d, ?array $debit): void {
+	private function payment(DOMElement $root, InvoiceData $d, ?array $debit, bool $xrechnung): void {
 		$iban = self::str($d->seller['iban'] ?? null);
 		if ($debit !== null) {
 			$means = $this->cac($root, 'PaymentMeans');
@@ -331,7 +331,7 @@ final class UblXmlBuilder {
 				$this->cbc($this->cac($account, 'FinancialInstitutionBranch'), 'ID', self::compact($bic));
 			}
 		}
-		$terms = $this->paymentTermsText($d, $debit !== null);
+		$terms = PaymentTerms::text($d, $xrechnung);
 		if ($terms !== null) {
 			$this->cbc($this->cac($root, 'PaymentTerms'), 'Note', $terms);
 		}
@@ -406,21 +406,6 @@ final class UblXmlBuilder {
 		$taxScheme = $this->cac($party, 'PartyTaxScheme');
 		$this->cbc($taxScheme, 'CompanyID', $companyId);
 		$this->cbc($this->cac($taxScheme, 'TaxScheme'), 'ID', $scheme);
-	}
-
-	private function paymentTermsText(InvoiceData $d, bool $directDebit): ?string {
-		if ($d->type !== 'invoice' || $d->dueDate === null) {
-			return null;
-		}
-		$days = (int)$d->issueDate->diff($d->dueDate)->format('%r%a');
-		if ($directDebit) {
-			return $d->language === 'en'
-				? sprintf('Collected by SEPA direct debit when due (%s).', $d->dueDate->format('Y-m-d'))
-				: sprintf('Einzug per SEPA-Lastschrift bei Fälligkeit (%s).', $d->dueDate->format('d.m.Y'));
-		}
-		return $d->language === 'en'
-			? sprintf('Payable within %d days without deduction (due %s).', $days, $d->dueDate->format('Y-m-d'))
-			: sprintf('Zahlbar innerhalb von %d Tagen ohne Abzug (fällig am %s).', $days, $d->dueDate->format('d.m.Y'));
 	}
 
 	private function cac(DOMElement $parent, string $name): DOMElement {

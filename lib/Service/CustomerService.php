@@ -83,6 +83,31 @@ class CustomerService {
 	}
 
 	/**
+	 * Creates customers from the rows of a file. Rows with errors and
+	 * customers that exist already (same number, or same name and address)
+	 * are left out and reported.
+	 *
+	 * @param list<mixed> $rows each as for create()
+	 * @param bool $dryRun only report what would happen
+	 * @return array{created: int, rows: list<array{index: int, status: string, name: string, errors: array<string, string>}>}
+	 * @throws ValidationException
+	 */
+	public function import(string $userId, int $companyId, array $rows, bool $dryRun = false): array {
+		$this->access->requireEditor($userId, $companyId);
+		$import = new MasterDataImport(static fn (Customer $c): array => [
+			$c->getCustomerNumber() !== '' ? 'number:' . mb_strtolower($c->getCustomerNumber()) : null,
+			'name:' . mb_strtolower(implode('|', [$c->getName(), $c->getPostalCode(), $c->getStreet()])),
+		], $this->customers->findAllInCompany($companyId, 100000));
+		return $import->run($rows, function (array $input) use ($companyId): Customer {
+			$customer = new Customer();
+			$customer->setCompanyId($companyId);
+			$this->apply($customer, $input);
+			$this->assertUniqueDebtorAccount($companyId, $customer);
+			return $customer;
+		}, $dryRun ? null : fn (array $input) => $this->create($userId, $companyId, $input));
+	}
+
+	/**
 	 * @param array<string, mixed> $input
 	 * @throws ValidationException
 	 */

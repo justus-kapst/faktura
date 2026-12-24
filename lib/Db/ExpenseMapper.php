@@ -43,6 +43,31 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/**
+	 * Expenses a debit over this amount may have paid: not in cash, no
+	 * reversal, and paid (or dated, if the payment is still open) in the period.
+	 *
+	 * @return list<Expense> newest first
+	 */
+	public function findByGross(int $companyId, int $gross, string $from, string $to, int $limit = 50): array {
+		$qb = $this->db->getQueryBuilder();
+		$e = $qb->expr();
+		$between = static fn (string $column) => $e->andX($e->gte($column, $qb->createNamedParameter($from)), $e->lte($column, $qb->createNamedParameter($to . ' 23:59:59')));
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($e->eq('gross_total', $qb->createNamedParameter($gross, IQueryBuilder::PARAM_INT)))
+			->andWhere($e->isNull('reverses_id'))
+			->andWhere($e->orX($e->isNull('payment_method'), $e->neq('payment_method', $qb->createNamedParameter('cash'))))
+			->andWhere($e->orX(
+				$between('paid_on'),
+				$e->andX($e->isNull('paid_on'), $e->orX($e->isNull('receipt_date'), $between('receipt_date'))),
+			))
+			->orderBy('id', 'DESC')
+			->setMaxResults($limit);
+		return $this->findEntities($qb);
+	}
+
 	/** @return list<Expense> booked expenses paid in the year */
 	public function findBookedPaidIn(int $companyId, int $year): array {
 		$qb = $this->db->getQueryBuilder();

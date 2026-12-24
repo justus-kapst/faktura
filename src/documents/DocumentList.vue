@@ -6,7 +6,7 @@
 <template>
 	<div class="document-list">
 		<div class="document-list__header">
-			<h2>{{ kind === 'quotes' ? t('faktura', 'Quotes') : t('faktura', 'Invoices') }}</h2>
+			<h2>{{ texts.title }}</h2>
 			<NcTextField
 				v-if="rows.length > 0"
 				v-model="search"
@@ -25,12 +25,18 @@
 				label="label"
 				:clearable="false" />
 			<!-- New invoices: main action at the top of the navigation -->
-			<NcButton v-if="!isViewer && kind === 'quotes'" variant="primary" @click="create">
-				<template #icon>
-					<NcIconSvgWrapper :path="mdiPlus" />
-				</template>
-				{{ kind === 'quotes' ? t('faktura', 'New quote') : t('faktura', 'New invoice') }}
-			</NcButton>
+			<template v-if="!isViewer && kind !== 'invoices'">
+				<NcButton
+					v-for="type in DOCUMENT_TYPES[kind]"
+					:key="type"
+					variant="primary"
+					@click="create(type)">
+					<template #icon>
+						<NcIconSvgWrapper :path="mdiPlus" />
+					</template>
+					{{ newLabel(type) }}
+				</NcButton>
+			</template>
 		</div>
 		<NcNoteCard
 			v-if="smallBusiness && kind === 'invoices'"
@@ -40,15 +46,13 @@
 		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
 		<NcEmptyContent
 			v-else-if="rows.length === 0"
-			:name="kind === 'quotes' ? t('faktura', 'No quotes yet') : t('faktura', 'No invoices yet')"
-			:description="kind === 'quotes'
-				? t('faktura', 'A quote can later be turned into an invoice with one click.')
-				: t('faktura', 'Invoices are stored as PDF with an embedded e-invoice in your files.')">
+			:name="texts.empty"
+			:description="texts.hint">
 			<template #icon>
-				<NcIconSvgWrapper :path="kind === 'quotes' ? mdiFileDocumentEditOutline : mdiFileDocumentOutline" />
+				<NcIconSvgWrapper :path="kind === 'invoices' ? mdiFileDocumentOutline : mdiFileDocumentEditOutline" />
 			</template>
-			<template v-if="!isViewer" #action>
-				<NcButton variant="primary" @click="create">
+			<template v-if="!isViewer && kind !== 'orders'" #action>
+				<NcButton variant="primary" @click="create(DOCUMENT_TYPES[kind][0])">
 					{{ kind === 'quotes' ? t('faktura', 'Write the first quote') : t('faktura', 'Write the first invoice') }}
 				</NcButton>
 			</template>
@@ -93,7 +97,9 @@
 							<th>{{ t('faktura', 'No.') }}</th>
 							<th>{{ t('faktura', 'Customer') }}</th>
 							<th>{{ t('faktura', 'Date') }}</th>
-							<th>{{ kind === 'invoices' ? t('faktura', 'Due') : t('faktura', 'Valid until') }}</th>
+							<th v-if="kind !== 'orders'">
+								{{ kind === 'invoices' ? t('faktura', 'Due') : t('faktura', 'Valid until') }}
+							</th>
 							<th class="num">
 								{{ t('faktura', 'Total') }}
 							</th>
@@ -108,13 +114,13 @@
 						<tr v-for="row in visible" :key="row.id" @click="$emit('open', row.id)">
 							<td>
 								<a :href="'#/' + kind + '/' + row.id" @click.prevent>{{ row.number ?? t('faktura', 'Draft') }}</a>
-								<span v-if="row.type === 'credit_note'" class="document-list__detail">{{ typeLabel(row.type) }}</span>
+								<span v-if="row.prepayment || row.type === 'credit_note' || kind === 'orders'" class="document-list__detail">{{ row.prepayment ? t('faktura', 'Down payment invoice') : typeLabel(row.type) }}</span>
 							</td>
 							<td class="document-list__customer">
 								{{ row.customerName ?? '' }}
 							</td>
 							<td>{{ formatDate(row.issueDate) }}</td>
-							<td>
+							<td v-if="kind !== 'orders'">
 								{{ kind === 'quotes' ? formatDate(row.validUntil) : row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
 							</td>
 							<td class="num">
@@ -138,7 +144,7 @@
 									<NcActionButton v-if="!isViewer && openCents(row) > 0" :disabled="busy" @click="markPaid(row)">
 										{{ t('faktura', 'Mark as paid today') }}
 									</NcActionButton>
-									<NcActionButton v-if="!isViewer && row.type !== 'credit_note'" :disabled="busy" @click="copy(row)">
+									<NcActionButton v-if="!isViewer && row.type !== 'credit_note' && !row.prepayment" :disabled="busy" @click="copy(row)">
 										{{ t('faktura', 'Copy to a new draft') }}
 									</NcActionButton>
 									<NcActionButton v-if="!isViewer && row.status === 'draft'" :disabled="busy" @click="removeDraft(row)">
@@ -173,7 +179,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText } from '../api.js'
-import { formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
+import { DOCUMENT_TYPES, formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
 import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
@@ -181,11 +187,38 @@ import { currentCompany, isViewer } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
-	/** "invoices" (invoices and credit notes) or "quotes" */
+	/** "invoices" (invoices and credit notes), "quotes" or "orders" (order confirmations and delivery notes) */
 	kind: { type: String, required: true },
 })
 
 const emit = defineEmits(['open'])
+
+const texts = computed(() => ({
+	quotes: {
+		title: t('faktura', 'Quotes'),
+		empty: t('faktura', 'No quotes yet'),
+		hint: t('faktura', 'A quote can later be turned into an invoice with one click.'),
+	},
+	orders: {
+		title: t('faktura', 'Orders and delivery notes'),
+		empty: t('faktura', 'No order confirmations or delivery notes yet'),
+		hint: t('faktura', 'They can also be created from a quote, and later turned into an invoice.'),
+	},
+	invoices: {
+		title: t('faktura', 'Invoices'),
+		empty: t('faktura', 'No invoices yet'),
+		hint: t('faktura', 'Invoices are stored as PDF with an embedded e-invoice in your files.'),
+	},
+}[props.kind]))
+
+/** @param {string} type document type */
+function newLabel(type) {
+	return {
+		quote: t('faktura', 'New quote'),
+		order_confirmation: t('faktura', 'New order confirmation'),
+		delivery_note: t('faktura', 'New delivery note'),
+	}[type]
+}
 
 const rows = ref([])
 const smallBusiness = ref(null)
@@ -225,7 +258,9 @@ function rowsFor(key) {
 
 const chipDefs = computed(() => props.kind === 'quotes'
 	? [['all', t('faktura', 'All')], ['draft', statusLabel('draft')], ['sent', statusLabel('sent')], ['accepted', statusLabel('accepted')], ['rejected', statusLabel('rejected')]]
-	: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')]])
+	: props.kind === 'orders'
+		? [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['sent', statusLabel('sent')]]
+		: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')]])
 
 /**
  * @param {object} row decorated row
@@ -288,8 +323,7 @@ async function load() {
 	today.value = localToday()
 	loadSmallBusiness()
 	try {
-		const types = props.kind === 'quotes' ? 'quote' : 'invoice,credit_note'
-		const result = await api.documents.list(props.companyId, types)
+		const result = await api.documents.list(props.companyId, DOCUMENT_TYPES[props.kind].join(','))
 		if (id === requestId) {
 			rows.value = result
 		}
@@ -315,12 +349,10 @@ async function loadSmallBusiness() {
 	}
 }
 
-/**
- *
- */
-async function create() {
+/** @param {string} type document type */
+async function create(type) {
 	try {
-		const doc = await api.documents.create(props.companyId, { type: props.kind === 'quotes' ? 'quote' : 'invoice', lines: [] })
+		const doc = await api.documents.create(props.companyId, { type, lines: [] })
 		emit('open', doc.id)
 	} catch (e) {
 		error.value = errorText(e)

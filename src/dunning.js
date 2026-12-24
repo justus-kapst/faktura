@@ -19,7 +19,9 @@ export function paymentMethodOptions() {
 
 /** @param {string} value payment method key */
 export function paymentMethodLabel(value) {
-	return paymentMethodOptions().find((o) => o.value === value)?.label ?? value
+	return value === 'discount'
+		? t('faktura', 'Cash discount')
+		: paymentMethodOptions().find((o) => o.value === value)?.label ?? value
 }
 
 /** @param {string} status open|partial|paid */

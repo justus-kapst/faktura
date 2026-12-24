@@ -148,6 +148,17 @@ function divRound(numerator, denominator) {
 }
 
 /**
+ * Share of an amount, like CashDiscount::of() on the server.
+ *
+ * @param {bigint} cents amount
+ * @param {string} percent decimal string
+ * @return {bigint} cents, rounded half away from zero
+ */
+export function percentOf(cents, percent) {
+	return divRound(cents * (parseE6(percent) ?? 0n), 100n * E6)
+}
+
+/**
  * Net amount of a line in cents.
  *
  * @param {string} quantity decimal string

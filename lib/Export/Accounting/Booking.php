@@ -23,7 +23,7 @@ final class Booking {
 	public const NO_TAX = 'none';
 
 	/**
-	 * @param string $kind invoice | credit_note | expense | private | payment | expense_payment | cash
+	 * @param string $kind invoice | credit_note | expense | private | payment | expense_payment | cash | discount
 	 * @param ?string $receipt source of the receipt image: "document:<id>" or "expense:<id>"
 	 * @param bool $openItem the contra account is a personal account whose open item this booking creates (RZL OP number)
 	 * @param bool $revenue the contra account is a revenue account (cash income)

@@ -171,11 +171,11 @@ class DocumentTools implements ToolProvider {
 
 			// --- drafts ---
 			new Tool('create_document_draft', 'drafts', 'Create quote or invoice draft',
-				'Creates a draft quote or invoice. Nothing is issued: the draft gets no number and can be changed or deleted in Faktura. Returns the draft with computed totals.',
+				'Creates a draft quote, order confirmation, delivery note or invoice. Nothing is issued: the draft gets no number and can be changed or deleted in Faktura. Returns the draft with computed totals.',
 				self::documentSchema(true),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
-					$a->oneOf('type', ['quote', 'invoice']);
+					$a->oneOf('type', ['quote', 'order_confirmation', 'delivery_note', 'invoice']);
 					$document = $this->documents->create($u, $companyId, $a->input());
 					return DocumentController::presentFull($this->documents->get($u, $companyId, (int)$document->getId()));
 				}),
@@ -206,8 +206,8 @@ class DocumentTools implements ToolProvider {
 					return ['ok' => true];
 				}, readOnly: true, idempotent: true),
 			new Tool('create_invoice_from_quote', 'drafts', 'Create invoice draft from quote',
-				'Copies a quote into a new invoice draft. The quote is marked accepted (and gets its number if it had none).',
-				Schema::company(['quoteId' => Schema::int('ID of the quote')], ['quoteId']),
+				'Copies a quote, order confirmation or delivery note into a new invoice draft; paid down payments are deducted. A quote is marked accepted (and gets its number if it had none).',
+				Schema::company(['quoteId' => Schema::int('ID of the quote, order confirmation or delivery note')], ['quoteId']),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
 					$document = $this->documents->derive($u, $companyId, $a->int('quoteId'), 'invoice');
@@ -303,10 +303,12 @@ class DocumentTools implements ToolProvider {
 			'outroText' => Schema::string($create ? 'Text below the lines; not given = default text of the company' : 'Text below the lines'),
 			'buyerReference' => Schema::string('Buyer reference (Leitweg-ID for German public customers)'),
 			'paymentMeans' => Schema::string('Invoices: transfer or direct_debit; empty = direct debit if the customer has a mandate', DocumentService::PAYMENT_MEANS),
+			'discountPercent' => Schema::decimal('Invoices: cash discount (Skonto) in percent' . ($create ? '; not given = default of the company.' : '.')),
+			'discountDays' => Schema::int('Invoices: days within which the cash discount may be deducted'),
 			'lines' => Schema::array($line, $create ? 'Lines' : 'Lines; replaces all existing lines'),
 		];
 		if ($create) {
-			return Schema::company(['type' => Schema::string('Document type', ['quote', 'invoice'])] + $properties, ['type', 'customerId', 'lines']);
+			return Schema::company(['type' => Schema::string('Document type', ['quote', 'order_confirmation', 'delivery_note', 'invoice'])] + $properties, ['type', 'customerId', 'lines']);
 		}
 		return Schema::company(['id' => Schema::int('ID of the draft')] + $properties, ['id']);
 	}

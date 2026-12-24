@@ -86,6 +86,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setPaymentTermsDays(?int $paymentTermsDays)
  * @method ?int getQuoteValidDays() how long quotes are valid by default
  * @method void setQuoteValidDays(?int $quoteValidDays)
+ * @method ?int getDiscountPercentE6() cash discount of new invoices in percent, scaled by 1e6
+ * @method void setDiscountPercentE6(?int $discountPercentE6)
+ * @method ?int getDiscountDays()
+ * @method void setDiscountDays(?int $discountDays)
  * @method ?string getDocumentTexts() JSON, see DocumentTexts
  * @method void setDocumentTexts(?string $documentTexts)
  * @method int getCreatedAt()
@@ -131,6 +135,8 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $bankSyncSecret = null;
 	protected ?int $paymentTermsDays = null;
 	protected ?int $quoteValidDays = null;
+	protected ?int $discountPercentE6 = null;
+	protected ?int $discountDays = null;
 	protected ?string $documentTexts = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
@@ -173,6 +179,8 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('bankSyncSecret', 'string');
 		$this->addType('paymentTermsDays', 'integer');
 		$this->addType('quoteValidDays', 'integer');
+		$this->addType('discountPercentE6', 'integer');
+		$this->addType('discountDays', 'integer');
 		$this->addType('documentTexts', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');

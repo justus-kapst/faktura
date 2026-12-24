@@ -15,6 +15,8 @@ namespace OCA\Faktura\Payment\Matching;
  * 1. The number of exactly one open invoice is in the payment reference
  *    (references, end-to-end id):
  *    - amount equals the open amount: booked;
+ *    - amount equals the open amount less the agreed cash discount, paid in
+ *      time: booked with the discount;
  *    - amount is lower and the full number (with prefix) was found:
  *      booked as partial payment; a number without letters ("1001") may
  *      be anything, so the payer has to fit as well;
@@ -23,7 +25,7 @@ namespace OCA\Faktura\Payment\Matching;
  *    open amounts add up to the amount exactly: booked on all of them.
  *    Several numbers without that sum: left for review.
  * 3. No invoice number: exactly one open invoice has exactly this open
- *    amount and belongs to the payer (IBAN known for the customer or the
+ *    amount (or less the cash discount, paid in time) and belongs to the payer (IBAN known for the customer or the
  *    payer's name matches the customer's): booked.
  *
  * Everything else stays open for review in the bank view. Booked entries
@@ -45,6 +47,7 @@ final class AutoBookPolicy {
 		$byNumber = [];
 		$combined = null;
 		$customerExact = [];
+		$exact = static fn (array $reasons): bool => array_intersect(['amount_exact', 'amount_discount'], $reasons) !== [];
 		foreach ($result->proposals as $proposal) {
 			$reasons = $proposal->reasons;
 			if (in_array('combined', $reasons, true)) {
@@ -53,13 +56,13 @@ final class AutoBookPolicy {
 			}
 			if (in_array('number', $reasons, true) || in_array('number_digits', $reasons, true)) {
 				$byNumber[] = $proposal;
-			} elseif (in_array('amount_exact', $reasons, true) && (in_array('iban', $reasons, true) || in_array('name', $reasons, true))) {
+			} elseif ($exact($reasons) && (in_array('iban', $reasons, true) || in_array('name', $reasons, true))) {
 				$customerExact[] = $proposal;
 			}
 		}
 		if (count($byNumber) === 1) {
 			$p = $byNumber[0];
-			if (in_array('amount_exact', $p->reasons, true)) {
+			if ($exact($p->reasons)) {
 				return ['proposal' => $p, 'rule' => self::RULE_NUMBER];
 			}
 			if (in_array('amount_partial', $p->reasons, true) && in_array('number', $p->reasons, true)

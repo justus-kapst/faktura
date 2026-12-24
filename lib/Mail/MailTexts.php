@@ -25,6 +25,9 @@ final class MailTexts {
 			'credit_note' => 'anbei erhalten Sie unsere Rechnungskorrektur%s vom %s über %s.',
 			'credit_note_ref' => 'Sie bezieht sich auf die Rechnung %s.',
 			'quote' => 'anbei erhalten Sie unser Angebot%s vom %s über %s.',
+			'order_confirmation' => 'vielen Dank für Ihren Auftrag. Anbei erhalten Sie unsere Auftragsbestätigung%s vom %s über %s.',
+			'delivery_note' => 'anbei erhalten Sie unseren Lieferschein%s vom %s.',
+			'prepayment' => 'anbei erhalten Sie unsere Anzahlungsrechnung%s vom %s über %s.',
 			'quote_valid' => 'Es ist gültig bis %s.',
 			'einvoice' => 'Die Rechnung ist eine elektronische Rechnung: Die strukturierten Daten (%s) sind in der PDF-Datei enthalten bzw. beigefügt.',
 			'questions' => 'Bei Fragen stehen wir Ihnen gerne zur Verfügung.',
@@ -38,6 +41,9 @@ final class MailTexts {
 			'credit_note' => 'please find attached our credit note%s of %s for %s.',
 			'credit_note_ref' => 'It refers to invoice %s.',
 			'quote' => 'please find attached our quote%s of %s for %s.',
+			'order_confirmation' => 'thank you for your order. Please find attached our order confirmation%s of %s for %s.',
+			'delivery_note' => 'please find attached our delivery note%s of %s.',
+			'prepayment' => 'please find attached our down payment invoice%s of %s for %s.',
 			'quote_valid' => 'It is valid until %s.',
 			'einvoice' => 'This is an electronic invoice: the structured data (%s) is embedded in the PDF file or attached.',
 			'questions' => 'Please do not hesitate to contact us if you have any questions.',
@@ -69,10 +75,10 @@ final class MailTexts {
 		$f = new Formatter($language);
 		$seller = (string)($d->seller['name'] ?? '');
 
-		$type = in_array($d->type, ['invoice', 'credit_note', 'quote'], true) ? $d->type : 'invoice';
+		$type = isset($t[$d->type]) ? $d->type : 'invoice';
 		// Draft quotes have no number yet; it is assigned when they are sent
 		$number = $d->number !== '' ? ' ' . $d->number : '';
-		$paragraph = sprintf($t[$type], $number, $f->date($d->issueDate), $f->money($d->grossTotal));
+		$paragraph = sprintf($t[$d->prepayment ? 'prepayment' : $type], $number, $f->date($d->issueDate), $f->money($d->grossTotal));
 		if ($type === 'invoice' && $d->dueDate !== null) {
 			$paragraph .= ' ' . sprintf($t['invoice_due'], $f->date($d->dueDate));
 		}
@@ -84,14 +90,14 @@ final class MailTexts {
 		}
 
 		$body = [$t['greeting'], '', $paragraph];
-		if ($type !== 'quote') {
+		if (in_array($type, ['invoice', 'credit_note'], true)) {
 			$body[] = '';
 			$body[] = sprintf($t['einvoice'], $xrechnung ? 'XRechnung' : 'ZUGFeRD');
 		}
 		array_push($body, '', $t['questions'], '', $t['closing'], $seller);
 
 		return [
-			'subject' => sprintf($t['subject'], $titles[$type] . $number, $seller),
+			'subject' => sprintf($t['subject'], $titles[$d->prepayment ? 'prepayment' : $type] . $number, $seller),
 			'body' => $own !== '' && $language === 'de' ? self::fill($own, $d, $f) : implode("\n", $body),
 		];
 	}

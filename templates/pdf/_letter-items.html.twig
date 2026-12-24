@@ -7,10 +7,10 @@
 		<th>{{ t.pos }}</th>
 		<th>{{ t.description }}</th>
 		<th class="r">{{ t.quantity }}</th>
-		<th class="r">{{ t.unit_price }}</th>
+		{% if prices %}<th class="r">{{ t.unit_price }}</th>{% endif %}
 		{% if hasDiscount %}<th class="r">{{ t.discount }}</th>{% endif %}
-		<th class="r">{{ t.vat }}</th>
-		<th class="r">{{ t.amount }}</th>
+		{% if prices %}<th class="r">{{ t.vat }}</th>
+		<th class="r">{{ t.amount }}</th>{% endif %}
 	</tr></thead>
 	<tbody>
 	{% for l in lines %}
@@ -18,20 +18,22 @@
 			<td class="pos">{{ l.position }}</td>
 			<td><div class="name">{{ l.name }}</div>{% if l.description %}<div class="desc">{{ l.description|nl2br }}</div>{% endif %}</td>
 			<td class="r nowrap">{{ l.quantity }} {{ l.unit }}</td>
-			<td class="r nowrap">{{ l.unitPrice }}</td>
+			{% if prices %}<td class="r nowrap">{{ l.unitPrice }}</td>{% endif %}
 			{% if hasDiscount %}<td class="r nowrap">{{ l.discount }}</td>{% endif %}
-			<td class="r nowrap">{{ l.vatRate }}</td>
-			<td class="r nowrap">{{ l.amount }}</td>
+			{% if prices %}<td class="r nowrap">{{ l.vatRate }}</td>
+			<td class="r nowrap">{{ l.amount }}</td>{% endif %}
 		</tr>
 	{% endfor %}
 	</tbody>
 </table>
 
+{% if prices %}
 <table class="totals">
 	<tr><td>{{ t.net_total }}</td><td class="r nowrap">{{ netTotal }}</td></tr>
 	{% for tax in taxes %}<tr><td>{{ tax.label }}</td><td class="r nowrap">{{ tax.amount }}</td></tr>{% endfor %}
 	<tr class="grand"><td>{{ grossLabel }}</td><td class="r nowrap">{{ grossTotal }}</td></tr>
 </table>
+{% endif %}
 
 {% if exemptions %}
 <div class="notes">
@@ -40,6 +42,7 @@
 {% endif %}
 
 {% if paymentDetails %}
+{% if paymentDetails.cashDiscount %}<div class="notes"><p>{{ paymentDetails.cashDiscount }}</p></div>{% endif %}
 <table class="pay"><tr>
 	<td class="text">
 		<h2>{{ t.payment_heading }}</h2>

@@ -123,7 +123,7 @@ class DocumentMailService {
 		$v->throwIfInvalid();
 
 		$document = $this->sendable($companyId, $id);
-		if ($document->getType() === 'quote' && $document->getStatus() === 'draft') {
+		if ($document->isPaper() && $document->getStatus() === 'draft') {
 			// A quote gets its number when it is sent
 			$document = $this->documentService->setQuoteStatus($userId, $companyId, $id, 'sent');
 		}
@@ -258,7 +258,7 @@ class DocumentMailService {
 	private function sendable(int $companyId, int $id): Document {
 		/** @var Document $document */
 		$document = $this->documents->findInCompany($companyId, $id);
-		if ($document->getType() !== 'quote' && $document->getStatus() !== 'final') {
+		if (!$document->isPaper() && $document->getStatus() !== 'final') {
 			throw new FinalizationException('not_final', 'Only finalized invoices and credit notes can be sent.');
 		}
 		return $document;

@@ -23,6 +23,7 @@ use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\DownPayments;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -48,6 +49,7 @@ class DocumentController extends Controller {
 		private DocumentExportService $export,
 		private DocumentPreviewService $preview,
 		private DocumentMailService $mail,
+		private DownPayments $downPayments,
 		private EbInterfaceExporter $ebInterface,
 		private UblExporter $ubl,
 		private CustomerMapper $customers,
@@ -152,11 +154,18 @@ class DocumentController extends Controller {
 		});
 	}
 
-	/** Creates an invoice from a quote or a credit note for an invoice. */
+	/** Creates the next document of an order, or a credit note for an invoice. */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/derive')]
 	public function derive(int $companyId, int $id, string $type): Response {
 		return $this->handle(fn () => $this->full($companyId, $this->documents->derive($this->userId(), $companyId, $id, $type)->getId()), Http::STATUS_CREATED);
+	}
+
+	/** Draft of a down payment invoice for a quote or an order confirmation. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/down-payment')]
+	public function downPayment(int $companyId, int $id): Response {
+		return $this->handle(fn () => $this->full($companyId, $this->documents->downPayment($this->userId(), $companyId, $id, $this->request->getParams())->getId()), Http::STATUS_CREATED);
 	}
 
 	/** New draft with the customer, texts and lines of an invoice or quote. */
@@ -275,7 +284,8 @@ class DocumentController extends Controller {
 
 	/** @return array<string, mixed> */
 	private function full(int $companyId, int $id): array {
-		return self::presentFull($this->documents->get($this->userId(), $companyId, $id));
+		$data = $this->documents->get($this->userId(), $companyId, $id);
+		return self::presentFull($data) + ['openDownPayments' => $this->downPayments->notDeducted($data['document'])];
 	}
 
 	/**
@@ -303,7 +313,8 @@ class DocumentController extends Controller {
 	/** Totals stay integer cents; snapshots are decoded for the client. */
 	public static function presentDocument(Document $d): array {
 		$data = $d->jsonSerialize();
-		unset($data['companySnapshot'], $data['customerSnapshot']);
+		unset($data['companySnapshot'], $data['customerSnapshot'], $data['discountPercentE6']);
+		$data['discountPercent'] = $d->getDiscountPercentE6() !== null ? ScaledDecimal::toString($d->getDiscountPercentE6()) : null;
 		return $data;
 	}
 
@@ -323,6 +334,7 @@ class DocumentController extends Controller {
 			'vatRate' => ScaledDecimal::toString($l->getVatRateE6()),
 			'netAmount' => $l->getNetAmount(),
 			'orderPosition' => $l->getOrderPosition(),
+			'deductsDocumentId' => $l->getDeductsDocumentId(),
 		];
 	}
 }

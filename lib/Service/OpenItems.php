@@ -12,6 +12,7 @@ use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\SepaMandateMapper;
 use OCA\Faktura\Money\Money;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Payment\Matching\OpenItem;
 use OCA\Faktura\Payment\Sepa\MandateState;
 
@@ -51,6 +52,7 @@ class OpenItems {
 	/** @param list<string> $ibans known IBANs of the customer */
 	public static function of(Document $document, array $ibans = []): OpenItem {
 		$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+		$discount = CashDiscount::amount($document);
 		return new OpenItem(
 			documentId: (int)$document->getId(),
 			documentNumber: (string)$document->getNumber(),
@@ -60,6 +62,8 @@ class OpenItems {
 			customerNames: array_values(array_filter([$snapshot['name'] ?? null, $snapshot['contact_name'] ?? null])),
 			customerIbans: array_values(array_unique($ibans)),
 			dueDate: $document->getDueDate() !== null ? substr($document->getDueDate(), 0, 10) : null,
+			discount: $discount > 0 ? Money::ofMinor($discount, $document->getCurrency()) : null,
+			discountUntil: CashDiscount::until($document),
 		);
 	}
 }

@@ -2,10 +2,26 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, importSummary, isForeignRate, noInputTaxLaw, scanText, setCategory, splitLine, usualVatRate } from './expenses.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, filterExpenses, importSummary, isForeignRate, noInputTaxLaw, scanText, setCategory, splitLine, usualVatRate } from './expenses.js'
 import { inputDecimal } from './format.js'
 
 describe('expenses', () => {
+	it('filters the list by status, missing receipt and text', () => {
+		const rows = [
+			{ id: 1, status: 'draft', supplierName: 'Büro AG', fileId: null, grossTotal: 12000 },
+			{ id: 2, status: 'booked', supplierName: 'Tankstelle', number: 'AB-2026-0002', fileId: 5, grossTotal: 6050 },
+			{ id: 3, status: 'booked', supplierName: 'Tankstelle', reversesId: 2, fileId: null, grossTotal: -6050 },
+		]
+		const ids = (filter, search = '') => filterExpenses(rows, filter, search).map((r) => r.id)
+		expect(ids('all')).toEqual([1, 2, 3])
+		expect(ids('draft')).toEqual([1])
+		// The reversal has the receipt of its original
+		expect(ids('missing')).toEqual([1])
+		expect(ids('all', ' büro ')).toEqual([1])
+		expect(ids('booked', '60.50')).toEqual([2, 3])
+		expect(ids('all', 'ab-2026-0002')).toEqual([2])
+	})
+
 	it('formats scaled rates', () => {
 		expect(e6ToDecimal(20000000)).toBe('20')
 		expect(e6ToDecimal(7500000)).toBe('7.5')

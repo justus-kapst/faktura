@@ -86,6 +86,8 @@
 				:fields="customerFields()"
 				:defaults="{ kind: 'business', countryCode: currentCompany.countryCode }"
 				:service="customerService"
+				importKind="customers"
+				:importOptions="{ countryCode: currentCompany.countryCode }"
 				:rowActions="customerActions"
 				:preview="customerPreview" />
 			<MasterDataView
@@ -99,6 +101,8 @@
 				:fields="articleFields(state.options)"
 				:defaults="{ unitCode: 'C62', vatRateKey: 'standard', unitPrice: '' }"
 				:service="articleService"
+				importKind="articles"
+				:importOptions="state.options"
 				:preview="(a) => articlePreview(a, state.options, currentCompany.currency || 'EUR')" />
 			<MasterDataView
 				v-else-if="view === 'vehicles'"
@@ -179,7 +183,7 @@
 				:smallBusiness="!!currentCompany.smallBusiness"
 				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
 				@close="back(view)"
-				@open="(id) => go(view, id)" />
+				@open="(id, type) => go(type ? viewOf(type) : view, id)" />
 			<RecurringList
 				v-else-if="view === 'recurring'"
 				:key="'recurring-' + state.companyId"
@@ -211,7 +215,7 @@
 			<DocumentList
 				v-else
 				:companyId="state.companyId"
-				:kind="view === 'quotes' ? 'quotes' : 'invoices'"
+				:kind="DOCUMENT_TYPES[view] ? view : 'invoices'"
 				@open="(id) => go(view, id)" />
 		</NcAppContent>
 	</NcContent>
@@ -237,6 +241,7 @@ import {
 	mdiPercentBoxOutline,
 	mdiPlus,
 	mdiReceiptTextOutline,
+	mdiTruckDeliveryOutline,
 	mdiViewDashboardOutline,
 } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
@@ -271,6 +276,7 @@ import CompanySettings from './views/CompanySettings.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
 import { api, errorText } from './api.js'
+import { DOCUMENT_TYPES, viewOf } from './documents.js'
 import { usualVatRate } from './expenses.js'
 import { articleFields, articlePreview, customerFields, customerPreview, vehicleFields } from './fields.js'
 import { formatDecimal } from './format.js'
@@ -283,6 +289,7 @@ const allNavigation = [
 		items: [
 			{ view: 'invoices', name: t('faktura', 'Invoices'), icon: mdiFileDocumentOutline },
 			{ view: 'quotes', name: t('faktura', 'Quotes'), icon: mdiFileDocumentEditOutline },
+			{ view: 'orders', name: t('faktura', 'Orders'), icon: mdiTruckDeliveryOutline },
 			{ view: 'recurring', name: t('faktura', 'Recurring'), icon: mdiAutorenew },
 			{ view: 'dunning', name: t('faktura', 'Overdue'), icon: mdiAlertCircleOutline },
 			{ view: 'customers', name: t('faktura', 'Customers'), icon: mdiAccountMultipleOutline },
@@ -449,6 +456,7 @@ const customerService = computed(() => {
 		create: (data) => api.customers.create(id, data),
 		update: (rowId, data) => api.customers.update(id, rowId, data),
 		remove: (rowId) => api.customers.remove(id, rowId),
+		import: (rows, dryRun) => api.customers.import(id, rows, dryRun),
 	}
 })
 
@@ -459,6 +467,7 @@ const articleService = computed(() => {
 		create: (data) => api.articles.create(id, data),
 		update: (rowId, data) => api.articles.update(id, rowId, data),
 		remove: (rowId) => api.articles.remove(id, rowId),
+		import: (rows, dryRun) => api.articles.import(id, rows, dryRun),
 	}
 })
 

@@ -34,7 +34,7 @@
 							{{ t('faktura', 'Reverse') }}
 						</NcButton>
 						<NcButton
-							v-else-if="!isViewer && !inCashBook(p)"
+							v-else-if="!isViewer && !inCashBook(p) && p.method !== 'discount'"
 							variant="tertiary"
 							:aria-label="t('faktura', 'Delete payment')"
 							:disabled="busy"
@@ -51,6 +51,9 @@
 
 		<p v-if="!isViewer && document.type === 'credit_note' && state.openAmount > 0" class="payments__hint">
 			{{ t('faktura', 'Only if money was paid back to the customer: record it here. In cash, it also gets into the cash book.') }}
+		</p>
+		<p v-if="discountOffered" class="payments__hint">
+			{{ t('faktura', 'Cash discount agreed: {amount} is enough if paid by {date}.', { amount: formatMoney(discounted, document.currency), date: formatDate(state.discountUntil) }) }}
 		</p>
 		<form v-if="!isViewer && state.openAmount > 0" class="payments__form" @submit.prevent="add">
 			<AmountField
@@ -81,6 +84,16 @@
 				:options="activeAccounts.map((a) => ({ value: a.id, label: a.name }))"
 				:reduce="(o) => o.value" />
 			<NcTextField v-model="form.reference" :label="t('faktura', 'Reference')" />
+			<NcCheckboxRadioSwitch
+				v-if="discountOffered"
+				:modelValue="form.withDiscount"
+				class="payments__discount"
+				@update:modelValue="setDiscount">
+				{{ t('faktura', 'With cash discount: the rest counts as paid') }}
+			</NcCheckboxRadioSwitch>
+			<p v-if="fieldErrors.withDiscount" class="payments__error">
+				{{ t('faktura', fieldErrors.withDiscount) }}
+			</p>
 			<NcButton type="submit" :disabled="busy">
 				{{ document.type === 'credit_note' ? t('faktura', 'Record refund') : t('faktura', 'Record payment') }}
 			</NcButton>
@@ -142,6 +155,7 @@ import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
@@ -171,7 +185,7 @@ const state = ref({
 	openAmount: Math.max(0, props.document.grossTotal - (props.document.paidTotal ?? 0)),
 })
 const reminders = ref([])
-const form = ref({ amount: '', paidOn: today(), method: 'transfer', reference: '', bankAccountId: null })
+const form = ref({ amount: '', paidOn: today(), method: 'transfer', reference: '', bankAccountId: null, withDiscount: false })
 const accounts = ref([])
 const activeAccounts = computed(() => accounts.value.filter((a) => !a.archived))
 
@@ -188,6 +202,17 @@ const mailing = ref(null)
 const credited = computed(() => state.value.paidTotal - state.value.payments.reduce((sum, p) => sum + p.amount, 0))
 const overdue = computed(() => !!props.document.dueDate && props.document.dueDate.slice(0, 10) < today())
 
+/** Only for the first payment: a partial one has given up the discount */
+const discountOffered = computed(() => (state.value.discountAmount ?? 0) > 0 && state.value.openAmount > 0 && state.value.payments.length === 0)
+const discounted = computed(() => state.value.openAmount - (state.value.discountAmount ?? 0))
+
+/** @param {boolean} on whether the payment is less the cash discount */
+function setDiscount(on) {
+	form.value.withDiscount = on
+	form.value.amount = inputDecimal(centsToDecimal(on ? discounted.value : state.value.openAmount))
+	delete fieldErrors.value.withDiscount
+}
+
 /** @param {object} result payment state from the server */
 function apply(result) {
 	const changed = state.value.paymentStatus !== undefined && JSON.stringify(state.value.payments) !== JSON.stringify(result.payments)
@@ -195,6 +220,7 @@ function apply(result) {
 	if (changed) {
 		emit('changed')
 	}
+	form.value.withDiscount = false
 	form.value.amount = result.openAmount > 0 ? inputDecimal(centsToDecimal(result.openAmount)) : ''
 }
 
@@ -252,7 +278,8 @@ async function add() {
 
 /** @param {object} payment payment to delete */
 async function remove(payment) {
-	const openAfter = Math.max(0, props.document.grossTotal - state.value.paidTotal + payment.amount)
+	const discount = state.value.payments.filter((p) => p.discountOf === payment.id).reduce((sum, p) => sum + p.amount, 0)
+	const openAfter = Math.max(0, props.document.grossTotal - state.value.paidTotal + payment.amount + discount)
 	if (!await confirmAction({
 		title: t('faktura', 'Delete payment?'),
 		subject: {
@@ -428,6 +455,15 @@ onMounted(load)
 
 .payments__form > * {
 	flex: 1 1 160px;
+}
+
+.payments__form > .payments__discount,
+.payments__form > .payments__error {
+	flex-basis: 100%;
+}
+
+.payments__error {
+	color: var(--color-error-text, var(--color-error));
 }
 
 .payments__method {

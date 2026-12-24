@@ -20,7 +20,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setAmount(int $amount)
  * @method string getPaidOn() date "Y-m-d"
  * @method void setPaidOn(string $paidOn)
- * @method string getMethod() transfer | cash | card | paypal | direct_debit | other
+ * @method string getMethod() transfer | cash | card | paypal | direct_debit | other | discount
  * @method void setMethod(string $method)
  * @method ?string getReference()
  * @method void setReference(?string $reference)
@@ -30,6 +30,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setBankAccountId(?int $bankAccountId)
  * @method ?int getReversesId() cash payment taken back by this one
  * @method void setReversesId(?int $reversesId)
+ * @method ?int getDiscountOf() payment a cash discount was granted with
+ * @method void setDiscountOf(?int $discountOf)
  * @method ?string getCreatedBy()
  * @method void setCreatedBy(?string $createdBy)
  * @method int getCreatedAt()
@@ -37,6 +39,9 @@ use OCP\AppFramework\Db\Entity;
  */
 class Payment extends Entity implements \JsonSerializable {
 	public const METHODS = ['transfer', 'cash', 'card', 'paypal', 'direct_debit', 'other'];
+
+	/** Cash discount (Skonto) granted: settles the invoice, but is no money and lowers its turnover and VAT */
+	public const DISCOUNT = 'discount';
 
 	protected int $companyId = 0;
 	protected int $documentId = 0;
@@ -47,6 +52,7 @@ class Payment extends Entity implements \JsonSerializable {
 	protected ?string $transactionFingerprint = null;
 	protected ?int $bankAccountId = null;
 	protected ?int $reversesId = null;
+	protected ?int $discountOf = null;
 	protected ?string $createdBy = null;
 	protected int $createdAt = 0;
 
@@ -60,6 +66,7 @@ class Payment extends Entity implements \JsonSerializable {
 		$this->addType('transactionFingerprint', 'string');
 		$this->addType('bankAccountId', 'integer');
 		$this->addType('reversesId', 'integer');
+		$this->addType('discountOf', 'integer');
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'integer');
 	}
@@ -68,7 +75,7 @@ class Payment extends Entity implements \JsonSerializable {
 		return [
 			'id' => $this->getId(), 'documentId' => $this->documentId, 'amount' => $this->amount,
 			'paidOn' => substr($this->paidOn, 0, 10), 'method' => $this->method, 'reference' => $this->reference,
-			'bankAccountId' => $this->bankAccountId, 'reversesId' => $this->reversesId, 'createdBy' => $this->createdBy, 'createdAt' => $this->createdAt,
+			'bankAccountId' => $this->bankAccountId, 'reversesId' => $this->reversesId, 'discountOf' => $this->discountOf, 'createdBy' => $this->createdBy, 'createdAt' => $this->createdAt,
 		];
 	}
 }

@@ -5,7 +5,7 @@
 
 <!--
   Start page: what is open, what needs attention, how the year is going.
-  Built from the existing list endpoints, no extra API.
+  Built from the existing list and report endpoints, no extra API.
 -->
 <template>
 	<div class="overview">
@@ -35,6 +35,24 @@
 					<small v-if="hasCashIncome">{{ t('faktura', 'incl. {amount} cash sales without an invoice', { amount: money(stats.cashYear) }) }}</small>
 				</div>
 				<a
+					v-if="report"
+					class="kpi"
+					href="#/expenses"
+					@click.prevent="$emit('go', 'expenses')">
+					<span>{{ t('faktura', 'Expenses in {month}', { month: monthName }) }}</span>
+					<strong>{{ money(paidOut(today.slice(0, 7))) }}</strong>
+					<small>{{ t('faktura', '{amount} this year', { amount: money(report.expenseTotal) }) }}</small>
+				</a>
+				<a
+					v-if="report"
+					class="kpi"
+					href="#/cash-basis"
+					@click.prevent="$emit('go', 'cash-basis')">
+					<span>{{ t('faktura', 'Profit {year} so far', { year: today.slice(0, 4) }) }}</span>
+					<strong>{{ money(report.profit) }}</strong>
+					<small>{{ t('faktura', 'Money received less expenses paid, before income tax') }}</small>
+				</a>
+				<a
 					class="kpi"
 					:class="{ 'kpi--todo': bankOpen > 0 }"
 					href="#/bank"
@@ -47,11 +65,21 @@
 
 			<section class="overview__chart" :aria-label="chartTitle">
 				<h3>{{ chartTitle }}</h3>
+				<p v-if="report" class="legend">
+					<span><i class="legend__dot" />{{ hasCashIncome ? t('faktura', 'Turnover') : t('faktura', 'Invoiced') }}</span>
+					<span><i class="legend__dot legend__dot--out" />{{ t('faktura', 'Expenses paid') }}</span>
+				</p>
 				<div class="bars">
 					<div v-for="m in months" :key="m.key" class="bars__col">
-						<span class="bars__value">{{ m.cents ? short(m.cents) : '' }}</span>
 						<div class="bars__track">
-							<div class="bars__bar" :class="{ 'bars__bar--current': m.current }" :style="{ height: m.share + '%' }" />
+							<div class="bars__item">
+								<span class="bars__value">{{ m.cents ? short(m.cents) : '' }}</span>
+								<div class="bars__bar" :class="{ 'bars__bar--current': m.current }" :style="{ height: m.share + '%' }" />
+							</div>
+							<div v-if="report" class="bars__item">
+								<span class="bars__value">{{ m.out ? short(m.out) : '' }}</span>
+								<div class="bars__bar bars__bar--out" :style="{ height: m.outShare + '%' }" />
+							</div>
 						</div>
 						<span class="bars__label">{{ m.label }}</span>
 					</div>
@@ -77,7 +105,7 @@
 					<h3>{{ t('faktura', 'Drafts') }}</h3>
 					<ul v-if="drafts.length" class="list">
 						<li v-for="d in drafts.slice(0, 5)" :key="d.id">
-							<a :href="'#/' + (d.type === 'quote' ? 'quotes' : 'invoices') + '/' + d.id" @click.prevent="$emit('go', d.type === 'quote' ? 'quotes' : 'invoices', d.id)">{{ typeLabel(d.type) }}</a>
+							<a :href="'#/' + viewOf(d.type) + '/' + d.id" @click.prevent="$emit('go', viewOf(d.type), d.id)">{{ typeLabel(d.type) }}</a>
 							<span>{{ d.customerName ?? '–' }}</span>
 							<span class="list__amount">{{ money(d.grossTotal, d.currency) }}</span>
 						</li>
@@ -125,7 +153,7 @@ import { computed, onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { api, errorText } from '../api.js'
-import { formatDate, listStatus, localToday, openCents, typeLabel } from '../documents.js'
+import { formatDate, listStatus, localToday, openCents, typeLabel, viewOf } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
 import { currentCompany } from '../store.js'
@@ -158,7 +186,29 @@ const issued = computed(() => invoices.value.filter((d) => d.status === 'final')
 /** Cash income without an invoice: "YYYY-MM" => { net, gross } */
 const cashIncome = ref({})
 const hasCashIncome = computed(() => Object.keys(cashIncome.value).length > 0)
-const chartTitle = computed(() => hasCashIncome.value ? t('faktura', 'Turnover per month (net)') : t('faktura', 'Invoiced per month (net)'))
+/** Cash-basis summary of this year; null if it could not be loaded */
+const report = ref(null)
+const chartTitle = computed(() => report.value
+	? t('faktura', 'Turnover and expenses per month (net)')
+	: hasCashIncome.value ? t('faktura', 'Turnover per month (net)') : t('faktura', 'Invoiced per month (net)'))
+
+/** Expenses paid, of this year and the last one if the chart reaches back into it: "YYYY-MM" => cents */
+const expensesPaid = ref({})
+
+/** @param {string} month "YYYY-MM" */
+const paidOut = (month) => expensesPaid.value[month] ?? 0
+
+/** @param {Array} reports cash-basis summaries */
+function byMonth(reports) {
+	const sums = {}
+	for (const e of reports.flatMap((r) => r.entries)) {
+		// The depreciation of a year is no payment; as a lump sum in December it would look like one
+		if (e.kind === 'expense' && !e.depreciation) {
+			sums[e.date.slice(0, 7)] = (sums[e.date.slice(0, 7)] ?? 0) + e.net
+		}
+	}
+	return sums
+}
 
 /**
  * @param {string} period "YYYY" or "YYYY-MM"
@@ -189,16 +239,17 @@ const months = computed(() => {
 		list.push({
 			key,
 			cents: Math.max(0, cents),
+			out: Math.max(0, paidOut(key)),
 			current: i === 0,
 			label: new Intl.DateTimeFormat(getCanonicalLocale(), { month: 'short', timeZone: 'UTC' }).format(date),
 		})
 	}
-	const max = Math.max(1, ...list.map((x) => x.cents))
-	return list.map((x) => ({ ...x, share: Math.round((x.cents / max) * 100) }))
+	const max = Math.max(1, ...list.map((x) => Math.max(x.cents, x.out)))
+	return list.map((x) => ({ ...x, share: Math.round((x.cents / max) * 100), outShare: Math.round((x.out / max) * 100) }))
 })
 
 const drafts = computed(() => [...invoices.value, ...quotes.value].filter((d) => d.status === 'draft'))
-const pendingQuotes = computed(() => quotes.value.filter((q) => q.status === 'sent'))
+const pendingQuotes = computed(() => quotes.value.filter((q) => q.type === 'quote' && q.status === 'sent'))
 const recent = computed(() => issued.value
 	.filter((d) => d.type === 'invoice')
 	.sort((a, b) => (b.finalizedAt ?? 0) - (a.finalizedAt ?? 0))
@@ -218,11 +269,24 @@ function short(cents) {
 	return euros >= 1000 ? formatDecimal(String(Math.round(euros / 100) / 10), 0) + 'k' : formatDecimal(String(Math.round(euros)), 0)
 }
 
+/** Expenses and profit; the page works without them */
+async function loadReport() {
+	const [year, month] = today.split('-').map(Number)
+	try {
+		const reports = await Promise.all((month < 6 ? [year, year - 1] : [year]).map((y) => api.cashBasis.year(props.companyId, y)))
+		expensesPaid.value = byMonth(reports)
+		report.value = reports[0]
+	} catch {
+		report.value = null
+	}
+}
+
 onMounted(async () => {
+	loadReport()
 	try {
 		const [inv, quo, due, bank, cash] = await Promise.allSettled([
 			api.documents.list(props.companyId, 'invoice,credit_note'),
-			api.documents.list(props.companyId, 'quote'),
+			api.documents.list(props.companyId, 'quote,order_confirmation,delivery_note'),
 			api.dunning.overdue(props.companyId),
 			api.bank.entries(props.companyId, 'open'),
 			// The chart may reach back into last year
@@ -322,8 +386,44 @@ a.kpi:hover {
 .bars__track {
 	flex: 1;
 	display: flex;
-	align-items: flex-end;
+	gap: 3px;
+	min-height: 0;
 	border-bottom: 1px solid var(--color-border-dark);
+}
+
+/* The value sits on its bar; the rest of the height is what is missing to the largest */
+.bars__item {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+	padding-top: 1.6em;
+}
+
+.bars__item > * {
+	flex-shrink: 0;
+}
+
+.legend {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 16px;
+	margin: 0 0 8px;
+	color: var(--color-text-maxcontrast);
+}
+
+.legend__dot {
+	display: inline-block;
+	width: 10px;
+	height: 10px;
+	margin-inline-end: 6px;
+	border-radius: 2px;
+	background-color: var(--color-primary-element);
+}
+
+.legend__dot--out {
+	background-color: var(--color-text-maxcontrast);
 }
 
 .bars__bar {
@@ -331,6 +431,10 @@ a.kpi:hover {
 	min-height: 2px;
 	border-radius: var(--border-radius) var(--border-radius) 0 0;
 	background-color: color-mix(in srgb, var(--color-primary-element) 55%, var(--color-main-background));
+}
+
+.bars__bar--out {
+	background-color: var(--color-text-maxcontrast);
 }
 
 .bars__bar--current {

@@ -10,6 +10,8 @@ namespace OCA\Faktura\Service;
 use DateTimeImmutable;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\AssetMapper;
+use OCA\Faktura\Db\BankEntry;
+use OCA\Faktura\Db\BankEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
@@ -55,6 +57,7 @@ class ExpenseService {
 		private CashLedger $cash,
 		private VehicleService $vehicles,
 		private AssetMapper $assets,
+		private BankEntryMapper $bankEntries,
 	) {
 	}
 
@@ -173,6 +176,14 @@ class ExpenseService {
 		$id = (int)$draft->getId();
 		$this->lines->deleteByExpense($companyId, $id);
 		$this->expenses->delete($draft);
+		foreach ($this->bankEntries->findByExpense($companyId, $id) as $entry) {
+			// The bank transaction it was for waits for an assignment again
+			$entry->setExpenseId(null);
+			$entry->setStatus(BankEntry::STATUS_OPEN);
+			$entry->setResolvedBy(null);
+			$entry->setResolvedAt(null);
+			$this->bankEntries->update($entry);
+		}
 		$this->audit->record($companyId, $userId, 'expense', $id, 'delete', []);
 	}
 

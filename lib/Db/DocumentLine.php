@@ -42,6 +42,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setNetAmount(int $netAmount)
  * @method ?string getOrderPosition()
  * @method void setOrderPosition(?string $orderPosition)
+ * @method ?int getDeductsDocumentId() down payment invoice this line takes off
+ * @method void setDeductsDocumentId(?int $deductsDocumentId)
  */
 class DocumentLine extends Entity implements \JsonSerializable {
 	protected int $companyId = 0;
@@ -59,6 +61,7 @@ class DocumentLine extends Entity implements \JsonSerializable {
 	protected ?string $vatRateKey = null;
 	protected int $netAmount = 0;
 	protected ?string $orderPosition = null;
+	protected ?int $deductsDocumentId = null;
 
 	public function __construct() {
 		$this->addType('companyId', 'integer');
@@ -76,6 +79,7 @@ class DocumentLine extends Entity implements \JsonSerializable {
 		$this->addType('vatRateKey', 'string');
 		$this->addType('netAmount', 'integer');
 		$this->addType('orderPosition', 'string');
+		$this->addType('deductsDocumentId', 'integer');
 	}
 
 	public function jsonSerialize(): array {

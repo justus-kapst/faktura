@@ -137,4 +137,11 @@ final class InvoiceFixtures {
 			'dueDate' => new DateTimeImmutable('2026-12-23'),
 		], $overrides));
 	}
+
+	/** Invoice with a cash discount, and a down payment invoice without a service date */
+	public static function terms(string $variant, array $overrides = []): InvoiceData {
+		return self::invoice('invoice', $overrides + ($variant === 'skonto'
+			? ['cashDiscount' => ['percent' => '3', 'days' => 7, 'until' => new DateTimeImmutable('2026-12-16'), 'amount' => Money::ofMinor(5940, 'EUR')]]
+			: ['prepayment' => true, 'serviceDateFrom' => null, 'serviceDateTo' => null]));
+	}
 }

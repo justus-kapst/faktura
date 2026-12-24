@@ -24,6 +24,7 @@ final class OpenItem {
 	/**
 	 * @param list<string> $customerNames customer name, contact name, known alternative spellings
 	 * @param list<string> $customerIbans IBANs this customer paid from before or has on file
+	 * @param ?Money $discount cash discount the customer may deduct until $discountUntil (Y-m-d)
 	 */
 	public function __construct(
 		public readonly int $documentId,
@@ -33,6 +34,8 @@ final class OpenItem {
 		public readonly array $customerNames = [],
 		public readonly array $customerIbans = [],
 		public readonly ?string $dueDate = null,
+		public readonly ?Money $discount = null,
+		public readonly ?string $discountUntil = null,
 	) {
 		if ($openAmount->getMinor() <= 0) {
 			throw new InvalidArgumentException('The open amount must be positive.');
@@ -40,6 +43,12 @@ final class OpenItem {
 		if (!in_array($type, [self::TYPE_INVOICE, self::TYPE_CREDIT_NOTE], true)) {
 			throw new InvalidArgumentException('Unknown document type: ' . $type);
 		}
+	}
+
+	/** Whether an amount paid on that day is the open amount less the cash discount */
+	public function paidWithDiscount(Money $paid, string $date): bool {
+		return $this->discount !== null && $this->discount->getMinor() > 0 && $this->discountUntil !== null && $date <= $this->discountUntil
+			&& $paid->getMinor() > 0 && $paid->equals($this->openAmount->minus($this->discount));
 	}
 
 	public function expectsIncoming(): bool {

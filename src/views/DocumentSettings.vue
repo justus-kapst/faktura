@@ -57,6 +57,20 @@
 						:label="t('faktura', 'Quotes are valid for (days)')"
 						:error="!!errors.quoteValidDays"
 						:helperText="errText('quoteValidDays') || t('faktura', 'Empty: quotes show no date unless you enter one')" />
+					<NcTextField
+						v-model="form.discountPercent"
+						inputmode="decimal"
+						:label="t('faktura', 'Cash discount in %')"
+						:error="!!errors.discountPercent"
+						:helperText="errText('discountPercent') || t('faktura', 'Offered on new invoices; can be changed in each one. Empty: none')" />
+					<NcTextField
+						v-model="form.discountDays"
+						type="number"
+						min="0"
+						max="365"
+						:label="t('faktura', 'Cash discount if paid within (days)')"
+						:error="!!errors.discountDays"
+						:helperText="errText('discountDays')" />
 				</div>
 
 				<template v-for="group in textGroups" :key="group.type">
@@ -115,6 +129,8 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { localToday, numberPreview } from '../documents.js'
+import { inputDecimal } from '../format.js'
+import { sendDecimal } from '../money.js'
 import { upsertCompany } from '../store.js'
 
 const props = defineProps({
@@ -142,6 +158,8 @@ function rangeLabel(type) {
 		invoice: t('faktura', 'Invoices'),
 		credit_note: t('faktura', 'Corrections'),
 		quote: t('faktura', 'Quotes'),
+		order_confirmation: t('faktura', 'Order confirmations'),
+		delivery_note: t('faktura', 'Delivery notes'),
 		expense: t('faktura', 'Expenses'),
 		customer: t('faktura', 'Customers'),
 	}[type] ?? type
@@ -165,6 +183,8 @@ function apply(settings) {
 		numberRanges: settings.numberRanges.map((r) => ({ ...r, next: String(r.next) })),
 		paymentTermsDays: String(settings.paymentTermsDays ?? ''),
 		quoteValidDays: String(settings.quoteValidDays ?? ''),
+		discountPercent: inputDecimal(settings.discountPercent ?? ''),
+		discountDays: String(settings.discountDays ?? ''),
 		texts: { ...settings.texts },
 	}
 }
@@ -199,6 +219,7 @@ async function save() {
 	try {
 		const saved = await api.companies.updateDocumentSettings(props.company.id, {
 			...form.value,
+			discountPercent: sendDecimal(form.value.discountPercent),
 			numberRanges: form.value.numberRanges.map(({ type, pattern, next }) => ({
 				type,
 				pattern,
@@ -246,7 +267,7 @@ onMounted(async () => {
 
 .document-settings__range {
 	display: grid;
-	grid-template-columns: 110px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr);
+	grid-template-columns: 150px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr);
 	gap: 8px 12px;
 	align-items: start;
 }

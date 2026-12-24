@@ -72,6 +72,27 @@ describe('DocumentEditor', () => {
 		expect(api.documents.update.mock.lastCall[2]).toMatchObject({ customerId: 9 })
 	})
 
+	it('keeps the link of a deducted down payment and the cash discount when saving', async () => {
+		await open({ discountPercent: '3', discountDays: 7, lines: [line, { ...line, name: 'Down payment', unitPrice: '-30', deductsDocumentId: 4 }] })
+		await type('Final')
+		await click('Save')
+		const sent = api.documents.update.mock.lastCall[2]
+		expect(sent).toMatchObject({ discountPercent: '3', discountDays: '7' })
+		expect(sent.lines[1]).toMatchObject({ deductsDocumentId: 4, unitPrice: '-30' })
+	})
+
+	it('names a down payment that is not deducted', async () => {
+		await open({ openDownPayments: [{ id: 4, number: 'RE-4', reason: 'The down payment invoice is not paid in full yet.' }] })
+		expect(wrapper.text()).toContain('RE-4')
+		expect(wrapper.text()).toContain('The down payment invoice is not paid in full yet.')
+	})
+
+	it('offers no cash discount on a delivery note', async () => {
+		await open({ type: 'delivery_note' })
+		expect(wrapper.text()).not.toContain('Cash discount')
+		expect(wrapper.text()).toContain('Prices are not printed on the delivery note.')
+	})
+
 	it('asks for the validity of quotes only', async () => {
 		await open()
 		expect(wrapper.text()).not.toContain('Valid until')

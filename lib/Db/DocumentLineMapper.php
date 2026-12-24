@@ -32,6 +32,22 @@ class DocumentLineMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<int> documents with a line that takes off the down payment invoice */
+	public function findDeducting(int $companyId, int $invoiceId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct('document_id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('deducts_document_id', $qb->createNamedParameter($invoiceId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$ids = [];
+		while (($id = $result->fetchOne()) !== false) {
+			$ids[] = (int)$id;
+		}
+		$result->closeCursor();
+		return $ids;
+	}
+
 	public function deleteByDocument(int $companyId, int $documentId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())

@@ -244,6 +244,21 @@ final class EbInterfaceWriterTest extends TestCase {
 		self::assertSame('Planung & <Umsetzung> "Phase 1"', $x->evaluate('string(//eb:ListLineItem/eb:Description)'));
 	}
 
+	public function testCashDiscountDownPaymentAndItsDeductionAreSchemaValid(): void {
+		[$doc, $lines, $taxes] = self::document([['Montage', '1', 'C62', '1000', '0', 'S', '20', 'standard'], ['Abzüglich Anzahlung', '1', 'C62', '-300', '0', 'S', '20', 'standard']]);
+		$doc->setDueDate('2026-12-23');
+		$doc->setDiscountPercentE6(3_000_000);
+		$doc->setDiscountDays(7);
+		$x = self::xpath($this->writer->write($doc, $lines, $taxes));
+		self::assertSame('840.00', $x->evaluate('string(//eb:PayableAmount)'));
+		self::assertSame(['2026-12-16', '3.00', '25.20'], array_map(static fn (string $e): string => $x->evaluate("string(//eb:PaymentConditions/eb:Discount/eb:$e)"), ['PaymentDate', 'Percentage', 'Amount']));
+
+		[$doc, $lines, $taxes] = self::document([['Anzahlung 30 %', '1', 'C62', '300', '0', 'S', '20', 'standard']]);
+		$doc->setPrepayment(true);
+		$x = self::xpath($this->writer->write($doc, $lines, $taxes));
+		self::assertSame('InvoiceForAdvancePayment', $x->evaluate('string(/eb:Invoice/@DocumentType)'));
+	}
+
 	public function testValidateRejectsInvalidXml(): void {
 		$this->expectException(EInvoiceException::class);
 		$this->expectExceptionMessage('not valid');

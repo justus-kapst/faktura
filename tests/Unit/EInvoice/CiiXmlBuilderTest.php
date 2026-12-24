@@ -31,6 +31,10 @@ final class CiiXmlBuilderTest extends TestCase {
 		yield 'export zugferd' => [InvoiceFixtures::crossBorder('G'), CiiXmlBuilder::PROFILE_ZUGFERD];
 		yield 'direct debit zugferd' => [self::directDebit(), CiiXmlBuilder::PROFILE_ZUGFERD];
 		yield 'direct debit xrechnung' => [self::directDebit(['buyerReference' => '04011000-12345-67']), CiiXmlBuilder::PROFILE_XRECHNUNG];
+		foreach (['skonto', 'prepayment'] as $terms) {
+			yield "$terms zugferd" => [InvoiceFixtures::terms($terms), CiiXmlBuilder::PROFILE_ZUGFERD];
+			yield "$terms xrechnung" => [InvoiceFixtures::terms($terms, ['buyerReference' => '04011000-12345-67']), CiiXmlBuilder::PROFILE_XRECHNUNG];
+		}
 		yield 'invoice xrechnung' => [InvoiceFixtures::invoice('invoice', ['buyerReference' => '04011000-12345-67']), CiiXmlBuilder::PROFILE_XRECHNUNG];
 	}
 
@@ -185,6 +189,7 @@ final class CiiXmlBuilderTest extends TestCase {
 		if (!is_dir($dir)) {
 			@mkdir($dir, 0777, true);
 		}
-		@file_put_contents(sprintf('%s/%s-%s-%s.xml', $dir, $profile, $data->type, $data->smallBusiness ? 'ku' : strtolower($data->taxes[0]['category'] === 'S' ? 'std' : $data->taxes[0]['category'])), $xml);
+		$variant = $data->cashDiscount !== null ? 'skonto' : ($data->prepayment ? 'prepayment' : null);
+		@file_put_contents(sprintf('%s/%s-%s-%s.xml', $dir, $profile, $data->type, $variant ?? ($data->smallBusiness ? 'ku' : strtolower($data->taxes[0]['category'] === 'S' ? 'std' : $data->taxes[0]['category']))), $xml);
 	}
 }

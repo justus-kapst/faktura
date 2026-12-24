@@ -55,6 +55,38 @@ final class PaidTaxesTest extends TestCase {
 		self::assertCount(3, $rows, 'nothing changes on the day of the credit note');
 	}
 
+	/** 226 with 3 % discount: 219.22 are paid, and the VAT of both rates shrinks with it */
+	public function testCashDiscountLowersNetAndVat(): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 19, 10000, 1900], ['S', 7, 10000, 700]]);
+		$payments = [
+			['id' => 1, 'document_id' => 1, 'amount' => 21922, 'date' => '2026-01-15'],
+			['id' => 2, 'document_id' => 1, 'amount' => 678, 'date' => '2026-01-15', 'discount' => true],
+		];
+		$rows = PaidTaxes::rows($invoice, [], $payments);
+		$sums = self::sums($rows);
+		self::assertSame(21922, array_sum(array_map('array_sum', $sums)));
+		self::assertEqualsWithDelta(1843, $sums['19'][1], 1);
+		self::assertEqualsWithDelta(679, $sums['7'][1], 1);
+		self::assertArrayNotHasKey('excess', $sums);
+
+		// The debit is returned: nothing is left of payment and discount
+		$payments[] = ['id' => 3, 'document_id' => 1, 'amount' => -21922, 'date' => '2026-01-20'];
+		$payments[] = ['id' => 4, 'document_id' => 1, 'amount' => -678, 'date' => '2026-01-20', 'discount' => true];
+		self::assertSame([], self::sums(PaidTaxes::rows($invoice, [], $payments)));
+		// Paid again in full: the whole invoice counts
+		$payments[] = ['id' => 5, 'document_id' => 1, 'amount' => 22600, 'date' => '2026-02-01'];
+		self::assertSame(['19' => [10000, 1900], '7' => [10000, 700]], self::sums(PaidTaxes::rows($invoice, [], $payments)));
+	}
+
+	public function testDiscountTaxesAddUp(): void {
+		$taxes = self::document(1, '2026-01-10', [['S', 20, 3333, 667], ['S', 10, 1111, 111], ['S', 13, 777, 101]])['taxes'];
+		foreach ([1, 7, 183, 999] as $amount) {
+			$parts = PaidTaxes::discountTaxes($taxes, $amount);
+			self::assertSame($amount, array_sum(array_column($parts, 'base')) + array_sum(array_column($parts, 'tax')));
+		}
+		self::assertSame([], PaidTaxes::discountTaxes([], 5));
+	}
+
 	public function testPartialPaymentsAddUpToTheInvoice(): void {
 		$invoice = self::document(1, '2026-01-10', [['S', 19, 3333, 633]]);
 		$rows = self::rows($invoice, [], [[1, 1322, '2026-01-11'], [1, 1322, '2026-01-12'], [1, 1322, '2026-01-13']]);

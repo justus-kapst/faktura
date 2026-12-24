@@ -34,6 +34,14 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDueDate(?string $dueDate)
  * @method ?string getValidUntil() date "Y-m-d", quotes only
  * @method void setValidUntil(?string $validUntil)
+ * @method ?int getDiscountPercentE6() cash discount (Skonto) in percent, scaled by 1e6; invoices only
+ * @method void setDiscountPercentE6(?int $discountPercentE6)
+ * @method ?int getDiscountDays() days after the issue date within which the discount applies
+ * @method void setDiscountDays(?int $discountDays)
+ * @method ?bool getPrepayment() down payment invoice
+ * @method void setPrepayment(?bool $prepayment)
+ * @method ?int getSourceDocumentId() quote or order confirmation this document was made from
+ * @method void setSourceDocumentId(?int $sourceDocumentId)
  * @method string getCurrency()
  * @method void setCurrency(string $currency)
  * @method string getCountryCode()
@@ -92,6 +100,9 @@ use OCP\AppFramework\Db\Entity;
  * @method void setUpdatedAt(int $updatedAt)
  */
 class Document extends Entity implements \JsonSerializable {
+	/** No invoices: they get their number when they are sent, and count for no tax */
+	public const PAPERS = ['quote', 'order_confirmation', 'delivery_note'];
+
 	protected int $companyId = 0;
 	protected string $type = '';
 	protected string $status = '';
@@ -103,6 +114,10 @@ class Document extends Entity implements \JsonSerializable {
 	protected ?string $serviceDateTo = null;
 	protected ?string $dueDate = null;
 	protected ?string $validUntil = null;
+	protected ?int $discountPercentE6 = null;
+	protected ?int $discountDays = null;
+	protected ?bool $prepayment = false;
+	protected ?int $sourceDocumentId = null;
 	protected string $currency = '';
 	protected string $countryCode = '';
 	protected string $language = '';
@@ -144,6 +159,10 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('serviceDateTo', 'string');
 		$this->addType('dueDate', 'string');
 		$this->addType('validUntil', 'string');
+		$this->addType('discountPercentE6', 'integer');
+		$this->addType('discountDays', 'integer');
+		$this->addType('prepayment', 'boolean');
+		$this->addType('sourceDocumentId', 'integer');
 		$this->addType('currency', 'string');
 		$this->addType('countryCode', 'string');
 		$this->addType('language', 'string');
@@ -172,6 +191,10 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
+	}
+
+	public function isPaper(): bool {
+		return in_array($this->type, self::PAPERS, true);
 	}
 
 	public function jsonSerialize(): array {

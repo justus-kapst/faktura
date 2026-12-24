@@ -139,7 +139,7 @@
 									<span class="badge" :class="'badge--' + level(p.score)" :title="t('faktura', 'Confidence')">{{ p.score }} %</span>
 									<span v-for="a in p.allocations" :key="a.documentId">
 										<a href="#" @click.prevent="$emit('openDocument', a.documentId)">{{ a.number }}</a>
-										<span class="bank__muted"> {{ a.customerName }}, {{ formatMoney(a.amount, entry.currency) }}</span>
+										<span class="bank__muted"> {{ a.customerName }}, {{ formatMoney(a.amount, entry.currency) }}<template v-if="a.discount > 0"> + {{ t('faktura', '{amount} cash discount', { amount: formatMoney(a.discount, entry.currency) }) }}</template></span>
 									</span>
 									<div class="bank__muted">
 										{{ p.reasons.map(reasonLabel).join(' · ') }}
@@ -156,7 +156,12 @@
 									{{ n('faktura', '%n more suggestion', '%n more suggestions', entry.proposals.length - 1) }}
 								</a>
 							</template>
-							<span v-else-if="status === 'open' && !entry.returnOf" class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
+							<template v-else-if="status === 'open' && !entry.returnOf">
+								<NcButton v-if="!viewer && entry.amount < 0" variant="secondary" @click="spending = entry">
+									{{ t('faktura', 'Record as expense') }}
+								</NcButton>
+								<span v-else class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
+							</template>
 							<template v-else-if="status === 'booked'">
 								<div v-if="entry.sepaReturn" class="bank__return">
 									{{ t('faktura', 'Return debit') }}<template v-if="entry.sepaReturn.reason">
@@ -196,6 +201,9 @@
 									</NcActionButton>
 									<NcActionButton v-if="entry.proposals.length" @click="assigning = { entry, initial: entry.proposals[0].allocations }">
 										{{ t('faktura', 'Adjust suggestion') }}
+									</NcActionButton>
+									<NcActionButton v-if="entry.amount < 0" @click="spending = entry">
+										{{ t('faktura', 'Record as expense') }}
 									</NcActionButton>
 									<NcActionButton @click="ignore(entry)">
 										{{ t('faktura', 'Ignore (not an invoice payment)') }}
@@ -248,6 +256,12 @@
 			:initial="assigning.initial"
 			@close="assigning = null"
 			@booked="onBooked" />
+		<ExpenseDialog
+			v-if="spending"
+			:companyId="companyId"
+			:entry="spending"
+			@close="spending = null"
+			@assigned="onExpense" />
 	</div>
 </template>
 
@@ -266,6 +280,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import AssignDialog from './AssignDialog.vue'
 import BankAccountsDialog from './BankAccountsDialog.vue'
 import CsvMappingDialog from './CsvMappingDialog.vue'
+import ExpenseDialog from './ExpenseDialog.vue'
 import ImportPreviewDialog from './ImportPreviewDialog.vue'
 import { api, errorText } from '../api.js'
 import { reasonLabel } from '../bank.js'
@@ -283,7 +298,7 @@ const props = defineProps({
 	/** owners manage the bank accounts */
 	owner: { type: Boolean, default: false },
 })
-defineEmits(['openDocument', 'openExpense'])
+const emit = defineEmits(['openDocument', 'openExpense'])
 
 const tabs = [
 	{ value: 'open', label: t('faktura', 'To assign') },
@@ -310,6 +325,8 @@ const mappingRequest = ref(null)
 /** dry-run result waiting for the user's confirmation */
 const previewing = ref(null)
 const assigning = ref(null)
+/** debit whose expense is chosen */
+const spending = ref(null)
 const accounts = ref([])
 const accountId = ref(0)
 const showAccounts = ref(false)
@@ -491,6 +508,7 @@ async function confirm(entry, proposal) {
 		await api.bank.confirm(props.companyId, entry.id, proposal.allocations.map((a) => ({
 			documentId: a.documentId,
 			amount: (a.amount / 100).toFixed(2),
+			withDiscount: a.discount > 0,
 		})))
 		showSuccess(t('faktura', 'Payment booked'))
 		await load()
@@ -597,6 +615,18 @@ async function revokeMandate(mandate) {
 	} catch (e) {
 		showError(errorText(e))
 	}
+}
+
+/** @param {number|null} id new expense to complete, null if a recorded one was chosen */
+function onExpense(id) {
+	spending.value = null
+	if (id) {
+		showSuccess(t('faktura', 'Draft created. Please add the receipt and its date.'))
+		emit('openExpense', id)
+		return
+	}
+	showSuccess(t('faktura', 'Assigned to the expense'))
+	load()
 }
 
 function onBooked() {

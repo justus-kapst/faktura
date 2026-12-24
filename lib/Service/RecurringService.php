@@ -80,11 +80,11 @@ class RecurringService {
 	public function createFromDocument(string $userId, int $companyId, int $documentId, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
 		$source = $this->documentService->get($userId, $companyId, $documentId);
-		if (!in_array($source['document']->getType(), ['invoice', 'quote'], true)) {
+		if (!in_array($source['document']->getType(), ['invoice', 'quote'], true) || $source['document']->getPrepayment()) {
 			throw new FinalizationException('type', 'Only invoices and quotes can be used for recurring invoices.');
 		}
 		$settings = $this->validate($input, null);
-		$copy = DocumentService::copyInput($source['document'], $source['lines']);
+		$copy = DocumentService::copyInput($source['document'], DocumentService::ownLines($source['lines']));
 		// The service period is set for each invoice
 		unset($copy['serviceDateFrom'], $copy['serviceDateTo']);
 		$template = $this->documentService->create($userId, $companyId, ['type' => 'invoice'] + $copy, 'template');

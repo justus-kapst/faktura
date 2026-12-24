@@ -137,6 +137,26 @@ final class DocumentSettingsServiceTest extends TestCase {
 		self::assertSame('2026-03-11', substr((string)$invoice->getDueDate(), 0, 10));
 	}
 
+	public function testNewInvoicesOfferTheCashDiscountOfTheCompany(): void {
+		$this->save([], ['discountPercent' => '2.5', 'discountDays' => '7']);
+		self::assertSame(['2.5', 7], [$this->settings->get('alice', $this->id)['discountPercent'], $this->settings->get('alice', $this->id)['discountDays']]);
+		$terms = static fn (\OCA\Faktura\Db\Document $d): array => [$d->getDiscountPercentE6(), $d->getDiscountDays()];
+		self::assertSame([2_500_000, 7], $terms($this->create('invoice')));
+		self::assertSame([null, null], $terms($this->create('invoice', ['discountPercent' => null])));
+		self::assertSame([null, null], $terms($quote = $this->create('quote')));
+		self::assertSame([2_500_000, 7], $terms($this->documents->derive('alice', $this->id, $quote->getId(), 'invoice')));
+
+		foreach ([['discountPercent' => '3'], ['discountPercent' => '100', 'discountDays' => '7']] as $wrong) {
+			try {
+				$this->save([], $wrong);
+				self::fail('Accepted');
+			} catch (ValidationException) {
+			}
+		}
+		$this->save([], ['discountPercent' => '0', 'discountDays' => '7']);
+		self::assertSame([null, null], $terms($this->create('invoice')));
+	}
+
 	public function testQuotesAreValidForTheDefaultTime(): void {
 		$open = $this->documents->setQuoteStatus('alice', $this->id, $this->create('quote', ['issueDate' => '2026-03-01'])->getId(), 'sent');
 		self::assertNull($open->getValidUntil());

@@ -32,6 +32,9 @@ final class UblXmlBuilderTest extends TestCase {
 			yield "invoice $profile" => [InvoiceFixtures::invoice('invoice', $extra), $profile, 'std'];
 			yield "credit note $profile" => [InvoiceFixtures::invoice('credit_note', $extra), $profile, 'std'];
 			yield "direct debit $profile" => [self::directDebit($extra), $profile, 'sepa'];
+			yield "cash discount $profile" => [InvoiceFixtures::terms('skonto', $extra), $profile, 'skonto'];
+			yield "down payment $profile" => [InvoiceFixtures::terms('prepayment', $extra), $profile, 'prepayment'];
+			yield "deducted down payment $profile" => [InvoiceFixtures::withDiscountLine(overrides: $extra), $profile, 'negative-line'];
 			foreach (['AE', 'K', 'G'] as $category) {
 				// Swiss buyers have no EU VAT ID to derive an endpoint from
 				$buyer = $category === 'G' ? ['buyer' => InvoiceFixtures::buyer(['vat_id' => null, 'country_code' => 'CH', 'postal_code' => '8001', 'city' => 'Zürich', 'peppol_id' => '0183:CHE123456789'])] : [];
@@ -66,6 +69,12 @@ final class UblXmlBuilderTest extends TestCase {
 		$this->assertSame('2026-11-01', $this->value($xml, '/*/cac:InvoicePeriod/cbc:StartDate'));
 		$this->assertSame('8', $this->value($xml, '//cac:InvoiceLine[1]/cbc:InvoicedQuantity'));
 		$this->assertSame('HUR', (string)$xml->xpath('//cac:InvoiceLine[1]/cbc:InvoicedQuantity')[0]['unitCode']);
+	}
+
+	public function testDownPaymentInvoiceIsAPrepaymentInvoiceExceptInXrechnung(): void {
+		$data = InvoiceFixtures::terms('prepayment', ['buyerReference' => '04011000-12345-67']);
+		$this->assertSame('386', $this->value($this->parse($this->builder->toXml($data)), '/*/cbc:InvoiceTypeCode'));
+		$this->assertSame('380', $this->value($this->parse($this->builder->toXml($data, UblXmlBuilder::PROFILE_XRECHNUNG)), '/*/cbc:InvoiceTypeCode'));
 	}
 
 	public function testStoredPeppolIdWinsOverVatId(): void {

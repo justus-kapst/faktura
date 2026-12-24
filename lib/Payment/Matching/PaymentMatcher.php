@@ -21,6 +21,8 @@ use OCA\Faktura\Payment\Import\BankTransaction;
  * | full document number in remittance / references     | 50     |
  * | only the numeric part of the number (prefix missing) | 35     |
  * | amount equals open amount                           | 35     |
+ * | amount equals open amount less the cash discount,   | 35     |
+ * | paid in time                                        |        |
  * | amount lower than open amount (partial payment)     | 10     |
  * | payer IBAN known for this customer                  | 25     |
  * | payer name matches customer (similarity >= 0.9)     | 20     |
@@ -90,9 +92,13 @@ final class PaymentMatcher {
 			}
 
 			$cmp = $paid->compareTo($item->openAmount);
+			$discounted = $item->paidWithDiscount($paid, $tx->bookingDate);
 			if ($cmp === 0) {
 				$score += 35;
 				$reasons[] = 'amount_exact';
+			} elseif ($discounted) {
+				$score += 35;
+				$reasons[] = 'amount_discount';
 			} elseif ($cmp < 0) {
 				$score += 10;
 				$reasons[] = 'amount_partial';
@@ -105,7 +111,7 @@ final class PaymentMatcher {
 			$reasons = array_merge($reasons, $partyReasons);
 
 			// Amount alone (e.g. two customers with a 100 EUR invoice) is no evidence.
-			if ($reasons === ['amount_exact'] || $reasons === ['amount_partial'] || $reasons === ['amount_over']) {
+			if ($reasons === ['amount_exact'] || $reasons === ['amount_discount'] || $reasons === ['amount_partial'] || $reasons === ['amount_over']) {
 				$score = min($score, $this->suggestThreshold);
 			}
 			if ($score < $this->suggestThreshold) {
@@ -113,7 +119,7 @@ final class PaymentMatcher {
 			}
 
 			$allocated = $cmp <= 0 ? $paid : $item->openAmount;
-			$proposals[] = new MatchProposal([new Allocation($item, $allocated)], min(100, $score), $reasons);
+			$proposals[] = new MatchProposal([new Allocation($item, $allocated, $discounted ? $item->discount : null)], min(100, $score), $reasons);
 		}
 
 		$combined = $this->combinedProposal($tx, $payer, $paid, $numberHits);

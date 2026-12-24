@@ -22,6 +22,7 @@ use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaymentService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -30,7 +31,7 @@ use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 final class BankImportServiceTest extends TestCase {
-	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
+	private const TABLES = ['faktura_expense_lines', 'faktura_expenses', 'faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
 		'faktura_bank_entries', 'faktura_bank_imports', 'faktura_bank_accounts', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
 	private const USER = 'faktura-bank-test';
 
@@ -131,6 +132,35 @@ final class BankImportServiceTest extends TestCase {
 		$booked = $this->bank->entries(self::USER, $this->companyId, 'booked');
 		self::assertCount(2, $booked);
 		self::assertSame($b->getNumber(), array_values(array_filter($booked, static fn ($e) => $e['amount'] === 3000))[0]['payments'][0]['documentNumber']);
+	}
+
+	public function testPaymentLessCashDiscountSettlesTheInvoice(): void {
+		$documents = Server::get(DocumentService::class);
+		$template = $this->invoice();
+		$make = function () use ($documents, $template): Document {
+			$draft = $documents->copy(self::USER, $this->companyId, (int)$template->getId());
+			$input = ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => '14'] + DocumentService::copyInput($draft, $documents->get(self::USER, $this->companyId, (int)$draft->getId())['lines']);
+			$documents->update(self::USER, $this->companyId, (int)$draft->getId(), $input);
+			return $documents->finalize(self::USER, $this->companyId, (int)$draft->getId());
+		};
+		$invoice = $make();
+		$reduced = $invoice->getGrossTotal() - \OCA\Faktura\Payment\CashDiscount::amount($invoice);
+		$amount = number_format($reduced / 100, 2, '.', '');
+		$service = Server::get(BankImportService::class);
+		$result = $service->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry($amount, 'Rechnung ' . $invoice->getNumber(), 'SKONTO-1')));
+		self::assertSame(1, $result['import']->getBookedCount());
+		self::assertSame('paid', $this->reload($invoice)->getPaymentStatus());
+
+		// Undoing the transaction takes the discount back as well
+		$entry = $service->entries(self::USER, $this->companyId, 'booked')[0];
+		$service->reopen(self::USER, $this->companyId, $entry['id']);
+		self::assertSame(['open', 0], [$this->reload($invoice)->getPaymentStatus(), $this->reload($invoice)->getPaidTotal()]);
+		$open = $service->entries(self::USER, $this->companyId, 'open')[0];
+		self::assertContains('amount_discount', $open['proposals'][0]['reasons']);
+		self::assertSame($invoice->getGrossTotal() - $reduced, $open['proposals'][0]['allocations'][0]['discount']);
+		// By hand without the discount: the rest stays open
+		$service->confirm(self::USER, $this->companyId, $open['id'], [['documentId' => $invoice->getId(), 'amount' => $amount]]);
+		self::assertSame('partial', $this->reload($invoice)->getPaymentStatus());
 	}
 
 	public function testZipArchiveWithSeveralStatements(): void {
@@ -429,6 +459,66 @@ final class BankImportServiceTest extends TestCase {
 		$id = $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id'];
 		$this->bank->confirm(self::USER, $this->companyId, $id, [['documentId' => $a->getId(), 'amount' => '120']]);
 		self::assertSame(38000, $this->bank->entries(self::USER, $this->companyId, 'booked')[0]['unassigned']);
+	}
+
+	private static function debit(string $amount, string $ref, string $name = 'Büro AG'): string {
+		return str_replace(['Dbtr>', 'DbtrAcct>'], ['Cdtr>', 'CdtrAcct>'], self::entry($amount, 'Rechnung 77', $ref, $name, sign: 'DBIT'));
+	}
+
+	public function testDebitBecomesADraftExpense(): void {
+		$expenses = Server::get(ExpenseService::class);
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::debit('120.00', 'D1')));
+		$id = $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id'];
+		self::assertSame([], $this->bank->expensesFor(self::USER, $this->companyId, $id));
+		$entry = $this->bank->assignExpense(self::USER, $this->companyId, $id);
+		self::assertSame('booked', $entry->getStatus());
+		$draft = $expenses->get(self::USER, $this->companyId, $entry->getExpenseId());
+		// No input VAT is guessed for an unknown supplier: the receipt must show it
+		self::assertSame(['draft', 'Büro AG', '2026-12-08', 'transfer', 12000, 0], [
+			$draft['expense']->getStatus(), $draft['expense']->getSupplierName(), substr((string)$draft['expense']->getPaidOn(), 0, 10),
+			$draft['expense']->getPaymentMethod(), $draft['expense']->getGrossTotal(), $draft['expense']->getDeductibleTax(),
+		]);
+		// The receipt is not there yet, so its date is asked for before booking
+		self::assertNull($draft['expense']->getReceiptDate());
+
+		// Deleting the draft gives the transaction back
+		$expenses->delete(self::USER, $this->companyId, $entry->getExpenseId());
+		self::assertNull($this->bank->entries(self::USER, $this->companyId, 'open')[0]['expenseId'] ?? null);
+		self::assertCount(1, $this->bank->entries(self::USER, $this->companyId, 'open'));
+	}
+
+	public function testDebitIsAssignedToARecordedExpense(): void {
+		$expenses = Server::get(ExpenseService::class);
+		$input = ['supplierName' => 'Büro AG', 'receiptDate' => '2026-12-01', 'lines' => [['category' => 'office', 'amount' => '120', 'vatRate' => '20', 'description' => 'Papier']]];
+		$open = $expenses->create(self::USER, $this->companyId, $input);
+		$cash = $expenses->create(self::USER, $this->companyId, ['paymentMethod' => 'cash', 'paidOn' => '2026-12-01'] + $input);
+		$old = $expenses->create(self::USER, $this->companyId, ['paidOn' => '2026-01-01'] + $input);
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::debit('120.00', 'D1'), self::debit('60.00', 'D2')));
+		$ids = array_column($this->bank->entries(self::USER, $this->companyId, 'open'), 'id', 'amount');
+		self::assertSame([(int)$open->getId()], array_column($this->bank->expensesFor(self::USER, $this->companyId, $ids[-12000]), 'id'));
+		foreach ([$cash, $old] as $wrong) {
+			try {
+				$this->bank->assignExpense(self::USER, $this->companyId, $ids[-12000], (int)$wrong->getId());
+				self::fail('Assigned to an expense that does not fit');
+			} catch (ValidationException $e) {
+				self::assertArrayHasKey('expenseId', $e->errors);
+			}
+		}
+		$this->bank->assignExpense(self::USER, $this->companyId, $ids[-12000], (int)$open->getId());
+		$expense = $expenses->get(self::USER, $this->companyId, (int)$open->getId())['expense'];
+		self::assertSame('2026-12-08', substr((string)$expense->getPaidOn(), 0, 10));
+		$expenses->book(self::USER, $this->companyId, (int)$open->getId());
+
+		// The next one of this supplier starts with its category and rate
+		$entry = $this->bank->assignExpense(self::USER, $this->companyId, $ids[-6000]);
+		$line = $expenses->get(self::USER, $this->companyId, $entry->getExpenseId())['lines'][0];
+		self::assertSame(['office', 'Papier', 5000, 1000], [$line->getCategory(), $line->getDescription(), $line->getNet(), $line->getTax()]);
+	}
+
+	public function testMoneyInIsNoExpense(): void {
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('9.99', 'x', 'C1', 'Fremd')));
+		$this->expectException(FinalizationException::class);
+		$this->bank->assignExpense(self::USER, $this->companyId, $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id']);
 	}
 
 	/**

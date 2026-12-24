@@ -16,6 +16,7 @@ vi.mock('./api.js', () => ({
 		dunning: { overdue: vi.fn(() => Promise.resolve([])) },
 		bank: { entries: vi.fn(() => Promise.resolve([])) },
 		cashBook: { income: vi.fn(() => Promise.resolve({})) },
+		cashBasis: { year: vi.fn(() => Promise.resolve({ entries: [], expenseTotal: 0, profit: 0 })) },
 		fixedCosts: { missing: vi.fn(() => Promise.resolve([])) },
 	},
 }))
@@ -93,7 +94,7 @@ describe('App', () => {
 		await flushPromises()
 		expect(wrapper.text()).toContain('Overview')
 		expect(wrapper.text()).toContain('Bank transactions to assign')
-		expect(api.documents.list).toHaveBeenCalledWith(7, 'quote')
+		expect(api.documents.list).toHaveBeenCalledWith(7, 'quote,order_confirmation,delivery_note')
 	})
 
 	it('lists invoices', async () => {

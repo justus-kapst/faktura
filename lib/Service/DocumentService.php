@@ -45,8 +45,15 @@ use OCP\IDBConnection;
 class DocumentService {
 	use TTransactional;
 
-	public const TYPES = ['quote', 'invoice', 'credit_note'];
+	public const TYPES = ['quote', 'order_confirmation', 'delivery_note', 'invoice', 'credit_note'];
 	public const QUOTE_STATUSES = ['draft', 'sent', 'accepted', 'rejected'];
+	/** What a document can be turned into */
+	private const DERIVABLE = [
+		'quote' => ['order_confirmation', 'delivery_note', 'invoice'],
+		'order_confirmation' => ['delivery_note', 'invoice'],
+		'delivery_note' => ['invoice'],
+		'invoice' => ['credit_note', 'delivery_note'],
+	];
 	public const LANGUAGES = ['de', 'en'];
 
 	/** Invoice payment means; null = direct debit when a usable mandate exists, else transfer */
@@ -68,6 +75,7 @@ class DocumentService {
 		private InvoiceDataFactory $invoiceData,
 		private CiiXmlBuilder $xmlBuilder,
 		private ITimeFactory $time,
+		private DownPayments $downPayments,
 	) {
 	}
 
@@ -97,9 +105,11 @@ class DocumentService {
 
 	/**
 	 * @param array<string, mixed> $input
+	 * @param ?Document $source document the new one is made from
+	 * @param bool $prepayment down payment invoice
 	 * @throws ValidationException
 	 */
-	public function create(string $userId, int $companyId, array $input, string $status = 'draft'): Document {
+	public function create(string $userId, int $companyId, array $input, string $status = 'draft', ?Document $source = null, bool $prepayment = false): Document {
 		$this->access->requireEditor($userId, $companyId);
 		if (!in_array($status, ['draft', 'template'], true)) {
 			throw new \InvalidArgumentException('Invalid initial status ' . $status);
@@ -114,6 +124,8 @@ class DocumentService {
 		$document->setCompanyId($companyId);
 		$document->setType($type);
 		$document->setStatus($status);
+		$document->setSourceDocumentId($source !== null ? (int)$source->getId() : null);
+		$document->setPrepayment($prepayment && $type === 'invoice');
 		$document->setCurrency($company->getCurrency() ?: 'EUR');
 		$document->setCountryCode($company->getCountryCode());
 		$document->setSmallBusiness((bool)$company->getSmallBusiness());
@@ -121,6 +133,9 @@ class DocumentService {
 		$document->setCreatedAt($now);
 		$document->setUpdatedAt($now);
 		$input = DocumentTexts::withDefaults($company, $type, $input);
+		if ($company->getDiscountPercentE6() !== null) {
+			$input += ['discountPercent' => ScaledDecimal::toString($company->getDiscountPercentE6()), 'discountDays' => $company->getDiscountDays()];
+		}
 
 		return $this->atomic(function () use ($document, $company, $input, $userId, $companyId): Document {
 			$document = $this->documents->insert($document);
@@ -198,7 +213,7 @@ class DocumentService {
 	 */
 	private function preflight(int $companyId, int $id): void {
 		$document = $this->documents->findInCompany($companyId, $id);
-		if ($document->getStatus() !== 'draft' || $document->getType() === 'quote') {
+		if ($document->getStatus() !== 'draft' || $document->isPaper()) {
 			return;
 		}
 		$company = $this->companies->find($companyId);
@@ -228,6 +243,7 @@ class DocumentService {
 			throw new FinalizationException('missing_data', 'Missing data: ' . implode(', ', $missing), array_keys($missing));
 		}
 		$this->finalizer->assertConsistent($company, $document);
+		$this->downPayments->assertDeductible($document, $this->lines->findByDocument($companyId, $id));
 		if ($company->getSmallBusiness() && $document->getType() === 'invoice') {
 			// The turnover that crosses the limit is already taxable (DE § 19 UStG,
 			// AT § 6 Abs. 1 Z 27 UStG beyond the tolerance), so such an invoice
@@ -239,7 +255,7 @@ class DocumentService {
 		}
 	}
 
-	/** Quote workflow: draft -> sent -> accepted | rejected. */
+	/** Quote workflow: draft -> sent -> accepted | rejected. Order confirmations and delivery notes end with "sent". */
 	public function setQuoteStatus(string $userId, int $companyId, int $id, string $status): Document {
 		$this->access->requireEditor($userId, $companyId);
 		if (!in_array($status, self::QUOTE_STATUSES, true)) {
@@ -249,13 +265,14 @@ class DocumentService {
 		// The number belongs to the year of the issue date
 		$draftDate = $this->documents->findInCompany($companyId, $id)->getIssueDate();
 		$issueDate = new DateTimeImmutable($draftDate ?? $today->format('Y-m-d'));
-		$this->numbers->prepare($companyId, 'quote', $issueDate);
+		$type = $this->documents->findInCompany($companyId, $id)->getType();
+		if (!in_array($type, Document::PAPERS, true) || ($type !== 'quote' && !in_array($status, ['draft', 'sent'], true))) {
+			throw new FinalizationException('type', 'This document does not have this status.');
+		}
+		$this->numbers->prepare($companyId, $type, $issueDate);
 		return $this->atomic(function () use ($userId, $companyId, $id, $status, $draftDate, $issueDate): Document {
 			$this->audit->lock($companyId);
 			$document = $this->documents->findInCompany($companyId, $id);
-			if ($document->getType() !== 'quote') {
-				throw new FinalizationException('type', 'Only quotes have this status.');
-			}
 			// A quote gets its number when it leaves the draft state
 			if ($status !== 'draft' && $document->getNumber() === null) {
 				if ($document->getIssueDate() !== $draftDate) {
@@ -263,10 +280,10 @@ class DocumentService {
 				}
 				$document->setIssueDate($issueDate->format('Y-m-d'));
 				$validDays = $this->companies->find($companyId)->getQuoteValidDays();
-				if ($document->getValidUntil() === null && $validDays !== null) {
+				if ($document->getType() === 'quote' && $document->getValidUntil() === null && $validDays !== null) {
 					$document->setValidUntil($issueDate->modify('+' . $validDays . ' days')->format('Y-m-d'));
 				}
-				$document->setNumber($this->numbers->next($companyId, 'quote', $issueDate));
+				$document->setNumber($this->numbers->next($companyId, $document->getType(), $issueDate));
 			}
 			$old = $document->getStatus();
 			$document->setStatus($status);
@@ -278,29 +295,70 @@ class DocumentService {
 	}
 
 	/**
-	 * New invoice draft from a quote, or a credit note draft correcting an
-	 * invoice (same lines, positive amounts, reference set).
+	 * New draft made from another document: a quote becomes an order
+	 * confirmation, delivery note or invoice, an invoice a credit note that
+	 * corrects it (same lines, positive amounts, reference set).
+	 *
+	 * An invoice takes off the paid down payments of the order.
 	 */
 	public function derive(string $userId, int $companyId, int $sourceId, string $targetType): Document {
 		$this->access->requireEditor($userId, $companyId);
 		$source = $this->get($userId, $companyId, $sourceId);
 		$from = $source['document'];
-		$allowed = ($from->getType() === 'quote' && $targetType === 'invoice')
-			|| ($from->getType() === 'invoice' && $from->getStatus() === 'final' && $targetType === 'credit_note');
-		if (!$allowed) {
+		if (!in_array($targetType, self::DERIVABLE[$from->getType()] ?? [], true) || ($from->getType() === 'invoice' && $from->getStatus() !== 'final')) {
 			throw new FinalizationException('derive', sprintf('A %s cannot be created from this document.', $targetType));
 		}
 		$input = ['type' => $targetType] + self::copyInput($from, $source['lines']);
-		$input['title'] = $targetType === 'credit_note' ? null : $from->getTitle();
+		$input['title'] = $targetType === 'invoice' && $from->getType() === 'quote' ? $from->getTitle() : null;
 		$input['referencedDocumentId'] = $targetType === 'credit_note' ? $from->getId() : null;
-		if ($from->getType() === 'quote') {
+		if ($targetType === 'delivery_note') {
+			// What is taken off (down payments) was not delivered
+			$input['lines'] = array_values(array_filter($input['lines'], static fn (array $l): bool => $l['deductsDocumentId'] === null));
+		}
+		if ($from->isPaper()) {
+			// They have no cash discount of their own: the invoice starts with that of the company
+			unset($input['discountPercent'], $input['discountDays']);
 			$input = DocumentTexts::fromQuote($this->companies->find($companyId), $input);
 		}
-		$document = $this->create($userId, $companyId, $input);
-		if ($from->getType() === 'quote' && $from->getStatus() !== 'accepted') {
-			$this->setQuoteStatus($userId, $companyId, $sourceId, 'accepted');
+		if ($targetType === 'invoice') {
+			$deductions = $this->downPayments->deductions($from);
+			if ($deductions !== []) {
+				$input['lines'] = [...$input['lines'], ...$deductions];
+				$input['title'] ??= $from->getLanguage() === 'en' ? 'Final invoice' : 'Schlussrechnung';
+			}
 		}
+		$document = $this->create($userId, $companyId, $input, source: $from);
+		$this->acceptOrder($userId, $from, $targetType);
 		return $document;
+	}
+
+	/**
+	 * Draft of a down payment invoice for a quote or an order confirmation.
+	 *
+	 * @param array<string, mixed> $input percent
+	 */
+	public function downPayment(string $userId, int $companyId, int $sourceId, array $input): Document {
+		$this->access->requireEditor($userId, $companyId);
+		$source = $this->get($userId, $companyId, $sourceId);
+		$from = $source['document'];
+		if (!in_array($from->getType(), ['quote', 'order_confirmation'], true)) {
+			throw new FinalizationException('derive', 'A down payment invoice can only be created from a quote or an order confirmation.');
+		}
+		// The lines name the document, so it needs its number first
+		$this->downPayments->lines($from, $source['lines'], $input);
+		$this->acceptOrder($userId, $from, 'invoice');
+		$from = $this->documents->findInCompany($companyId, $sourceId);
+		$header = array_intersect_key(self::copyInput($from, []), array_flip(['customerId', 'language', 'buyerReference', 'paymentMeans']));
+		return $this->create($userId, $companyId, ['type' => 'invoice', 'lines' => $this->downPayments->lines($from, $source['lines'], $input)] + $header, source: $from, prepayment: true);
+	}
+
+	/** Going on with an order means that the quote was accepted, or that the paper was handed out. */
+	private function acceptOrder(string $userId, Document $from, string $targetType): void {
+		if ($from->getType() === 'quote' && $from->getStatus() !== 'accepted' && $targetType !== 'delivery_note') {
+			$this->setQuoteStatus($userId, $from->getCompanyId(), (int)$from->getId(), 'accepted');
+		} elseif ($from->isPaper() && $from->getType() !== 'quote' && $from->getStatus() === 'draft') {
+			$this->setQuoteStatus($userId, $from->getCompanyId(), (int)$from->getId(), 'sent');
+		}
 	}
 
 	/**
@@ -311,11 +369,24 @@ class DocumentService {
 		$this->access->requireEditor($userId, $companyId);
 		$source = $this->get($userId, $companyId, $sourceId);
 		$from = $source['document'];
-		if (!in_array($from->getType(), ['invoice', 'quote'], true) || $from->getStatus() === 'template') {
-			throw new FinalizationException('copy', 'Only invoices and quotes can be copied.');
+		if ((!$from->isPaper() && $from->getType() !== 'invoice') || $from->getStatus() === 'template') {
+			throw new FinalizationException('copy', 'This document cannot be copied.');
 		}
-		$input = ['serviceDateFrom' => null, 'serviceDateTo' => null] + self::copyInput($from, $source['lines']);
+		if ($from->getPrepayment()) {
+			throw new FinalizationException('copy', 'Create another down payment invoice from the quote or order confirmation instead.');
+		}
+		$input = ['serviceDateFrom' => null, 'serviceDateTo' => null] + self::copyInput($from, self::ownLines($source['lines']));
 		return $this->create($userId, $companyId, ['type' => $from->getType()] + $input);
+	}
+
+	/**
+	 * Without the lines that take off a down payment: that happens only once.
+	 *
+	 * @param list<DocumentLine> $lines
+	 * @return list<DocumentLine>
+	 */
+	public static function ownLines(array $lines): array {
+		return array_values(array_filter($lines, static fn (DocumentLine $l): bool => $l->getDeductsDocumentId() === null));
 	}
 
 	/**
@@ -332,10 +403,13 @@ class DocumentService {
 			'serviceDateTo' => $from->getServiceDateTo(),
 			'buyerReference' => $from->getBuyerReference(),
 			'paymentMeans' => $from->getPaymentMeans(),
+			'discountPercent' => $from->getDiscountPercentE6() === null ? null : ScaledDecimal::toString($from->getDiscountPercentE6()),
+			'discountDays' => $from->getDiscountDays(),
 			'title' => $from->getTitle(),
 			'introText' => $from->getIntroText(),
 			'outroText' => $from->getOutroText(),
 			'lines' => array_map(static fn (DocumentLine $l): array => [
+				'deductsDocumentId' => $l->getDeductsDocumentId(),
 				'articleId' => $l->getArticleId(),
 				'name' => $l->getName(),
 				'description' => $l->getDescription(),
@@ -396,6 +470,16 @@ class DocumentService {
 		$d->setIntroText($v->string('introText', false, 10000));
 		$d->setOutroText($v->string('outroText', false, 10000));
 		$d->setBuyerReference($v->string('buyerReference', false, 64));
+		$percent = $d->getType() === 'invoice' && !$d->getPrepayment() ? $v->decimalE6('discountPercent') : null;
+		$days = $d->getType() === 'invoice' && !$d->getPrepayment() ? $v->int('discountDays', 0, 365) : null;
+		if ($percent !== null && $percent >= 100_000_000) {
+			$v->addError('discountPercent', 'Out of range');
+		}
+		if (($percent ?? 0) > 0 && $days === null) {
+			$v->addError('discountDays', 'Required');
+		}
+		$d->setDiscountPercentE6(($percent ?? 0) > 0 ? $percent : null);
+		$d->setDiscountDays(($percent ?? 0) > 0 ? $days : null);
 		$d->setPaymentMeans($d->getType() === 'invoice' ? $v->oneOf('paymentMeans', self::PAYMENT_MEANS) : null);
 		$d->setReferencedDocumentId($d->getType() === 'credit_note' ? $v->int('referencedDocumentId', 1) : null);
 		$corrected = $this->correctedInvoice($d);
@@ -449,6 +533,11 @@ class DocumentService {
 			$v->addError('discountPercent', 'Out of range');
 		}
 		$line->setDiscountPercentE6($discount);
+		$deducts = $d->getType() === 'invoice' ? $v->int('deductsDocumentId', 1) : null;
+		if ($deducts !== null && !$this->isPrepayment($d->getCompanyId(), $deducts)) {
+			$v->addError('deductsDocumentId', 'Invalid value');
+		}
+		$line->setDeductsDocumentId($deducts);
 		$line->setOrderPosition($v->string('orderPosition', false, 32));
 
 		if ($d->getSmallBusiness()) {
@@ -488,6 +577,15 @@ class DocumentService {
 			$rates[$rate->key] = $rate;
 		}
 		return $rates;
+	}
+
+	private function isPrepayment(int $companyId, int $id): bool {
+		try {
+			$invoice = $this->documents->findInCompany($companyId, $id);
+		} catch (DoesNotExistException) {
+			return false;
+		}
+		return $invoice->getPrepayment() && $invoice->getStatus() === 'final';
 	}
 
 	/** The issued invoice a credit note draft refers to; the finalization insists on one. */

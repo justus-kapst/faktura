@@ -5,6 +5,7 @@
 // add a customer, write and finalize an invoice, record its payment, book
 // an expense, add an asset, check the cash-basis summary and its PDF.
 import { expect, test } from '@playwright/test'
+import { Buffer } from 'node:buffer'
 
 const app = '/index.php/apps/faktura/'
 const year = new Date().getFullYear()
@@ -270,4 +271,65 @@ test('book the fuel of a vehicle; its plate is added by typing', async ({ page }
 
 	await open(page, 'cash-basis')
 	await expect(page.getByRole('row', { name: /W-AB 12.*Crafter/ })).toBeVisible()
+})
+
+test('from the order confirmation over a down payment to the final invoice with cash discount', async ({ page }) => {
+	const menu = async (name) => {
+		await page.locator('main').getByRole('button', { name: 'Aktionen' }).first().click()
+		await page.getByRole('menuitem', { name }).click()
+	}
+	const finalize = async () => {
+		await page.getByRole('button', { name: 'Festschreiben', exact: true }).click()
+		await page.getByRole('dialog', { name: 'Beleg festschreiben?' }).getByRole('button', { name: 'Nur festschreiben' }).click()
+	}
+	await open(page, 'orders')
+	await page.getByRole('button', { name: 'Neue Auftragsbestätigung' }).first().click()
+	await expect(page).toHaveURL(/#\/orders\/\d+/)
+	const order = page.url()
+	await page.getByRole('combobox', { name: 'Kunde *' }).click()
+	await page.getByRole('option', { name: 'Kunde GmbH' }).click()
+	await page.getByRole('textbox', { name: 'Beschreibung Zeile 1' }).fill('Montage')
+	await page.getByRole('textbox', { name: 'Einzelpreis Zeile 1' }).fill('1000')
+	await page.getByRole('button', { name: 'Als versendet markieren' }).click()
+	await expect(page.getByRole('heading', { name: `Auftragsbestätigung AU-${year}-0001` })).toBeVisible()
+
+	await menu('Anzahlungsrechnung erstellen')
+	const ask = page.getByRole('dialog', { name: 'Anzahlungsrechnung erstellen' })
+	await expect(ask).toContainText(new RegExp(eur('360,00')))
+	await ask.getByRole('button', { name: 'Entwurf anlegen' }).click()
+	await expect(page).toHaveURL(/#\/invoices\/\d+/)
+	await finalize()
+	await expect(page.getByRole('heading', { name: /^Anzahlungsrechnung RE-/ })).toBeVisible()
+	await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+	await expect(page.getByText(new RegExp('Offen: ' + eur('0,00')))).toBeVisible()
+
+	// The paid down payment is taken off the final invoice
+	await page.goto(order)
+	await page.getByRole('button', { name: 'Rechnung erstellen' }).click()
+	await expect(page.getByRole('textbox', { name: 'Beschreibung Zeile 2' })).toHaveValue(/Abzüglich Anzahlung/)
+	await expect(page.getByRole('region', { name: 'Gesamt' })).toContainText(new RegExp(eur('840,00')))
+	await page.getByText('Weitere Angaben').click()
+	await page.getByRole('textbox', { name: 'Skonto in %' }).fill('3')
+	await page.getByRole('spinbutton', { name: 'bei Zahlung binnen (Tagen)' }).fill('7')
+	await expect(page.getByRole('region', { name: 'Gesamt' })).toContainText(new RegExp(eur('814,80')))
+	await finalize()
+	await page.getByRole('textbox', { name: 'Betrag' }).fill('814,80')
+	await page.getByRole('checkbox', { name: /Mit Skonto/ }).check({ force: true })
+	await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+	await expect(page.getByText(new RegExp('Offen: ' + eur('0,00')))).toBeVisible()
+})
+
+test('import customers from a CSV file', async ({ page }) => {
+	await open(page, 'customers')
+	await page.getByRole('button', { name: 'Importieren' }).click()
+	const dialog = page.getByRole('dialog', { name: 'Kunden importieren' })
+	await dialog.locator('input[type=file]').setInputFiles({
+		name: 'kunden.csv',
+		mimeType: 'text/csv',
+		buffer: Buffer.from('Firma;Straße;PLZ;Ort;Land\nImport Müller KG;Weg 1;4020;Linz;Österreich\nKunde GmbH;Ring 2;8010;Graz;AT\n'),
+	})
+	await expect(dialog).toContainText('1 neu, 1 schon vorhanden')
+	await dialog.getByRole('button', { name: '1 Eintrag importieren' }).click()
+	await expect(dialog).toBeHidden()
+	await expect(page.getByRole('row', { name: /Import Müller KG.*4020 Linz/ })).toBeVisible()
 })

@@ -16,6 +16,7 @@ use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -54,7 +55,7 @@ class PaymentService {
 		return $this->payments->findByDocument($companyId, $documentId);
 	}
 
-	/** @param array<string, mixed> $input amount (decimal string), paidOn, method, reference, bankAccountId */
+	/** @param array<string, mixed> $input amount (decimal string), paidOn, method, reference, bankAccountId, withDiscount (the rest is the agreed cash discount) */
 	public function add(string $userId, int $companyId, int $documentId, array $input): Payment {
 		$this->access->requireEditor($userId, $companyId);
 		$v = new Validator($input);
@@ -73,7 +74,13 @@ class PaymentService {
 		if ($bankAccountId !== null) {
 			$this->bankAccounts->activeAccount($companyId, $bankAccountId);
 		}
-		return $this->record($companyId, $documentId, $amount, (string)$paidOn, $method, $reference, null, $userId, $bankAccountId);
+		$discount = 0;
+		if (in_array($input['withDiscount'] ?? false, [true, 1, '1', 'true'], true)) {
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			$discount = self::discountFor($document, (int)$amount);
+		}
+		return $this->record($companyId, $documentId, $amount, (string)$paidOn, $method, $reference, null, $userId, $bankAccountId, discount: $discount);
 	}
 
 	/**
@@ -82,14 +89,15 @@ class PaymentService {
 	 *
 	 * @param int $amount cents; negative for return debits and reversals
 	 * @param ?int $reversesId cash payment taken back by this one
+	 * @param int $discount cash discount in cents granted with this payment
 	 */
-	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null, ?int $reversesId = null, ?string $reason = null): Payment {
+	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null, ?int $reversesId = null, ?string $reason = null, int $discount = 0): Payment {
 		if ($method === 'cash') {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			$this->cash->prepare($companyId, $paidOn, $document->getType() === 'credit_note' ? -$amount : $amount);
 		}
-		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason): Payment {
+		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason, $discount): Payment {
 			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
@@ -113,9 +121,57 @@ class PaymentService {
 				'payment_id' => $payment->getId(), 'amount' => $amount, 'paid_on' => $paidOn, 'method' => $method,
 			] + ($reversesId !== null ? ['reverses' => $reversesId] : []));
 			$this->cash->recordPayment($payment, $document, $userId, true, $reason);
+			if ($amount < 0 && $document->getType() === 'invoice') {
+				// The money went back (returned debit, reversal): so does the discount it earned
+				$discount = -$this->discounted($document);
+			}
+			if ($discount !== 0) {
+				$this->recordDiscount($payment, $discount, $userId);
+			}
 			$this->recalculate($companyId, $documentId);
 			return $payment;
 		}, $this->db);
+	}
+
+	private function recordDiscount(Payment $payment, int $amount, ?string $userId): void {
+		$discount = new Payment();
+		$discount->setCompanyId($payment->getCompanyId());
+		$discount->setDocumentId($payment->getDocumentId());
+		$discount->setAmount($amount);
+		$discount->setPaidOn($payment->getPaidOn());
+		$discount->setMethod(Payment::DISCOUNT);
+		$discount->setDiscountOf((int)$payment->getId());
+		$discount->setCreatedBy($userId);
+		$discount->setCreatedAt($this->time->getTime());
+		$discount = $this->payments->insert($discount);
+		$this->audit->record($payment->getCompanyId(), $userId, 'document', $payment->getDocumentId(), 'payment', [
+			'payment_id' => $discount->getId(), 'amount' => $amount, 'paid_on' => $payment->getPaidOn(), 'method' => Payment::DISCOUNT,
+		]);
+	}
+
+	/** Cash discounts granted on a document so far, in cents */
+	private function discounted(Document $document): int {
+		return array_sum(array_map(
+			static fn (Payment $p): int => $p->getMethod() === Payment::DISCOUNT ? $p->getAmount() : 0,
+			$this->payments->findByDocument($document->getCompanyId(), (int)$document->getId()),
+		));
+	}
+
+	/**
+	 * Discount that settles the rest of an invoice after a payment.
+	 *
+	 * @return int cents, 0 if nothing is left
+	 * @throws ValidationException if more would be left than was agreed
+	 */
+	public static function discountFor(Document $document, int $amount, string $field = 'withDiscount'): int {
+		$rest = self::openAmount($document) - $amount;
+		if ($rest <= 0) {
+			return 0;
+		}
+		if ($rest > CashDiscount::amount($document)) {
+			throw new ValidationException([$field => 'The rest is more than the agreed cash discount']);
+		}
+		return $rest;
 	}
 
 	/**
@@ -164,6 +220,9 @@ class PaymentService {
 			if ($this->cashEntries->findByPayment($companyId, $paymentId) !== null) {
 				throw new FinalizationException('cash_book', 'This payment is in the cash book and cannot be deleted. Reverse it instead.');
 			}
+			if ($payment->getMethod() === Payment::DISCOUNT && $payment->getAmount() < 0) {
+				throw new FinalizationException('payment', 'This entry belongs to a payment that was taken back.');
+			}
 			$fingerprint = $payment->getTransactionFingerprint();
 			// The transaction goes back to "To assign", or the money would be nowhere.
 			// Returns and transactions split over several documents are undone as a whole.
@@ -173,6 +232,12 @@ class PaymentService {
 				} else {
 					throw new FinalizationException('bank_payment', 'This payment comes from a bank transaction. Undo it in the bank view: Booked, Undo booking.');
 				}
+			}
+			foreach ($this->payments->findDiscountsOf($companyId, $paymentId) as $discount) {
+				$this->payments->delete($discount);
+				$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
+					'payment_id' => $discount->getId(), 'amount' => $discount->getAmount(), 'paid_on' => substr($discount->getPaidOn(), 0, 10),
+				]);
 			}
 			$this->payments->delete($payment);
 			$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
@@ -212,7 +277,7 @@ class PaymentService {
 		}
 		// Paid back to the customer, who then took the money back as well (returned debit): owed again.
 		// Only up to what once arrived, as a payment on a credit note may be there just to close it.
-		$arrived = $offset > 0 ? array_sum(array_map(static fn (Payment $p): int => max(0, $p->getAmount()), $this->payments->findByDocument($companyId, $documentId))) : 0;
+		$arrived = $offset > 0 ? array_sum(array_map(static fn (Payment $p): int => $p->getMethod() === Payment::DISCOUNT ? 0 : max(0, $p->getAmount()), $this->payments->findByDocument($companyId, $documentId))) : 0;
 		return $this->setPaid($document, $paid + $credited - min($offset, $arrived));
 	}
 
@@ -243,7 +308,7 @@ class PaymentService {
 		return max(0, $document->getGrossTotal() - $credited - $this->received($document));
 	}
 
-	/** Payments of a document in cents, without the credit notes that settle it */
+	/** Payments and cash discounts of a document in cents, without the credit notes that settle it */
 	public function received(Document $document): int {
 		return array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $this->payments->findByDocument($document->getCompanyId(), (int)$document->getId())));
 	}

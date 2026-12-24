@@ -44,6 +44,11 @@
 - [x] New default layout "Klar" and option "Akzent": DIN 5008 letterhead with name or logo, payment box with EPC QR code, four footer columns, embedded Lato font, page numbers, draft watermark; settings for font, tagline, QR code, fold marks
 - [x] Settings "Numbers and texts": pattern and start of the number ranges, default payment terms, validity of quotes, default texts for documents and e-mails
 - [x] Copy invoices and quotes, new customers directly in the document, quotes with "Valid until"
+- [x] Order confirmations and delivery notes, from a quote or on their own, invoice from both
+- [x] Down payment and final invoices (type code 386, ebInterface `InvoiceForAdvancePayment`), VAT on payment, deduction per VAT rate
+- [x] Cash discount: default per company, PDF, e-invoices (XRechnung `#SKONTO#`), payments, bank matching, VAT return and booking export
+- [x] CSV import of customers and articles with column mapping and dry run
+- [ ] Several invoices for one order (partial deliveries): remaining quantities
 - [x] Custom Twig templates (sandboxed) for advanced users: extend the base template, checked on save and in the preview
 
 ## Phase 2 – Expenses, cash-basis accounting, travel expenses
@@ -128,6 +133,10 @@
 - [ ] Nextcloud 36 once available
 
 ## Open tax / legal questions
+- Down payments: VAT is due when the payment arrives (AT § 19 Abs. 2 Z 1 lit. a UStG, DE § 13 Abs. 1 Nr. 1 lit. a S. 4 UStG), also with accrual taxation. Reverse charge and intra-Community supplies follow the invoice date in the VAT return; whether that is right for their down payments is open. The hint about records added after the accounting export does not look at late payments of down payments.
+- Down payments in the booking export are booked as revenue when they are paid. There is no account for payments received on account (e.g. SKR03 1718, SKR04 3272), which matters for double-entry bookkeeping but not for the cash basis.
+- Down payment invoices state no service date; e-invoice formats that need one get the issue date.
+- Cash discount in the booking export is booked against the revenue account of the rate, not on an account of its own (e.g. SKR03 8736, SKR04 4736).
 - Bank sync (Enable Banking): without a contract an application runs in "restricted mode" (only own linked accounts). Enable Banking describes that mode as for evaluation and "individual non-commercial use"; whether a business account of a sole trader / small business may be used that way is unclear. Check the terms ("Restriction of Use") or ask Enable Banking; a paid contract is available on request.
 - Incoming reverse charge / intra-community acquisitions (VAT category AE or K on a received e-invoice): the expense is taken over with 0 % and a warning. The buyer's own VAT liability and the matching input tax (AT KZ 057/066 or 070/065, DE Kz 46/47, 89/93, 61/67) are not booked yet; needs a decision how to record them.
 - Small businesses: the advance VAT return (UVA / UStVA) is hidden from the navigation unless "Show advance VAT return for small businesses" is turned on. Assumption: a small business only has to file when VAT is owed anyway, e.g. as recipient of EU services (reverse charge, AT § 19 Abs. 1 UStG, DE § 13b UStG), domestic reverse charge (construction) or intra-Community acquisitions above the acquisition threshold (AT EUR 11,000, DE EUR 12,500). Whether the tax office can still request returns from an AT small business, and whether a zero return is ever needed, is not confirmed. Showing the entry automatically needs reverse-charge purchases to be recorded first (see above).

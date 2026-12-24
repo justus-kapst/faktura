@@ -152,6 +152,16 @@ class BankEntryMapper extends CompanyScopedMapper {
 		return $out;
 	}
 
+	/** @return list<BankEntry> entries assigned to an expense */
+	public function findByExpense(int $companyId, int $expenseId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('expense_id', $qb->createNamedParameter($expenseId, IQueryBuilder::PARAM_INT)));
+		return $this->findEntities($qb);
+	}
+
 	/** @return list<BankEntry> money out booked on or after the day, oldest first */
 	public function findOutgoingSince(int $companyId, string $since, int $limit = 2000): array {
 		$qb = $this->db->getQueryBuilder();

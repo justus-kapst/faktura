@@ -42,8 +42,9 @@ final class DocumentTexts {
 	}
 
 	/**
-	 * An invoice made from a quote: the default texts of quotes ("thank you
-	 * for your enquiry") become those of invoices, own texts stay.
+	 * A document made from a quote: the default texts of quotes ("thank you
+	 * for your enquiry") become those of invoices, or go away in the other
+	 * papers. Own texts stay.
 	 *
 	 * @param array<string, mixed> $input
 	 * @return array<string, mixed>
@@ -52,7 +53,7 @@ final class DocumentTexts {
 		$texts = self::of($company);
 		foreach (['introText' => 'Intro', 'outroText' => 'Outro'] as $field => $key) {
 			if ($texts['quote' . $key] !== '' && ($input[$field] ?? null) === $texts['quote' . $key]) {
-				$input[$field] = $texts['invoice' . $key];
+				$input[$field] = $input['type'] === 'invoice' ? $texts['invoice' . $key] : '';
 			}
 		}
 		return $input;

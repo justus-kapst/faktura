@@ -56,6 +56,20 @@ class DocumentMapper extends CompanyScopedMapper {
 	}
 
 	/**
+	 * @param non-empty-list<int> $sourceIds
+	 * @return list<Document> documents made from one of the given ones
+	 */
+	public function findMadeFrom(int $companyId, array $sourceIds): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->in('source_document_id', $qb->createNamedParameter($sourceIds, IQueryBuilder::PARAM_INT_ARRAY)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
 	 * Finalized credit notes that correct the given invoice.
 	 *
 	 * @return list<Document>

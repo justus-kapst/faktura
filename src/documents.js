@@ -9,7 +9,26 @@ export function typeLabel(type) {
 		invoice: t('faktura', 'Invoice'),
 		credit_note: t('faktura', 'Credit note'),
 		quote: t('faktura', 'Quote'),
+		order_confirmation: t('faktura', 'Order confirmation'),
+		delivery_note: t('faktura', 'Delivery note'),
 	}[type] ?? type
+}
+
+/** Document types of the lists; one list can hold several */
+export const DOCUMENT_TYPES = {
+	quotes: ['quote'],
+	orders: ['order_confirmation', 'delivery_note'],
+	invoices: ['invoice', 'credit_note'],
+}
+
+/** @param {string} type document type without a claim: it is sent, not finalized */
+export function isPaper(type) {
+	return ['quote', 'order_confirmation', 'delivery_note'].includes(type)
+}
+
+/** @param {string} type document type; the view with its list */
+export function viewOf(type) {
+	return Object.keys(DOCUMENT_TYPES).find((view) => DOCUMENT_TYPES[view].includes(type)) ?? 'invoices'
 }
 
 /** @param {string} status document status */
@@ -97,7 +116,7 @@ export function listStatus(row, today) {
 	if (row.status === 'draft') {
 		return { key: 'draft', label: statusLabel('draft') }
 	}
-	if (row.type === 'quote') {
+	if (isPaper(row.type)) {
 		if (row.status === 'sent' && row.validUntil && daysBetween(today, row.validUntil) < 0) {
 			return { key: 'expired', label: t('faktura', 'Expired') }
 		}

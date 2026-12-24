@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { n, t } from '@nextcloud/l10n'
-import { inputDecimal } from './format.js'
-import { parseAmount } from './money.js'
+import { formatDecimal, inputDecimal } from './format.js'
+import { centsToDecimal, parseAmount } from './money.js'
 
 /**
  * Value ×10^6 as a short decimal string, e.g. 20000000 → "20".
@@ -21,6 +21,34 @@ export function e6ToDecimal(e6) {
 /** @param {string} status draft|booked */
 export function expenseStatusLabel(status) {
 	return { draft: t('faktura', 'Draft'), booked: t('faktura', 'Booked') }[status] ?? status
+}
+
+/**
+ * @param {object} row expense of the list
+ * @param {string} filter "all", "draft", "booked" or "missing" (receipt file)
+ */
+export function matchesExpense(row, filter) {
+	return filter === 'all' || row.status === filter
+		// A reversal has the receipt of its original
+		|| (filter === 'missing' && !row.fileId && !row.reversesId)
+}
+
+/**
+ * @param {object[]} rows expenses of the list
+ * @param {string} filter see matchesExpense()
+ * @param {string} search text in supplier, numbers, note or amount
+ * @return {object[]}
+ */
+export function filterExpenses(rows, filter, search) {
+	const text = search.trim().toLowerCase()
+	return rows.filter((row) => matchesExpense(row, filter) && (!text || [
+		row.supplierName,
+		row.number,
+		row.receiptNumber,
+		row.note,
+		formatDecimal(centsToDecimal(row.grossTotal)),
+		centsToDecimal(row.grossTotal),
+	].some((value) => String(value ?? '').toLowerCase().includes(text))))
 }
 
 /**

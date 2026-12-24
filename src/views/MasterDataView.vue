@@ -19,6 +19,9 @@
 			<NcCheckboxRadioSwitch v-model="showArchived" type="switch">
 				{{ t('faktura', 'Show archived') }}
 			</NcCheckboxRadioSwitch>
+			<NcButton v-if="!isViewer && importKind" @click="importing = true">
+				{{ t('faktura', 'Import') }}
+			</NcButton>
 			<NcButton v-if="!isViewer" variant="primary" @click="edit(null)">
 				{{ newLabel }}
 			</NcButton>
@@ -79,6 +82,13 @@
 			:buttons="dialogButtons"
 			@submit="save"
 			@update:open="(open) => { if (!open) editing = null }" />
+		<CsvImportDialog
+			v-if="importing"
+			:kind="importKind"
+			:options="importOptions"
+			:send="service.import"
+			@close="importing = false"
+			@imported="importing = false; load()" />
 	</div>
 </template>
 
@@ -95,6 +105,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import EntityDialog from '../components/EntityDialog.vue'
+import CsvImportDialog from '../import/CsvImportDialog.vue'
 import { errorText } from '../api.js'
 import { inputDecimal } from '../format.js'
 import { sendDecimal } from '../money.js'
@@ -108,10 +119,14 @@ const props = defineProps({
 	columns: { type: Array, required: true },
 	fields: { type: Array, required: true },
 	defaults: { type: Object, default: () => ({}) },
-	/** { list(q, archived), create(data), update(id, data), remove(id) } */
+	/** { list(q, archived), create(data), update(id, data), remove(id), import(rows, dryRun)? } */
 	service: { type: Object, required: true },
 	/** Extra actions per row: { label, visible(row)?, run(row) }; the list reloads afterwards */
 	rowActions: { type: Array, default: () => [] },
+	/** "customers" or "articles": offers the import of CSV files */
+	importKind: { type: String, default: '' },
+	/** defaults and choices of the company for the import */
+	importOptions: { type: Object, default: () => ({}) },
 	/** (entry) => { title, subtitle } for the dialog header */
 	preview: { type: Function, default: (entry) => ({ title: entry.name ?? '', subtitle: '' }) },
 })
@@ -125,6 +140,7 @@ const editing = ref(null)
 const errors = ref({})
 const saveError = ref('')
 const saving = ref(false)
+const importing = ref(false)
 
 /** Fields with a number that is typed with the separators of the user's language */
 const decimalFields = computed(() => props.fields.filter((f) => f.inputmode === 'decimal'))

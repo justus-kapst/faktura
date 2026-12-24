@@ -13,6 +13,7 @@
 
 ### Sales
 - **Quotes, invoices and credit notes** in a clean editor with live check before you finalize; quotes turn into invoices with one click
+- **Order confirmations, delivery notes, down payment and final invoices**, cash discount
 - **E-invoices built in:** every PDF is a ZUGFeRD / Factur-X PDF/A-3 with embedded XML; export as XRechnung (CII and UBL), Peppol BIS Billing 3.0 and ebInterface 6.1 (Austrian federal government)
 - **Gap-free numbering** and immutable finalized documents with an audit hash chain (GoBD / BAO)
 - **Recurring invoices** (subscriptions) as drafts, finalized or sent automatically
@@ -34,7 +35,7 @@
 - **Year-end report as PDF** with the values for Beilage E 1a / Anlage EÜR, expenses by category and the asset register
 - **Accounting export** for DATEV (with receipt images) and RZL
 - **Backups** as a readable ZIP (manual or scheduled into a Nextcloud folder) and restore as a new company
-- Customers, articles, several companies per Nextcloud, company members with roles
+- Customers and articles (with CSV import), several companies per Nextcloud, company members with roles
 - **Works on the phone:** in Safari or Chrome on a smartphone lists turn into cards and every view fits the screen, in light and dark mode
 
 ### AI assistants
@@ -45,6 +46,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 
 ### Verkauf
 - **Angebote, Rechnungen und Rechnungskorrekturen** in einem übersichtlichen Editor mit Live-Prüfung vor dem Festschreiben; aus dem Angebot wird mit einem Klick die Rechnung
+- **Auftragsbestätigungen, Lieferscheine, Anzahlungs- und Schlussrechnungen**, Skonto
 - **E-Rechnung eingebaut:** jedes PDF ist ein ZUGFeRD-/Factur-X-PDF/A-3 mit eingebettetem XML; Export als XRechnung (CII und UBL), Peppol BIS Billing 3.0 und ebInterface 6.1 (Bund Österreich)
 - **Lückenlose Nummernkreise**, festgeschriebene Belege sind unveränderbar und über eine Hash-Kette abgesichert (GoBD / BAO)
 - **Abo-Rechnungen** als Entwurf, festgeschrieben oder automatisch versendet
@@ -66,7 +68,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **Jahresabschluss als PDF** mit den Werten für Beilage E 1a / Anlage EÜR, Ausgaben nach Kategorie und Anlagenverzeichnis
 - **Buchhaltungsexport** für DATEV (mit Belegbildern) und RZL
 - **Datensicherung** als lesbares ZIP (von Hand oder automatisch in einen Nextcloud-Ordner) und Wiederherstellung als neue Firma
-- Kunden, Artikel, mehrere Firmen pro Nextcloud, Firmenmitglieder mit Rollen
+- Kunden und Artikel (mit CSV-Import), mehrere Firmen pro Nextcloud, Firmenmitglieder mit Rollen
 - **Auch am Handy:** in Safari oder Chrome am Smartphone werden Listen zu Karten und jede Ansicht passt auf den Bildschirm, hell wie dunkel
 
 ### KI-Assistenten

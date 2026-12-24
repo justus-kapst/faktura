@@ -41,7 +41,7 @@ final class CiiXmlBuilder {
 		$this->checkRequirements($d, $xrechnung);
 
 		$doc = ZugferdDocumentBuilder::createNew($xrechnung ? ZugferdProfiles::PROFILE_XRECHNUNG_3 : ZugferdProfiles::PROFILE_EN16931);
-		$doc->setDocumentInformation($d->number, $d->typeCode(), $d->issueDate, $d->currency, null, $d->language);
+		$doc->setDocumentInformation($d->number, $d->typeCode($xrechnung), $d->issueDate, $d->currency, null, $d->language);
 
 		// Free text notes (BT-22)
 		foreach ([$d->introText, $d->outroText] as $text) {
@@ -94,7 +94,7 @@ final class CiiXmlBuilder {
 				$d->type === 'invoice' ? $d->number : null,
 			);
 		}
-		$termsText = $this->paymentTermsText($d);
+		$termsText = PaymentTerms::text($d, $xrechnung);
 		if ($termsText !== null || $d->dueDate !== null || $debit !== null) {
 			$doc->addDocumentPaymentTerm($termsText, $d->dueDate, $debit !== null ? (string)$debit['mandate_reference'] : null);
 		}
@@ -227,21 +227,6 @@ final class CiiXmlBuilder {
 		if (($email = self::str($b['email'] ?? null)) !== null) {
 			$doc->setDocumentBuyerCommunication('EM', $email);
 		}
-	}
-
-	private function paymentTermsText(InvoiceData $d): ?string {
-		if ($d->type !== 'invoice' || $d->dueDate === null) {
-			return null;
-		}
-		$days = (int)$d->issueDate->diff($d->dueDate)->format('%r%a');
-		if (is_array($d->buyer['sepa_direct_debit'] ?? null)) {
-			return $d->language === 'en'
-				? sprintf('Collected by SEPA direct debit when due (%s).', $d->dueDate->format('Y-m-d'))
-				: sprintf('Einzug per SEPA-Lastschrift bei Fälligkeit (%s).', $d->dueDate->format('d.m.Y'));
-		}
-		return $d->language === 'en'
-			? sprintf('Payable within %d days without deduction (due %s).', $days, $d->dueDate->format('Y-m-d'))
-			: sprintf('Zahlbar innerhalb von %d Tagen ohne Abzug (fällig am %s).', $days, $d->dueDate->format('d.m.Y'));
 	}
 
 	private static function amount(Money $m): float {

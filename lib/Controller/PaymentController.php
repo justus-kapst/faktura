@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Controller;
 
 use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Controller;
@@ -68,7 +69,7 @@ class PaymentController extends Controller {
 		}, Http::STATUS_CREATED);
 	}
 
-	/** @return array{payments: list<mixed>, cashBookIds: list<int>, paidTotal: int, paymentStatus: string, openAmount: int} */
+	/** @return array{payments: list<mixed>, cashBookIds: list<int>, paidTotal: int, paymentStatus: string, openAmount: int, discountAmount: int, discountUntil: ?string} */
 	private function state(int $companyId, int $id): array {
 		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
 		return [
@@ -78,6 +79,8 @@ class PaymentController extends Controller {
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),
+			'discountAmount' => CashDiscount::amount($document),
+			'discountUntil' => CashDiscount::until($document),
 		];
 	}
 }

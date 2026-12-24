@@ -12,11 +12,21 @@
 		@drop.prevent="onDrop">
 		<div class="expense-list__header">
 			<h2>{{ t('faktura', 'Expenses') }}</h2>
+			<NcTextField
+				v-if="rows.length > 0"
+				v-model="search"
+				class="expense-list__search"
+				:label="t('faktura', 'Search')"
+				:placeholder="t('faktura', 'Supplier, number, amount')"
+				trailingButtonIcon="close"
+				:showTrailingButton="search !== ''"
+				@trailingButtonClick="search = ''" />
 			<NcSelect
 				v-model="year"
 				class="expense-list__year"
 				:inputLabel="t('faktura', 'Year of payment')"
 				:options="years"
+				label="label"
 				:clearable="false"
 				@update:modelValue="load" />
 			<NcButton v-if="!viewer" variant="primary" @click="$emit('open', 'new')">
@@ -45,8 +55,27 @@
 		<NcNoteCard v-if="importMessage" :type="importMessage.type" :text="importMessage.text" />
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
-		<NcEmptyContent v-else-if="rows.length === 0" :name="t('faktura', 'No expenses in this year')" />
-		<div v-else class="expense-list__scroll">
+		<NcEmptyContent v-else-if="rows.length === 0" :name="year.value ? t('faktura', 'No expenses in this year') : t('faktura', 'No expenses yet')" />
+		<div
+			v-if="!error && rows.length > 0"
+			class="expense-list__chips"
+			role="group"
+			:aria-label="t('faktura', 'Status')">
+			<button
+				v-for="chip in chips"
+				:key="chip.value"
+				type="button"
+				class="chip"
+				:class="{ 'chip--active': filter === chip.value }"
+				:aria-pressed="filter === chip.value ? 'true' : 'false'"
+				@click="filter = chip.value">
+				{{ chip.label }}<span v-if="chip.count" class="chip__count">{{ chip.count }}</span>
+			</button>
+		</div>
+		<p v-if="!error && !loading && rows.length > 0 && visible.length === 0" class="expense-list__hint">
+			{{ t('faktura', 'No expenses match the filter.') }}
+		</p>
+		<div v-if="!error && !loading && visible.length > 0" class="expense-list__scroll">
 			<table v-stack-table class="expense-list__table">
 				<thead>
 					<tr>
@@ -63,7 +92,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					<tr v-for="row in rows" :key="row.id" :class="{ 'expense-list__reversed': reversed.has(row.id) }">
+					<tr v-for="row in visible" :key="row.id" :class="{ 'expense-list__reversed': reversed.has(row.id) }">
 						<td>
 							<a href="#" @click.prevent="$emit('open', row.id)">{{ row.number ?? expenseStatusLabel(row.status) }}</a>
 							<span v-if="row.reversesId" class="badge">{{ t('faktura', 'Reversal') }}</span>
@@ -109,10 +138,11 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
-import { expenseStatusLabel, importSummary } from '../expenses.js'
+import { expenseStatusLabel, filterExpenses, importSummary, matchesExpense } from '../expenses.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -122,17 +152,35 @@ const props = defineProps({
 defineEmits(['open'])
 
 const thisYear = new Date().getFullYear()
-const years = Array.from({ length: 8 }, (_, i) => thisYear + 1 - i)
-const year = ref(thisYear)
+const years = [
+	{ value: null, label: t('faktura', 'All years') },
+	...Array.from({ length: 8 }, (_, i) => ({ value: thisYear + 1 - i, label: String(thisYear + 1 - i) })),
+]
+const year = ref(years.find((y) => y.value === thisYear))
+const search = ref('')
+const filter = ref('all')
 const rows = ref([])
 const loading = ref(true)
 const error = ref('')
 
 const reversed = computed(() => new Set(rows.value.filter((r) => r.reversesId).map((r) => r.reversesId)))
 
+const chips = computed(() => [
+	['all', t('faktura', 'All')],
+	['draft', t('faktura', 'Drafts')],
+	['missing', t('faktura', 'Without receipt')],
+	['booked', t('faktura', 'Booked')],
+].map(([value, label]) => ({
+	value,
+	label,
+	count: ['draft', 'missing'].includes(value) ? rows.value.filter((r) => matchesExpense(r, value)).length : 0,
+})))
+
+const visible = computed(() => filterExpenses(rows.value, filter.value, search.value))
+
 /** @param {string} field amount field */
 function sum(field) {
-	return rows.value.filter((r) => r.status === 'booked').reduce((total, r) => total + r[field], 0)
+	return visible.value.filter((r) => r.status === 'booked').reduce((total, r) => total + r[field], 0)
 }
 
 const fileInput = ref(null)
@@ -220,7 +268,7 @@ async function load() {
 	loading.value = true
 	try {
 		// The server also returns drafts without payment date in every year
-		rows.value = await api.expenses.list(props.companyId, { year: year.value })
+		rows.value = await api.expenses.list(props.companyId, { year: year.value.value ?? undefined })
 	} catch (e) {
 		error.value = errorText(e)
 	} finally {
@@ -261,6 +309,40 @@ onMounted(load)
 
 .expense-list__year {
 	min-width: 140px;
+}
+
+.expense-list__search {
+	max-width: 280px;
+}
+
+.expense-list__chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin: 12px 0 4px;
+}
+
+.chip {
+	border: 1px solid var(--color-border-dark);
+	border-radius: var(--border-radius-pill);
+	background: none;
+	padding: 2px 12px;
+	min-height: 32px;
+	margin: 0;
+	font-weight: normal;
+	cursor: pointer;
+}
+
+.chip--active {
+	border-color: var(--color-primary-element);
+	background-color: var(--color-primary-element-light);
+	color: var(--color-primary-element-light-text);
+	font-weight: bold;
+}
+
+.chip__count {
+	margin-inline-start: 6px;
+	color: var(--color-text-maxcontrast);
 }
 
 .expense-list__scroll {

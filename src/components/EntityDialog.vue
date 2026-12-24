@@ -77,8 +77,14 @@ const emit = defineEmits(['update:modelValue'])
 /** Short forms (articles) get a lower dialog */
 const compact = computed(() => props.fields.length <= 10)
 
-// Start in the first field rather than on the archive switch; the dialog sets its focus first
-onMounted(() => setTimeout(() => document.querySelector('.entity-dialog .entity-form__body input')?.focus(), 150))
+// Start in the first field rather than on the archive switch; the dialog sets its focus first.
+// Someone who is already typing in a field keeps it, or the text ends up in the wrong one.
+onMounted(() => setTimeout(() => {
+	const form = document.querySelector('.entity-dialog .entity-form__body')
+	if (!form?.contains(document.activeElement)) {
+		form?.querySelector('input')?.focus()
+	}
+}, 150))
 </script>
 
 <!-- The dialog is teleported to the body, so these rules cannot be scoped -->

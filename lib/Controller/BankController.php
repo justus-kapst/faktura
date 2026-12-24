@@ -122,6 +122,20 @@ class BankController extends Controller {
 		return $this->handle(fn () => $this->bank->bookReturnDebit($this->userId(), $companyId, $id));
 	}
 
+	/** Recorded expenses that this debit may have paid. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/bank/entries/{id}/expenses')]
+	public function expenses(int $companyId, int $id): Response {
+		return $this->handle(fn () => $this->bank->expensesFor($this->userId(), $companyId, $id));
+	}
+
+	/** Assigns a debit to an expense; without "expenseId" to a new draft. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/bank/entries/{id}/expense')]
+	public function assignExpense(int $companyId, int $id, ?int $expenseId = null): Response {
+		return $this->handle(fn () => $this->bank->assignExpense($this->userId(), $companyId, $id, $expenseId));
+	}
+
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/bank/entries/{id}/ignore')]
 	public function ignore(int $companyId, int $id): Response {

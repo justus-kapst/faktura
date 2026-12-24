@@ -21,6 +21,7 @@ use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Money\VatBreakdown;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Service\DirectDebitTerms;
 use OCA\Faktura\Service\DocumentFinalizer;
 
@@ -152,7 +153,20 @@ class InvoiceDataFactory {
 			referencedNumber: $referenced?->getNumber(),
 			referencedIssueDate: self::date($referenced?->getIssueDate()),
 			validUntil: self::date($d->getValidUntil()) ?? $validUntil,
+			cashDiscount: is_array($buyer['sepa_direct_debit'] ?? null) ? null : self::cashDiscount($d),
+			prepayment: (bool)$d->getPrepayment(),
 		);
+	}
+
+	/** @return ?array{percent: string, days: int, until: DateTimeImmutable, amount: Money} */
+	private static function cashDiscount(Document $d): ?array {
+		$amount = CashDiscount::amount($d);
+		return $amount === 0 ? null : [
+			'percent' => ScaledDecimal::toString((int)$d->getDiscountPercentE6()),
+			'days' => (int)$d->getDiscountDays(),
+			'until' => self::daysAfterIssue($d, (int)$d->getDiscountDays()),
+			'amount' => Money::ofMinor($amount, $d->getCurrency()),
+		];
 	}
 
 	private static function daysAfterIssue(Document $d, int $days): DateTimeImmutable {

@@ -89,6 +89,30 @@ class ArticleService {
 	}
 
 	/**
+	 * Creates articles from the rows of a file. Rows with errors and
+	 * articles that exist already (same number, or same name without a
+	 * number) are left out and reported.
+	 *
+	 * @param list<mixed> $rows each as for create()
+	 * @param bool $dryRun only report what would happen
+	 * @return array{created: int, rows: list<array{index: int, status: string, name: string, errors: array<string, string>}>}
+	 * @throws ValidationException
+	 */
+	public function import(string $userId, int $companyId, array $rows, bool $dryRun = false): array {
+		$this->access->requireEditor($userId, $companyId);
+		$rates = $this->vatRates($userId, $companyId);
+		$import = new MasterDataImport(static fn (Article $a): array => [
+			(string)$a->getArticleNumber() !== '' ? 'number:' . mb_strtolower((string)$a->getArticleNumber()) : 'name:' . mb_strtolower($a->getName()),
+		], $this->articles->search($companyId, null, true));
+		return $import->run($rows, function (array $input) use ($companyId, $rates): Article {
+			$article = new Article();
+			$article->setCompanyId($companyId);
+			$this->apply($article, $input, $rates);
+			return $article;
+		}, $dryRun ? null : fn (array $input) => $this->create($userId, $companyId, $input));
+	}
+
+	/**
 	 * @param array<string, mixed> $input
 	 * @throws ValidationException
 	 */

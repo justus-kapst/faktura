@@ -19,6 +19,8 @@ use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
  *   against the open amount changes that ratio: what it took back is not paid.
  * - The parts are differences of the running total, so the payments of an
  *   invoice never add up to more or less than the invoice itself.
+ * - A cash discount is no payment: like a credit note over all rates it lowers
+ *   what the invoice is worth.
  * - What was paid beyond the total (dunning fee, overpayment) has no VAT.
  */
 class PaidTaxes {
@@ -55,14 +57,29 @@ class PaidTaxes {
 	 *
 	 * @param array{id: int, number: string, date: string, gross: int, buyer_country: string, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>} $invoice
 	 * @param list<array{id: int, number: string, date: string, gross: int, buyer_country: string, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>}> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string}> $payments of all of them
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments of all of them
 	 * @return list<array{number: string, date: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, payment_id: ?int}>
 	 */
 	public static function rows(array $invoice, array $credits, array $payments): array {
+		$discounts = [];
+		$revoked = [];
+		foreach ($payments as $i => $p) {
+			if ($p['discount'] ?? false) {
+				if ($p['amount'] > 0) {
+					$discounts[] = self::discountAsCredit($invoice, $p);
+				} else {
+					// The payment went back, so the discount no longer counts
+					$revoked[] = [$p['date'], 3, $p['id'], $invoice['id'], 0];
+				}
+				unset($payments[$i]);
+			}
+		}
+		$credits = [...$credits, ...$discounts];
 		$numbers = array_column([$invoice, ...$credits], 'number', 'id');
-		$events = [];
+		$events = $revoked;
 		foreach ($credits as $c) {
-			$events[] = [$c['date'], 0, $c['id'], $c['id'], 0];
+			// A discount is taken with the payment of the same day, not before it
+			$events[] = [$c['date'], $c['id'] < 0 ? 2 : 0, $c['id'], $c['id'], 0];
 		}
 		foreach ($payments as $p) {
 			$events[] = [$p['date'], 1, $p['id'], $p['document_id'], $p['amount']];
@@ -76,6 +93,8 @@ class PaidTaxes {
 		foreach ($events as [$date, $isPayment, $id, $documentId, $amount]) {
 			if ($isPayment === 1) {
 				$paid[$documentId] = ($paid[$documentId] ?? 0) + $amount;
+			} elseif ($isPayment === 3) {
+				$issued = array_filter($issued, static fn (int $issuedId): bool => $issuedId > 0 || -$issuedId > $id, ARRAY_FILTER_USE_KEY);
 			} else {
 				$issued[$documentId] = true;
 			}
@@ -87,11 +106,53 @@ class PaidTaxes {
 				}
 				[$category, $rate] = explode('|', $key);
 				$rows[] = ['number' => $numbers[$documentId], 'date' => $date, 'buyer_country' => $invoice['buyer_country'], 'category' => $category,
-					'rate_e6' => (int)$rate, 'base' => $base, 'tax' => $tax, 'payment_id' => $isPayment === 1 ? $id : null];
+					'rate_e6' => (int)$rate, 'base' => $base, 'tax' => $tax, 'payment_id' => $isPayment === 1 ? $id : null,
+					'prepayment' => $invoice['prepayment'] ?? false, 'customer' => $invoice['customer'] ?? [], 'document_id' => $documentId];
 			}
 			$before = $now;
 		}
 		return $rows;
+	}
+
+	/**
+	 * A cash discount in the shape of a credit note, split in the ratio of the
+	 * invoice. The negative id keeps it apart from documents.
+	 *
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param array{id: int, document_id: int, amount: int, date: string, discount?: bool} $payment
+	 * @return array<string, mixed>
+	 */
+	private static function discountAsCredit(array $invoice, array $payment): array {
+		return ['id' => -$payment['id'], 'number' => $invoice['number'], 'date' => $payment['date'], 'gross' => $payment['amount'],
+			'buyer_country' => $invoice['buyer_country'], 'taxes' => self::discountTaxes($invoice['taxes'], $payment['amount'])];
+	}
+
+	/**
+	 * Net and VAT in a cash discount, per VAT line of the invoice. The parts
+	 * add up to the discount: rounding differences go to the largest line.
+	 *
+	 * @param list<array{category: string, rate_e6: int, base: int, tax: int}> $taxes of the invoice
+	 * @param int $amount gross discount in cents
+	 * @return list<array{category: string, rate_e6: int, base: int, tax: int}>
+	 */
+	public static function discountTaxes(array $taxes, int $amount): array {
+		$gross = array_sum(array_map(static fn (array $t): int => $t['base'] + $t['tax'], $taxes));
+		$parts = [];
+		$rest = $amount;
+		$largest = 0;
+		foreach ($taxes as $i => $t) {
+			$tax = self::share($t['tax'], $amount, $gross);
+			$base = self::share($t['base'] + $t['tax'], $amount, $gross) - $tax;
+			$parts[$i] = ['category' => $t['category'], 'rate_e6' => $t['rate_e6'], 'base' => $base, 'tax' => $tax];
+			$rest -= $base + $tax;
+			if (abs($t['base']) > abs($taxes[$largest]['base'])) {
+				$largest = $i;
+			}
+		}
+		if ($parts !== []) {
+			$parts[$largest]['base'] += $rest;
+		}
+		return $parts;
 	}
 
 	/**

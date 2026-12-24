@@ -50,7 +50,7 @@ class CashBasisService {
 	 *   expenseTotal: int, profit: int,
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
 	 *   vehicles: list<array{plate: string, name: string, amount: int, count: int}>,
-	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int, vehicle?: string}>
+	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int, vehicle?: string, depreciation?: true}>
 	 * }
 	 */
 	public function year(string $userId, int $companyId, int $year): array {
@@ -178,7 +178,7 @@ class CashBasisService {
 			$categories[$key]['amount'] += $amount;
 			$categories[$key]['count']++;
 			$entries[] = ['date' => sprintf('%04d-12-31', $year), 'kind' => 'expense', 'reference' => 'AfA ' . $asset->getName(),
-				'category' => $key, 'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => 0, 'amount' => $amount];
+				'category' => $key, 'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => 0, 'amount' => $amount, 'depreciation' => true];
 		}
 		$order = array_flip(array_keys(ExpenseCategories::LABELS));
 		uasort($categories, static fn (array $a, array $b): int => ($order[$a['category']] ?? 99) <=> ($order[$b['category']] ?? 99));

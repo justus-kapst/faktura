@@ -14,6 +14,8 @@ final class Allocation {
 	public function __construct(
 		public readonly OpenItem $item,
 		public readonly Money $amount,
+		/** Rest of the open amount that the customer kept as cash discount */
+		public readonly ?Money $discount = null,
 	) {
 	}
 

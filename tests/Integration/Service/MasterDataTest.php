@@ -62,6 +62,51 @@ final class MasterDataTest extends TestCase {
 		return $company;
 	}
 
+	public function testImportOfCustomersReportsWhatIsLeftOut(): void {
+		$id = $this->company()->getId();
+		$this->customers->create('alice', $id, ['name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'postalCode' => '4020', 'street' => 'Ring 1']);
+		$rows = [
+			['name' => 'Neu AG', 'countryCode' => 'AT', 'customerNumber' => 'K-00002'],
+			['name' => 'beispiel gmbh', 'countryCode' => 'AT', 'postalCode' => '4020', 'street' => 'Ring 1'],
+			['name' => 'Falsch', 'countryCode' => 'AT', 'email' => 'keine'],
+			['name' => 'Neu AG 2', 'countryCode' => 'DE', 'customerNumber' => 'k-00002'],
+			['name' => 'Ohne Nummer', 'countryCode' => 'DE'],
+			'x',
+		];
+		$check = $this->customers->import('alice', $id, $rows, true);
+		$status = ['new', 'exists', 'error', 'exists', 'new', 'error'];
+		self::assertSame($status, array_column($check['rows'], 'status'));
+		self::assertSame(['email'], array_keys($check['rows'][2]['errors']));
+		self::assertSame(0, $check['created']);
+		self::assertCount(1, $this->customers->search('alice', $id));
+
+		$done = $this->customers->import('alice', $id, $rows);
+		self::assertSame(2, $done['created']);
+		self::assertSame($status, array_column($done['rows'], 'status'));
+		$numbers = array_map(static fn ($c) => $c->getCustomerNumber(), $this->customers->search('alice', $id));
+		sort($numbers);
+		// The running number goes past the one that came with the file
+		self::assertSame(['K-00001', 'K-00002', 'K-00003'], $numbers);
+
+		// The same file again adds nothing
+		self::assertSame(0, $this->customers->import('alice', $id, $rows)['created']);
+	}
+
+	public function testImportOfArticles(): void {
+		$id = $this->company()->getId();
+		$rows = [
+			['name' => 'Montage', 'unitPrice' => '85.50', 'unitCode' => 'HUR', 'articleNumber' => 'A1'],
+			['name' => 'Montage', 'unitPrice' => '95', 'articleNumber' => 'A2'],
+			['name' => 'Kabel', 'unitPrice' => 'viel'],
+		];
+		$done = $this->articles->import('alice', $id, $rows);
+		self::assertSame(['new', 'new', 'error'], array_column($done['rows'], 'status'));
+		self::assertSame(['unitPrice'], array_keys($done['rows'][2]['errors']));
+		self::assertCount(2, $this->articles->search('alice', $id));
+		$this->expectException(ValidationException::class);
+		$this->articles->import('alice', $id, []);
+	}
+
 	public function testCreateCompanyNormalisesAndMakesCreatorOwner(): void {
 		$company = $this->company();
 		self::assertSame('AT', $company->getCountryCode());

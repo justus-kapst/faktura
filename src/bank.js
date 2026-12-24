@@ -13,6 +13,7 @@ export function reasonLabel(reason) {
 		number: t('faktura', 'Invoice number'),
 		number_digits: t('faktura', 'Number without prefix'),
 		amount_exact: t('faktura', 'Exact amount'),
+		amount_discount: t('faktura', 'Amount less cash discount'),
 		amount_partial: t('faktura', 'Partial payment'),
 		amount_over: t('faktura', 'Overpayment'),
 		iban: t('faktura', 'Known account'),

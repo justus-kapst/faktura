@@ -17,6 +17,7 @@ use OCA\Faktura\Db\DocumentTax;
 use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
 
@@ -96,7 +97,7 @@ class EbInterfaceWriter {
 		$root = $this->dom->createElementNS(self::XML_NAMESPACE, 'Invoice');
 		$this->dom->appendChild($root);
 		$root->setAttribute('GeneratingSystem', self::GENERATING_SYSTEM);
-		$root->setAttribute('DocumentType', $isCreditNote ? 'CreditMemo' : 'Invoice');
+		$root->setAttribute('DocumentType', $isCreditNote ? 'CreditMemo' : ($document->getPrepayment() ? 'InvoiceForAdvancePayment' : 'Invoice'));
 		$root->setAttribute('InvoiceCurrency', $currency);
 		$title = $this->documentTitle($document, $language);
 		if ($title !== null) {
@@ -443,7 +444,15 @@ class EbInterfaceWriter {
 		}
 		$due = self::date($document->getDueDate());
 		if ($due !== null) {
-			$this->el($this->el($root, 'PaymentConditions'), 'DueDate', $due);
+			$conditions = $this->el($root, 'PaymentConditions');
+			$this->el($conditions, 'DueDate', $due);
+			$until = CashDiscount::until($document);
+			if ($until !== null) {
+				$discount = $this->el($conditions, 'Discount');
+				$this->el($discount, 'PaymentDate', $until);
+				$this->el($discount, 'Percentage', number_format((int)$document->getDiscountPercentE6() / 1_000_000, 2, '.', ''));
+				$this->el($discount, 'Amount', Money::ofMinor(CashDiscount::amount($document), $document->getCurrency())->toDecimalString());
+			}
 		}
 	}
 
