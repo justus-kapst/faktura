@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-24
+
 ### Added
 - Reminders: before a reminder is created, Faktura asks and offers a preview of the letter. A reminder cannot be deleted; before, a click on "Create reminder" already issued it, even if the e-mail was cancelled.
 - Company settings, "Numbers and texts": pattern and next number of invoices, corrections, quotes, expenses and customers, for example when switching from another program. Numbers of invoices, corrections and expenses can only be set until the first one was assigned, so they stay gapless.
