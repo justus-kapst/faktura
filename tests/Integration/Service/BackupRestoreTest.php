@@ -211,9 +211,12 @@ final class BackupRestoreTest extends TestCase {
 		self::assertSame($this->companyId, json_decode((string)$latest->getPayload(), true)['originalCompanyId']);
 
 		// Numbering continues
-		$next = Server::get(DocumentService::class)->derive(self::OTHER, $newId, $new[0]->getId(), 'credit_note');
+		$next = Server::get(DocumentService::class)->create(self::OTHER, $newId, [
+			'type' => 'invoice', 'customerId' => $new[0]->getCustomerId(),
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'HUR', 'unitPrice' => '95', 'vatRateKey' => 'standard']],
+		]);
 		$next = Server::get(DocumentFinalizer::class)->finalize($newId, $next->getId(), self::OTHER);
-		self::assertNotSame($new[1]->getNumber(), $next->getNumber());
+		self::assertNotSame($new[0]->getNumber(), $next->getNumber());
 		self::assertNull(Server::get(AuditLogService::class)->verify($newId));
 
 		// A backup of the restored company restores again, chain intact

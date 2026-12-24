@@ -1,0 +1,223 @@
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { showError } from '@nextcloud/dialogs'
+import { spawnDialog } from '@nextcloud/vue/functions/dialog'
+import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import DocumentEditor from './DocumentEditor.vue'
+import { api, ApiError } from '../api.js'
+import { canLeave } from '../store.js'
+
+vi.mock('@nextcloud/vue/functions/dialog', () => ({ spawnDialog: vi.fn() }))
+vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
+vi.mock('../api.js', async (original) => ({
+	...await original(),
+	api: {
+		documents: { get: vi.fn(), update: vi.fn(), remove: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf' },
+		customers: { list: vi.fn(() => Promise.resolve([])) },
+		articles: { list: vi.fn(() => Promise.resolve([])) },
+	},
+}))
+
+enableAutoUnmount(afterEach)
+
+const options = { vatRates: [{ key: 'standard', rate: '20', category: 'S', label: '20 %' }], units: { C62: 'Stk.' } }
+const line = { articleId: null, name: 'Arbeit', description: '', quantity: '1', unitCode: 'C62', unitPrice: '100', discountPercent: '0', vatRateKey: 'standard', orderPosition: null }
+const draft = (data = {}) => ({ id: 5, type: 'invoice', status: 'draft', currency: 'EUR', title: 'Web', customerId: null, language: 'de', lines: [line], grossTotal: 12000, revision: 'r1', ...data })
+const changed = () => new ApiError('The document was changed in the meantime. Please reload and check it.', 409, 'changed', {}, [], { message: 'x' })
+
+describe('DocumentEditor', () => {
+	let wrapper
+	/** @param {object} data of the draft */
+	async function open(data) {
+		api.documents.get.mockResolvedValue(draft(data))
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options } })
+		await flushPromises()
+	}
+	const type = (text) => wrapper.find('input.doc__title').setValue(text)
+	const click = async (text) => {
+		await wrapper.findAll('button').find((b) => b.text() === text).trigger('click')
+		await flushPromises()
+	}
+
+	beforeEach(() => {
+		vi.clearAllMocks()
+		api.documents.update.mockImplementation((company, id, data) => Promise.resolve(draft({ ...data, revision: data.revision + '+' })))
+		api.documents.check.mockResolvedValue({})
+	})
+	afterEach(() => vi.useRealTimers())
+
+	it('sends the revision it has read, then the one of its own last save', async () => {
+		await open()
+		await type('One')
+		await click('Save')
+		await type('Two')
+		await click('Save')
+		expect(api.documents.update.mock.calls.map((c) => c[2].revision)).toEqual(['r1', 'r1+'])
+	})
+
+	it('stops saving when the draft was changed elsewhere and loads it only on request', async () => {
+		vi.useFakeTimers()
+		await open()
+		api.documents.update.mockRejectedValue(changed())
+		await type('Mine')
+		await vi.advanceTimersByTimeAsync(2000)
+		expect(wrapper.text()).toContain('This draft was changed in the meantime')
+		await type('Mine too')
+		await vi.advanceTimersByTimeAsync(5000)
+		await click('Save')
+		expect(api.documents.update).toHaveBeenCalledTimes(1)
+		expect(wrapper.find('input.doc__title').element.value).toBe('Mine too')
+
+		api.documents.get.mockResolvedValue(draft({ title: 'Theirs', revision: 'r9' }))
+		await click('Load the current version')
+		expect(wrapper.find('input.doc__title').element.value).toBe('Theirs')
+		expect(wrapper.text()).not.toContain('This draft was changed in the meantime')
+		api.documents.update.mockResolvedValue(draft())
+		await type('Now mine')
+		await click('Save')
+		expect(api.documents.update.mock.lastCall[2]).toMatchObject({ title: 'Now mine', revision: 'r9' })
+	})
+
+	it('does not finalize a draft that was changed elsewhere', async () => {
+		await open()
+		api.documents.finalize.mockRejectedValue(changed())
+		await click('Finalize')
+		wrapper.findComponent({ name: 'NcDialog' }).props('buttons').find((b) => b.label === 'Finalize only').callback()
+		await flushPromises()
+		expect(api.documents.finalize).toHaveBeenCalledWith(1, 5, 'r1')
+		expect(wrapper.text()).toContain('Load the current version')
+	})
+
+	it('can be left after asking when the draft no longer exists', async () => {
+		await open()
+		api.documents.update.mockRejectedValue(new ApiError('Not found', 404, 'not_found', {}, [], { message: 'Not found' }))
+		await type('Mine')
+		spawnDialog.mockResolvedValueOnce(false)
+		expect(await canLeave()).toBe(false)
+		expect(wrapper.text()).toContain('This draft does not exist any more')
+		spawnDialog.mockResolvedValueOnce(true)
+		expect(await canLeave()).toBe(true)
+		wrapper.unmount()
+		expect(api.documents.update).toHaveBeenCalledTimes(1)
+	})
+
+	it('waits for a save under way when left with the browser, then saves the rest', async () => {
+		vi.useFakeTimers()
+		await open()
+		let answer
+		api.documents.update.mockImplementationOnce((company, id, data) => new Promise((resolve) => {
+			answer = () => resolve(draft({ ...data, revision: 'r2' }))
+		}))
+		await type('One')
+		await vi.advanceTimersByTimeAsync(2000)
+		await type('One and two')
+		wrapper.unmount()
+		await flushPromises()
+		expect(api.documents.update).toHaveBeenCalledTimes(1)
+		answer()
+		await flushPromises()
+		expect(api.documents.update).toHaveBeenCalledTimes(2)
+		expect(api.documents.update.mock.lastCall[2]).toMatchObject({ title: 'One and two', revision: 'r2' })
+		expect(showError).not.toHaveBeenCalled()
+	})
+
+	it('saves an input that was taken back while a save was under way', async () => {
+		vi.useFakeTimers()
+		await open({ title: 'Old' })
+		let answer
+		api.documents.update.mockImplementationOnce((company, id, data) => new Promise((resolve) => {
+			answer = () => resolve(draft({ ...data, revision: 'r2' }))
+		}))
+		await type('New')
+		await vi.advanceTimersByTimeAsync(2000)
+		await type('Old')
+		const left = canLeave()
+		answer()
+		expect(await left).toBe(true)
+		expect(api.documents.update.mock.lastCall[2]).toMatchObject({ title: 'Old', revision: 'r2' })
+	})
+
+	it('does not save again when the save under way had everything', async () => {
+		vi.useFakeTimers()
+		await open()
+		let answer
+		api.documents.update.mockImplementationOnce((company, id, data) => new Promise((resolve) => {
+			answer = () => resolve(draft({ ...data, revision: 'r2' }))
+		}))
+		await type('One')
+		await vi.advanceTimersByTimeAsync(2000)
+		wrapper.unmount()
+		answer()
+		await flushPromises()
+		expect(api.documents.update).toHaveBeenCalledTimes(1)
+		expect(showError).not.toHaveBeenCalled()
+	})
+
+	it('shows errors of all fields and can be left all the same', async () => {
+		await open()
+		await type('Mine')
+		const fields = { buyerReference: 'At most 64 characters', title: 'At most 255 characters', customerId: 'Invalid value', 'lines.0.vatRateKey': 'Invalid value' }
+		api.documents.update.mockRejectedValue(new ApiError('Validation failed', 422, 'validation', fields))
+		spawnDialog.mockResolvedValueOnce(true)
+		expect(await canLeave()).toBe(true)
+		await flushPromises()
+		expect(wrapper.text()).toContain('At most 64 characters')
+		expect(wrapper.text()).toContain('At most 255 characters')
+		expect(wrapper.text()).toContain('Invalid value')
+		expect(wrapper.find('details.more').element.open).toBe(true)
+		expect(wrapper.find('.linegrid__line select.invalid').exists()).toBe(true)
+	})
+
+	it('gives the reason when left after a conflict while finalizing', async () => {
+		await open()
+		api.documents.finalize.mockRejectedValue(new ApiError('The document is already finalized.', 409, 'status', {}, [], { message: 'x' }))
+		await click('Finalize')
+		wrapper.findComponent({ name: 'NcDialog' }).props('buttons').find((b) => b.label === 'Finalize only').callback()
+		await flushPromises()
+		expect(wrapper.text()).toContain('Load the current version')
+		await type('More')
+		spawnDialog.mockResolvedValueOnce(true)
+		await canLeave()
+		expect(spawnDialog.mock.lastCall[1].lines[0]).toContain('The document is already finalized.')
+	})
+
+	it('marks the line on screen that is wrong and says why it cannot be saved', async () => {
+		await open({ lines: [] })
+		await click('Line')
+		await wrapper.findAll('[data-field=name]')[1].setValue('Anfahrt')
+		api.documents.update.mockRejectedValue(new ApiError('Validation failed', 422, 'validation', { 'lines.0.unitPrice': 'Required' }))
+		spawnDialog.mockResolvedValueOnce(false)
+		expect(await canLeave()).toBe(false)
+		await flushPromises()
+		expect(wrapper.findAll('.linegrid__line').map((l) => l.findAll('.invalid').length)).toEqual([0, 1])
+		expect(wrapper.text()).toContain('Please check the highlighted fields.')
+		expect(spawnDialog.mock.lastCall[1].lines[0]).toContain('Please check the highlighted fields.')
+	})
+
+	it('says that an invoice without items cannot be finalized', async () => {
+		await open({ lines: [], customerId: 3 })
+		expect(wrapper.text()).toContain('Add at least one item.')
+		await click('Finalize')
+		expect(wrapper.text()).toContain('There are no items yet')
+		expect(api.documents.check).toHaveBeenCalledTimes(1)
+		expect(wrapper.findComponent({ name: 'NcDialog' }).exists()).toBe(false)
+	})
+
+	it('asks before a draft is deleted', async () => {
+		await open()
+		spawnDialog.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+		await wrapper.vm.$.setupState.remove()
+		expect(api.documents.remove).not.toHaveBeenCalled()
+		await wrapper.vm.$.setupState.remove()
+		expect(api.documents.remove).toHaveBeenCalledWith(1, 5, 'r1')
+	})
+
+	it('shows why a document cannot be opened', async () => {
+		api.documents.get.mockRejectedValue(new ApiError('Not found', 404, 'not_found', {}, [], { message: 'Not found' }))
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options } })
+		await flushPromises()
+		expect(wrapper.text()).toContain('Not found')
+	})
+})

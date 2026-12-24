@@ -68,7 +68,6 @@ class DocumentService {
 		private InvoiceDataFactory $invoiceData,
 		private CiiXmlBuilder $xmlBuilder,
 		private ITimeFactory $time,
-		private PaymentService $payments,
 	) {
 	}
 
@@ -133,15 +132,15 @@ class DocumentService {
 	/**
 	 * Replaces header fields and all lines of a draft.
 	 *
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $input with "revision", only if the draft is still in that state
 	 * @throws ValidationException
-	 * @throws FinalizationException reason "immutable" for finalized documents
+	 * @throws FinalizationException reason "immutable" for finalized documents, "changed" for another revision
 	 */
 	public function update(string $userId, int $companyId, int $id, array $input): Document {
 		$this->access->requireEditor($userId, $companyId);
 		$company = $this->companies->find($companyId);
 		return $this->atomic(function () use ($company, $input, $companyId, $id): Document {
-			$document = $this->lockedDraft($companyId, $id);
+			$document = $this->lockedDraft($companyId, $id, (new Validator($input))->string('revision'));
 			$document->setUpdatedAt($this->time->getTime());
 			// Drafts follow the current company settings until they are finalized
 			$document->setSmallBusiness((bool)$company->getSmallBusiness());
@@ -152,10 +151,10 @@ class DocumentService {
 	}
 
 	/** Drafts may be deleted; they never had a number. */
-	public function delete(string $userId, int $companyId, int $id): void {
+	public function delete(string $userId, int $companyId, int $id, ?string $revision = null): void {
 		$this->access->requireEditor($userId, $companyId);
-		$this->atomic(function () use ($userId, $companyId, $id): void {
-			$document = $this->lockedDraft($companyId, $id);
+		$this->atomic(function () use ($userId, $companyId, $id, $revision): void {
+			$document = $this->lockedDraft($companyId, $id, $revision);
 			if ($document->getStatus() === 'template') {
 				throw new FinalizationException('template', 'This is the template of a recurring invoice. Delete the schedule instead.');
 			}
@@ -166,15 +165,16 @@ class DocumentService {
 		}, $this->db);
 	}
 
-	public function finalize(string $userId, int $companyId, int $id): Document {
+	public function finalize(string $userId, int $companyId, int $id, ?string $revision = null): Document {
 		$this->access->requireEditor($userId, $companyId);
 		$this->preflight($companyId, $id);
-		$document = $this->finalizer->finalize($companyId, $id, $userId);
-		if ($document->getType() === 'credit_note' && $document->getReferencedDocumentId() !== null) {
-			// A correction settles (part of) the corrected invoice
-			$this->atomic(fn () => $this->payments->recalculate($companyId, (int)$document->getReferencedDocumentId()), $this->db);
-		}
-		return $document;
+		return $this->finalizer->finalize($companyId, $id, $userId, $revision);
+	}
+
+	/** @throws FinalizationException reason "changed" if the document was not finalized from this revision */
+	public function assertFinalizedFrom(string $userId, int $companyId, int $id, ?string $revision): void {
+		$this->access->requireMember($userId, $companyId);
+		$this->finalizer->assertFinalizedFrom($companyId, $id, $revision);
 	}
 
 	/**
@@ -217,15 +217,21 @@ class DocumentService {
 		} catch (EInvoiceException $e) {
 			throw new FinalizationException('missing_data', $e->getMessage(), $e->fields);
 		}
+		if ($customer->getKind() === 'public' && (string)$company->getIban() === '' && !isset($data->buyer['sepa_direct_debit'])) {
+			// XRechnung needs payment instructions (BR-DE-1). Checked only here:
+			// documents that are already issued must still get their files
+			throw new FinalizationException('missing_data', 'Missing data for the e-invoice: seller IBAN', ['seller.iban']);
+		}
 		$missing = $this->countries->get($company->getCountryCode())->checkInvoice($data);
 		if ($missing !== []) {
 			throw new FinalizationException('missing_data', 'Missing data: ' . implode(', ', $missing), array_keys($missing));
 		}
+		$this->finalizer->assertConsistent($company, $document);
 		if ($company->getSmallBusiness() && $document->getType() === 'invoice') {
 			// The turnover that crosses the limit is already taxable (DE § 19 UStG,
 			// AT § 6 Abs. 1 Z 27 UStG beyond the tolerance), so such an invoice
 			// must not be issued without VAT.
-			$year = (int)substr($document->getIssueDate() ?? date('Y-m-d', $this->time->getTime()), 0, 4);
+			$year = (int)substr($document->getIssueDate() ?? LocalDate::today($this->time), 0, 4);
 			if ($this->smallBusiness->excess($company, $year, $document->getGrossTotal()) > 0) {
 				throw new FinalizationException('small_business_limit', 'With this invoice the turnover exceeds the small business limit. The invoice must show VAT: turn off the small business setting and charge VAT.');
 			}
@@ -238,17 +244,24 @@ class DocumentService {
 		if (!in_array($status, self::QUOTE_STATUSES, true)) {
 			throw new ValidationException(['status' => 'Invalid value']);
 		}
-		$today = new DateTimeImmutable('@' . $this->time->getTime());
-		$this->numbers->prepare($companyId, 'quote', $today);
-		return $this->atomic(function () use ($userId, $companyId, $id, $status, $today): Document {
+		$today = new DateTimeImmutable(LocalDate::today($this->time));
+		// The number belongs to the year of the issue date
+		$draftDate = $this->documents->findInCompany($companyId, $id)->getIssueDate();
+		$issueDate = new DateTimeImmutable($draftDate ?? $today->format('Y-m-d'));
+		$this->numbers->prepare($companyId, 'quote', $issueDate);
+		return $this->atomic(function () use ($userId, $companyId, $id, $status, $draftDate, $issueDate): Document {
+			$this->audit->lock($companyId);
 			$document = $this->documents->findInCompany($companyId, $id);
 			if ($document->getType() !== 'quote') {
 				throw new FinalizationException('type', 'Only quotes have this status.');
 			}
 			// A quote gets its number when it leaves the draft state
 			if ($status !== 'draft' && $document->getNumber() === null) {
-				$document->setIssueDate($document->getIssueDate() ?? $today->format('Y-m-d'));
-				$document->setNumber($this->numbers->next($companyId, 'quote', new DateTimeImmutable($document->getIssueDate())));
+				if ($document->getIssueDate() !== $draftDate) {
+					throw DocumentFinalizer::changed();
+				}
+				$document->setIssueDate($issueDate->format('Y-m-d'));
+				$document->setNumber($this->numbers->next($companyId, 'quote', $issueDate));
 			}
 			$old = $document->getStatus();
 			$document->setStatus($status);
@@ -314,11 +327,14 @@ class DocumentService {
 	}
 
 	/** Drafts and recurring templates can be edited and deleted. */
-	private function lockedDraft(int $companyId, int $id): Document {
+	private function lockedDraft(int $companyId, int $id, ?string $revision = null): Document {
+		// Lock before reading, so the status cannot change until the commit
+		$this->audit->lock($companyId);
 		$document = $this->documents->findInCompany($companyId, $id);
 		if ($document->getStatus() !== 'draft' && $document->getStatus() !== 'template') {
 			throw new FinalizationException('immutable', 'Finalized documents cannot be changed. Create a credit note to correct an invoice.');
 		}
+		DocumentFinalizer::assertRevision($document, $this->lines->findByDocument($companyId, $id), $revision);
 		return $document;
 	}
 
@@ -355,8 +371,13 @@ class DocumentService {
 		$d->setBuyerReference($v->string('buyerReference', false, 64));
 		$d->setPaymentMeans($d->getType() === 'invoice' ? $v->oneOf('paymentMeans', self::PAYMENT_MEANS) : null);
 		$d->setReferencedDocumentId($d->getType() === 'credit_note' ? $v->int('referencedDocumentId', 1) : null);
+		$corrected = $this->correctedInvoice($d);
+		if ($corrected !== null) {
+			// A correction takes back what the invoice charged, whatever applies today
+			$d->setSmallBusiness((bool)$corrected->getSmallBusiness());
+		}
 
-		$rates = $this->ratesFor($company, $d);
+		$rates = $this->ratesFor($company, $d, $corrected);
 		$rawLines = $input['lines'] ?? [];
 		if (!is_array($rawLines) || count($rawLines) > 500) {
 			$v->addError('lines', 'Invalid value');
@@ -433,13 +454,26 @@ class DocumentService {
 	 *
 	 * @return array<string, VatRate> key => rate
 	 */
-	private function ratesFor(Company $company, Document $d): array {
-		$date = $d->getServiceDateTo() ?? $d->getIssueDate() ?? date('Y-m-d', $this->time->getTime());
+	private function ratesFor(Company $company, Document $d, ?Document $corrected): array {
+		$date = $d->getServiceDateTo() ?? $corrected?->getServiceDateTo() ?? $corrected?->getIssueDate() ?? $d->getIssueDate() ?? LocalDate::today($this->time);
 		$rates = [];
 		foreach ($this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable($date)) as $rate) {
 			$rates[$rate->key] = $rate;
 		}
 		return $rates;
+	}
+
+	/** The issued invoice a credit note draft refers to; the finalization insists on one. */
+	private function correctedInvoice(Document $d): ?Document {
+		if ($d->getReferencedDocumentId() === null) {
+			return null;
+		}
+		try {
+			$invoice = $this->documents->findInCompany($d->getCompanyId(), $d->getReferencedDocumentId());
+		} catch (DoesNotExistException) {
+			return null;
+		}
+		return $invoice->getType() === 'invoice' && $invoice->getStatus() === 'final' ? $invoice : null;
 	}
 
 	private static function date(Validator $v, string $field): ?string {

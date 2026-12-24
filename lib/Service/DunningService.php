@@ -173,6 +173,8 @@ class DunningService {
 		$today = $this->today();
 
 		$dunning = $this->atomic(function () use ($userId, $companyId, $documentId, $company, $settings, $today, $automatic): Dunning {
+			// Two requests at once (a retry, two users, the automatic run) must not issue two levels
+			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getType() !== 'invoice' || $document->getStatus() !== 'final') {
@@ -351,6 +353,7 @@ class DunningService {
 	public function setBlocked(string $userId, int $companyId, int $documentId, bool $blocked): array {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $documentId, $blocked): array {
+			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getType() !== 'invoice') {

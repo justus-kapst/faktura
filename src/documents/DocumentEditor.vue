@@ -54,8 +54,21 @@
 				</NcActionButton>
 			</NcActions>
 		</EditorBar>
-		<NcLoadingIcon v-if="!doc" :size="32" class="editor__loading" />
+		<div v-if="!doc && loadError" class="editor__content">
+			<NcNoteCard type="error" :text="loadError" />
+		</div>
+		<NcLoadingIcon v-else-if="!doc" :size="32" class="editor__loading" />
 		<div v-else class="editor__content">
+			<span v-if="conflict" ref="conflictNote" />
+			<NcNoteCard v-if="conflict === 'gone'" type="warning" :text="t('faktura', 'This draft does not exist any more. It may have been deleted by someone else or in another window.')" />
+			<NcNoteCard v-else-if="conflict" type="warning">
+				<p>{{ t('faktura', 'This draft was changed in the meantime, by someone else or in another window. So that those changes are not overwritten, nothing is saved here any more. Loading the current version discards what was entered here since the last save.') }}</p>
+				<div class="editor__fix">
+					<NcButton @click="load">
+						{{ t('faktura', 'Load the current version') }}
+					</NcButton>
+				</div>
+			</NcNoteCard>
 			<NcNoteCard v-if="message" :type="message.type">
 				<p>{{ message.text }}</p>
 				<div v-if="message.fix" class="editor__fix">
@@ -191,6 +204,7 @@
 									{{ t('faktura', 'No customer found. New customers are created under Customers.') }}
 								</template>
 							</NcSelect>
+							<span v-if="errors.customerId" class="doc__error">{{ errText('customerId') }}</span>
 							<p v-if="referenced" class="doc__ref">
 								{{ t('faktura', 'Correction of') }}
 								<a href="#" @click.prevent="$emit('open', referenced.id)">{{ referenced.number }}</a>
@@ -249,7 +263,8 @@
 										v-model="form.dueDate"
 										:ariaLabel="t('faktura', 'Due date')"
 										:hint="dueHint"
-										:disabled="!editable" />
+										:disabled="!editable"
+										:error="!!errors.dueDate" />
 								</dd>
 							</template>
 						</dl>
@@ -262,12 +277,15 @@
 						:placeholder="isTemplate ? t('faktura', 'Invoice') : typeLabel(doc.type)"
 						:title="t('faktura', 'Optional, replaces the word Invoice')"
 						:aria-label="t('faktura', 'Title')">
+					<span v-if="errors.title" class="doc__error">{{ errText('title') }}</span>
 
 					<NcTextArea
 						v-model="form.introText"
 						class="doc__text"
 						:disabled="!editable"
 						:label="t('faktura', 'Text before the items')"
+						:error="!!errors.introText"
+						:helperText="errText('introText')"
 						resize="vertical" />
 
 					<LineGrid
@@ -277,7 +295,7 @@
 						:units="options.units"
 						:vatRates="options.vatRates"
 						:articles="articles"
-						:smallBusiness="smallBusiness"
+						:smallBusiness="taxFree"
 						:errors="errors"
 						:showOrderPosition="!!form.buyerReference"
 						:currency="doc.currency" />
@@ -287,6 +305,8 @@
 						class="doc__text"
 						:disabled="!editable"
 						:label="t('faktura', 'Text after the items')"
+						:error="!!errors.outroText"
+						:helperText="errText('outroText')"
 						resize="vertical" />
 				</div>
 
@@ -299,7 +319,7 @@
 						<div class="totals__gross">
 							<span>{{ t('faktura', 'Total') }}</span><span>{{ money(summary.gross) }}</span>
 						</div>
-						<p v-if="smallBusiness" class="muted">
+						<p v-if="taxFree" class="muted">
 							{{ t('faktura', 'Small business: no VAT is charged.') }}
 						</p>
 						<p v-else-if="doc.type === 'invoice' && !isTemplate" class="muted">
@@ -340,6 +360,9 @@
 						<p v-if="!form.customerId" class="check check--todo">
 							{{ t('faktura', 'Choose a customer.') }}
 						</p>
+						<p v-else-if="!hasItems" class="check check--todo">
+							{{ t('faktura', 'Add at least one item.') }}
+						</p>
 						<p v-else-if="check.state === 'ok'" class="check check--ok">
 							{{ t('faktura', 'All data for the invoice and e-invoice is complete.') }}
 						</p>
@@ -371,7 +394,8 @@
 								v-model="form.buyerReference"
 								:disabled="!editable"
 								:label="t('faktura', 'Buyer reference / Leitweg-ID')"
-								:helperText="form.buyerReference ? t('faktura', 'Order positions can now be entered per line.') : ''" />
+								:error="!!errors.buyerReference"
+								:helperText="errText('buyerReference') || (form.buyerReference ? t('faktura', 'Order positions can now be entered per line.') : '')" />
 							<NcSelect
 								v-if="doc.type === 'invoice'"
 								:inputLabel="t('faktura', 'Payment')"
@@ -452,7 +476,7 @@
 </template>
 
 <script setup>
-import { mdiEmailOutline, mdiFilePdfBox } from '@mdi/js'
+import { mdiEmailOutline, mdiFilePdfBox, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -474,6 +498,7 @@ import LineGrid from './LineGrid.vue'
 import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
@@ -518,7 +543,13 @@ const saving = ref(false)
 const saveFailed = ref(false)
 /** result of the finalize check of the saved draft */
 const check = ref({ state: 'idle', text: '', fix: {} })
+/** the draft on the server is another one ("changed") or deleted ("gone"): nothing is saved any more */
+const conflict = ref('')
+const conflictNote = ref(null)
+const loadError = ref('')
 let deleted = false
+/** the user chose to leave without saving */
+let discarded = false
 const languages = [
 	{ value: 'de', label: t('faktura', 'German') },
 	{ value: 'en', label: t('faktura', 'English') },
@@ -531,7 +562,10 @@ const paymentMeansOptions = [
 
 const isTemplate = computed(() => doc.value?.status === 'template')
 const editable = computed(() => !isViewer.value && (doc.value?.status === 'draft' || isTemplate.value))
+/** A correction follows the tax setting of its invoice, everything else that of the company */
+const taxFree = computed(() => (doc.value?.type === 'credit_note' ? !!doc.value.smallBusiness : props.smallBusiness))
 const dirty = computed(() => editable.value && JSON.stringify(payload()) !== savedJson.value)
+const hasItems = computed(() => payload().lines.length > 0)
 const selectedCustomer = computed(() => customers.value.find((c) => c.id === form.value.customerId) ?? null)
 const customerEmail = computed(() => selectedCustomer.value?.email ?? '')
 const barTitle = computed(() => {
@@ -625,7 +659,17 @@ function payload() {
 	return {
 		...header,
 		lines: (lines ?? []).filter((l) => !isBlankLine(l)).map(({ articleId, name, description, quantity, unitCode, unitPrice, discountPercent, vatRateKey, orderPosition }) => (
-			{ articleId, name, description, quantity, unitCode, unitPrice, discountPercent, vatRateKey, orderPosition: orderPosition || null })),
+			{
+				articleId,
+				name,
+				description,
+				quantity,
+				unitCode,
+				unitPrice,
+				discountPercent,
+				vatRateKey,
+				orderPosition: orderPosition || null,
+			})),
 	}
 }
 
@@ -685,8 +729,8 @@ const summary = computed(() => {
 	const rates = Object.fromEntries((props.options.vatRates ?? []).map((r) => [r.key, r]))
 	return totals(form.value.lines.map((line) => ({
 		net: lineNet(line) ?? 0n,
-		category: props.smallBusiness ? 'E' : (rates[line.vatRateKey]?.category ?? 'S'),
-		rate: props.smallBusiness ? '0' : (rates[line.vatRateKey]?.rate ?? '0'),
+		category: taxFree.value ? 'E' : (rates[line.vatRateKey]?.category ?? 'S'),
+		rate: taxFree.value ? '0' : (rates[line.vatRateKey]?.rate ?? '0'),
 	})))
 })
 
@@ -723,11 +767,21 @@ function apply(d) {
 async function load() {
 	doc.value = null
 	message.value = null
-	const [d, c, a] = await Promise.all([
-		api.documents.get(props.companyId, props.id),
-		api.customers.list(props.companyId),
-		api.articles.list(props.companyId),
-	])
+	conflict.value = ''
+	loadError.value = ''
+	saveFailed.value = false
+	let answers
+	try {
+		answers = await Promise.all([
+			api.documents.get(props.companyId, props.id),
+			api.customers.list(props.companyId),
+			api.articles.list(props.companyId),
+		])
+	} catch (e) {
+		loadError.value = errorText(e)
+		return
+	}
+	const [d, c, a] = answers
 	customers.value = c
 	articles.value = a
 	apply(d)
@@ -788,28 +842,79 @@ function addLine(data = {}) {
 }
 
 let inFlight = Promise.resolve(true)
+let autosaveTimer = null
+let saveError = ''
 
 /**
  * Stores the current form. The form itself is not replaced by the answer,
  * so typing and focus are not disturbed by a background save.
  *
  * @param {boolean} quiet no toast (background and implicit saves)
+ * @param {boolean} background nobody waits for it: wrong fields are only marked
  * @return {Promise<boolean>} saved
  */
-function save(quiet = false) {
-	inFlight = inFlight.then(() => persist(quiet))
+function save(quiet = false, background = false) {
+	inFlight = inFlight.then(() => persist(quiet, background))
 	return inFlight
 }
 
-/** @param {boolean} quiet no toast */
-async function persist(quiet) {
+/**
+ * Whether someone else changed, finalized or deleted the draft. Saving again
+ * would overwrite that, so it stops until the user decides.
+ *
+ * @param {Error} e API error
+ */
+function isConflict(e) {
+	if (e.status === 404) {
+		conflict.value = 'gone'
+	} else if (e.status === 409 && ['changed', 'immutable', 'status'].includes(e.code)) {
+		conflict.value = 'changed'
+	} else {
+		return false
+	}
+	saveError = errorText(e)
+	clearTimeout(autosaveTimer)
+	message.value = null
+	showConflict()
+	return true
+}
+
+/** The note is at the top, the user may be far below */
+async function showConflict() {
+	await nextTick()
+	conflictNote.value?.scrollIntoView?.({ block: 'center' })
+}
+
+/**
+ * Errors of the sent lines for the lines on screen, where blank ones are in between
+ *
+ * @param {object} fields field errors of the server, keyed like "lines.0.name"
+ * @param {number[]} keys of the lines that were sent
+ */
+function gridErrors(fields, keys) {
+	return Object.fromEntries(Object.entries(fields).map(([field, text]) => [
+		field.replace(/^lines\.(\d+)/, (_, i) => 'lines.' + form.value.lines.findIndex((l) => l.key === keys[i])),
+		text,
+	]))
+}
+
+/**
+ * @param {boolean} quiet no toast
+ * @param {boolean} background no banner for wrong fields
+ */
+async function persist(quiet, background) {
 	if (!dirty.value) {
 		return true
 	}
+	if (conflict.value) {
+		showConflict()
+		return false
+	}
 	const data = payload()
+	const sentKeys = form.value.lines.filter((l) => !isBlankLine(l)).map((l) => l.key)
 	saving.value = true
 	try {
-		doc.value = await api.documents.update(props.companyId, props.id, data)
+		doc.value = await api.documents.update(props.companyId, props.id, { ...data, revision: doc.value.revision })
 		savedJson.value = JSON.stringify(data)
 		errors.value = {}
 		saveFailed.value = false
@@ -822,25 +927,32 @@ async function persist(quiet) {
 		runCheck()
 		return true
 	} catch (e) {
-		errors.value = e.fields ?? {}
+		errors.value = gridErrors(e.fields ?? {}, sentKeys)
 		saveFailed.value = true
+		if (isConflict(e)) {
+			return false
+		}
 		const fieldErrors = Object.keys(errors.value).length > 0
-		// A background save only marks the fields; the banner is for explicit saves
-		message.value = quiet && fieldErrors
+		saveError = fieldErrors ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
+		if (errors.value.buyerReference) {
+			showMore.value = true
+		}
+		// A background save only marks the fields; the banner is for everything the user waits for
+		message.value = background && fieldErrors
 			? null
-			: { type: 'error', text: fieldErrors ? t('faktura', 'Please check the highlighted fields.') : errorText(e) }
+			: { type: 'error', text: saveError }
 		return false
 	} finally {
 		saving.value = false
 	}
 }
 
-let autosaveTimer = null
 watch(() => editable.value && JSON.stringify(payload()), () => {
 	clearTimeout(autosaveTimer)
+	discarded = false
 	// Wait while a line is still being typed (description without price yet)
-	if (dirty.value && !form.value.lines.some((l) => !isBlankLine(l) && String(l.unitPrice ?? '').trim() === '')) {
-		autosaveTimer = setTimeout(() => save(true), AUTOSAVE_DELAY)
+	if (dirty.value && !conflict.value && !form.value.lines.some((l) => !isBlankLine(l) && String(l.unitPrice ?? '').trim() === '')) {
+		autosaveTimer = setTimeout(() => save(true, true), AUTOSAVE_DELAY)
 	}
 })
 
@@ -945,7 +1057,7 @@ async function finalize(send = false) {
 	}
 	busy.value = true
 	try {
-		const result = await api.documents.finalize(props.companyId, props.id)
+		const result = await api.documents.finalize(props.companyId, props.id, doc.value.revision)
 		apply(result)
 		message.value = result.warning
 			? { type: 'warning', text: result.warning }
@@ -954,7 +1066,9 @@ async function finalize(send = false) {
 			sendMail.value = true
 		}
 	} catch (e) {
-		message.value = finalizeError(e)
+		if (!isConflict(e)) {
+			message.value = finalizeError(e)
+		}
 	} finally {
 		busy.value = false
 	}
@@ -966,6 +1080,10 @@ async function finalize(send = false) {
  * @param {Error} e API error
  */
 function finalizeError(e) {
+	if (e.code === 'tax_status') {
+		// The draft has to be saved again although nothing was typed
+		savedJson.value = ''
+	}
 	const missing = e.missing ?? []
 	return {
 		type: 'error',
@@ -986,6 +1104,10 @@ function finalizeError(e) {
  */
 async function checkAndConfirm() {
 	if (dirty.value && !(await save(true))) {
+		return
+	}
+	if (!hasItems.value) {
+		message.value = { type: 'error', text: t('faktura', 'There are no items yet. Please add at least one before finalizing.') }
 		return
 	}
 	busy.value = true
@@ -1079,13 +1201,26 @@ async function derive(type) {
  *
  */
 async function remove() {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete this draft?'),
+		subject: { name: barTitle.value, details: customerName.value, amount: money(doc.value.grossTotal) },
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
+		return
+	}
 	busy.value = true
 	try {
-		await api.documents.remove(props.companyId, props.id)
+		clearTimeout(autosaveTimer)
+		await inFlight
+		await api.documents.remove(props.companyId, props.id, doc.value.revision)
 		deleted = true
 		emit('close')
 	} catch (e) {
-		showError(errorText(e))
+		if (!isConflict(e)) {
+			showError(errorText(e))
+		}
 	} finally {
 		busy.value = false
 	}
@@ -1102,22 +1237,36 @@ function isEmptyDraft() {
 
 /**
  * Before leaving: drop an untouched new draft, save pending changes.
- * Returns false (stay) when saving fails, so nothing is lost.
+ * Returns false (stay) when saving fails, unless the user gives the changes up.
  */
 async function beforeLeave() {
-	if (deleted || !doc.value || !editable.value) {
+	if (deleted || discarded || !doc.value || !editable.value) {
 		return true
 	}
+	// What it sent may differ from what is on screen now
+	await inFlight
 	if (isEmptyDraft()) {
 		try {
-			await api.documents.remove(props.companyId, props.id)
+			await api.documents.remove(props.companyId, props.id, doc.value.revision)
 			deleted = true
 		} catch {
 			// keeping an empty draft is harmless
 		}
 		return true
 	}
-	return dirty.value ? await save(true) : true
+	if (!dirty.value || await save(true)) {
+		return true
+	}
+	discarded = await confirmAction({
+		title: t('faktura', 'Leave without saving?'),
+		lines: [
+			t('faktura', 'The latest changes could not be saved: {error}', { error: saveError }, undefined, { escape: false }),
+			t('faktura', 'What was changed since then is lost.'),
+		],
+		action: t('faktura', 'Leave without saving'),
+		destructive: true,
+	})
+	return discarded
 }
 
 /** @param {KeyboardEvent} event Ctrl+S / Cmd+S saves the draft */
@@ -1148,11 +1297,14 @@ onBeforeUnmount(() => {
 	window.removeEventListener('keydown', onKeydown)
 	window.removeEventListener('beforeunload', onBeforeUnload)
 	// Left without the in-app navigation (browser back): save in the background
-	if (!deleted && doc.value && editable.value) {
+	if (!deleted && !discarded && !conflict.value && doc.value && editable.value) {
+		const { companyId, id } = props
+		const data = payload()
+		// A save under way changes the revision, so wait for it
 		if (isEmptyDraft()) {
-			api.documents.remove(props.companyId, props.id).catch(() => {})
-		} else if (dirty.value) {
-			api.documents.update(props.companyId, props.id, payload())
+			inFlight.then(() => api.documents.remove(companyId, id, doc.value.revision)).catch(() => {})
+		} else if (dirty.value || saving.value) {
+			inFlight.then(() => JSON.stringify(data) !== savedJson.value && api.documents.update(companyId, id, { ...data, revision: doc.value.revision }))
 				.catch((e) => showError(t('faktura', 'Your changes to the draft could not be saved: {error}', { error: errorText(e) })))
 		}
 	}

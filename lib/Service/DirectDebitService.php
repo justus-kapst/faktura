@@ -443,7 +443,8 @@ class DirectDebitService {
 				}
 				/** @var Document $document */
 				$document = $this->documents->findInCompany($companyId, $item->getDocumentId());
-				$amount = min($item->getAmount(), PaymentService::openAmount($document));
+				// A correction made in the meantime does not stop the bank: the excess is paid back
+				$amount = min($item->getAmount(), $this->payments->openWithoutCorrectionsSince($document, $run->getCreatedAt()));
 				if ($amount > 0) {
 					$itemDate = $item->getCollectionDate() !== null ? substr($item->getCollectionDate(), 0, 10) : null;
 					$this->payments->record($companyId, $document->getId(), $amount, $explicit !== null ? $paidOn : ($itemDate ?? $paidOn), 'direct_debit', $item->getEndToEndId(), null, $userId, $run->getBankAccountId());

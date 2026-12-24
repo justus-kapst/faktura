@@ -133,6 +133,7 @@ class DocumentMailService {
 		$this->deliver($company, $to, $cc, (string)$subject, (string)$body, $copy, $attachments, $id);
 
 		return $this->atomic(function () use ($userId, $companyId, $id, $to, $cc, $subject, $attachments, $copy): Document {
+			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $id);
 			$document->setSentAt($this->time->getTime());

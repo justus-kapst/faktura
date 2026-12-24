@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use OCA\Faktura\Asset\DepreciationRules;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
+use OCA\Faktura\EInvoice\InvoiceData;
 
 /**
  * Germany.
@@ -210,6 +211,31 @@ final class DeCountryModule extends AbstractCountryModule {
 			// Own health and pension insurance is no business expense, but belongs into the income tax return
 			'social_insurance' => ['percent' => 0, 'law' => 'Sonderausgaben, § 10 EStG'],
 		];
+	}
+
+	/**
+	 * § 14 Abs. 4 Nr. 1 UStG: name and full address of the recipient, except
+	 * on invoices up to EUR 250 gross (§ 33 UStDV). A PO box goes into
+	 * the street field; not every country has postal codes. Corrections refer to the invoice and are not held up.
+	 */
+	public function checkInvoice(InvoiceData $invoice): array {
+		if ($invoice->type !== 'invoice' || $invoice->grossTotal->getMinor() <= 25000) {
+			return [];
+		}
+		$empty = static fn (string $field): bool => trim((string)($invoice->buyer[$field] ?? '')) === '';
+		$country = (string)($invoice->buyer['country_code'] ?? '');
+		$required = ['name' => 'name', 'street' => 'street'];
+		if ($country === 'CH' || self::isEuCountry($country)) {
+			$required['postal_code'] = 'postal code';
+		}
+		$required['city'] = 'city';
+		$missing = [];
+		foreach ($required as $field => $label) {
+			if ($empty($field)) {
+				$missing['buyer.' . $field] = 'buyer ' . $label . ' (required above EUR 250 gross, § 14 Abs. 4 UStG)';
+			}
+		}
+		return $missing;
 	}
 
 	public function getRetentionYears(): int {
