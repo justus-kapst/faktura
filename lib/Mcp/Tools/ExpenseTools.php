@@ -51,7 +51,9 @@ class ExpenseTools implements ToolProvider {
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
 					$id = $a->int('id');
-					$current = $this->expenses->get($u, $companyId, $id)['expense']->jsonSerialize();
+					$stored = $this->expenses->get($u, $companyId, $id);
+					// Do not write back old values over a change made meanwhile
+					$current = ['revision' => $stored['revision']] + $stored['expense']->jsonSerialize();
 					foreach (['receiptDate', 'paidOn'] as $date) {
 						$current[$date] = $current[$date] !== null ? substr((string)$current[$date], 0, 10) : null;
 					}
@@ -59,9 +61,10 @@ class ExpenseTools implements ToolProvider {
 					return $this->expenses->get($u, $companyId, $id);
 				}, idempotent: true),
 			new Tool('book_expense', 'expenses', 'Book expense',
-				'Books a draft expense (assigns the number, archives the receipt, makes it immutable). Ask the user first when the receipt or payment date is in the future or more than a year ago. Paid in cash before "cashBookStart" (see get_expense), it gets no entry in the cash book: the opening balance already takes it into account.', $id,
+				'Books a draft expense (assigns the number, archives the receipt, makes it immutable). Ask the user first when the receipt or payment date is in the future or more than a year ago. Paid in cash before "cashBookStart" (see get_expense), it gets no entry in the cash book: the opening balance already takes it into account.',
+				Schema::company(['id' => Schema::int('ID of the expense'), 'revision' => Schema::string('"revision" of get_expense: books only if the draft was not changed since')], ['id']),
 				function (Args $a, string $u): array {
-					$this->expenses->book($u, $a->companyId(), $a->int('id'));
+					$this->expenses->book($u, $a->companyId(), $a->int('id'), revision: $a->optString('revision'));
 					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
 				}, destructive: true),
 			new Tool('reverse_expense', 'expenses', 'Reverse expense',

@@ -632,7 +632,7 @@ import RecurringDialog from '../recurring/RecurringDialog.vue'
 import LineGrid from './LineGrid.vue'
 import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
-import { api, errorText, withValues } from '../api.js'
+import { answerLost, api, draftSaver, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { dateNoteText, isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
@@ -1055,6 +1055,7 @@ function addLine(data = {}) {
 }
 
 let inFlight = Promise.resolve(true)
+const update = draftSaver((data) => api.documents.update(props.companyId, props.id, data))
 let autosaveTimer = null
 let saveError = ''
 
@@ -1129,7 +1130,7 @@ async function persist(quiet, background) {
 	const sentKeys = form.value.lines.filter((l) => !isBlankLine(l)).map((l) => l.key)
 	saving.value = true
 	try {
-		doc.value = await api.documents.update(props.companyId, props.id, { ...data, revision: doc.value.revision })
+		doc.value = await update(data, doc.value.revision)
 		savedJson.value = JSON.stringify(data)
 		errors.value = {}
 		saveFailed.value = false
@@ -1144,6 +1145,10 @@ async function persist(quiet, background) {
 	} catch (e) {
 		errors.value = gridErrors(e.fields ?? {}, sentKeys)
 		saveFailed.value = true
+		if (answerLost(e)) {
+			// It may be stored: also going back to the text before has to be saved
+			savedJson.value = ''
+		}
 		if (isConflict(e)) {
 			return false
 		}
@@ -1533,7 +1538,7 @@ async function remove() {
 	try {
 		clearTimeout(autosaveTimer)
 		await inFlight
-		await api.documents.remove(props.companyId, props.id, doc.value.revision)
+		await api.documents.remove(props.companyId, props.id, await update.settle(doc.value.revision))
 		deleted = true
 		emit('close')
 	} catch (e) {
@@ -1566,7 +1571,7 @@ async function beforeLeave() {
 	await inFlight
 	if (isEmptyDraft()) {
 		try {
-			await api.documents.remove(props.companyId, props.id, doc.value.revision)
+			await api.documents.remove(props.companyId, props.id, await update.settle(doc.value.revision))
 			deleted = true
 		} catch {
 			// keeping an empty draft is harmless
@@ -1621,9 +1626,9 @@ onBeforeUnmount(() => {
 		const data = payload()
 		// A save under way changes the revision, so wait for it
 		if (isEmptyDraft()) {
-			inFlight.then(() => api.documents.remove(companyId, id, doc.value.revision)).catch(() => {})
+			inFlight.then(() => update.settle(doc.value.revision)).then((revision) => api.documents.remove(companyId, id, revision)).catch(() => {})
 		} else if (dirty.value || saving.value) {
-			inFlight.then(() => JSON.stringify(data) !== savedJson.value && api.documents.update(companyId, id, { ...data, revision: doc.value.revision }))
+			inFlight.then(() => JSON.stringify(data) !== savedJson.value && update(data, doc.value.revision))
 				.catch((e) => showError(t('faktura', 'Your changes to the draft could not be saved: {error}', { error: errorText(e) })))
 		}
 	}

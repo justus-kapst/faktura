@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - API and MCP: the payments of a document and an expense contain `cashBookStart`, the first day of the cash book.
 - VAT return, cash-basis summary and accounting export: a note names the invoices for which this update changed the figures of a past period, so they can be compared with what was filed. The API and MCP return them as `changed`.
 - Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.
+- Expenses have a `revision` in the API, like documents. Sent back when saving, deleting or booking, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
+- MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked.
 
 ### Fixed
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
@@ -66,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Credit notes can no longer exceed their invoice by up to one cent per line. An invoice with 40 lines that was credited in full accepted another credit note of 0.36.
 - Cash-basis summary: the single entries (CSV and PDF) contain the input tax of a purchased asset, so they add up to the profit.
 - A receipt whose VAT cancels out, e.g. goods for 119.00 and a return of office supplies for 119.00, no longer counts as a receipt without input tax deduction in the cash-basis summary, the accounting export and the asset register.
+- Expense drafts: two windows or users no longer overwrite each other's changes without notice. The second one is told that the draft was changed and can load the current version, and only what is shown gets booked.
+- Documents: when the connection broke while a draft was saved, Faktura no longer claims at the next save or when deleting the draft that somebody else changed it. Before, what was entered since then was lost.
 
 ## [0.12.0] - 2026-12-25
 

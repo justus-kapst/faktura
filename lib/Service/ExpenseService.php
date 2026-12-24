@@ -69,7 +69,7 @@ class ExpenseService {
 		return $this->expenses->search($companyId, $status, $year);
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string, revision: string} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -86,8 +86,9 @@ class ExpenseService {
 		$entry = $this->cash->entryOfExpense($companyId, $id);
 		$original = $expense->getStatus() === 'booked' && $expense->getReversesId() === null;
 		$reversal = $original ? $this->expenses->findReversalOf($companyId, $id) : null;
+		$lines = $this->lines->findByExpense($companyId, $id);
 		return [
-			'expense' => $expense, 'lines' => $this->lines->findByExpense($companyId, $id), 'fileName' => $fileName,
+			'expense' => $expense, 'lines' => $lines, 'fileName' => $fileName,
 			// Looked up each time: the other expense may have come or gone since the import
 			'duplicate' => $expense->getStatus() === 'draft' && (string)$expense->getReceiptNumber() !== ''
 				&& $this->expenses->existsReceipt($companyId, (string)$expense->getReceiptNumber(), $expense->getSupplierVatId(), $expense->getSupplierName(), $id),
@@ -99,6 +100,8 @@ class ExpenseService {
 			'reversibleFrom' => $original && $reversal === null ? self::reversibleFrom($expense, LocalDate::today($this->time)) : null,
 			// Paid in cash before this day, the expense gets no entry in the cash book
 			'cashBookStart' => $this->cash->startDate($companyId),
+			// Sent back with a change, it prevents overwriting somebody else's
+			'revision' => self::revision($expense, $lines),
 		];
 	}
 
@@ -157,13 +160,21 @@ class ExpenseService {
 		}, $this->db);
 	}
 
-	/** @param array<string, mixed> $input as for create(); without "lines" the lines stay */
+	/**
+	 * @param array<string, mixed> $input as for create(); without "lines" the lines stay; with "revision", only if the draft is still in that state
+	 * @throws FinalizationException reason "changed" for another revision
+	 */
 	public function update(string $userId, int $companyId, int $id, array $input): Expense {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $id, $input): Expense {
 			// Nobody books the draft while it is changed
 			$this->audit->lock($companyId);
 			$expense = $this->draft($companyId, $id);
+			$stored = $this->lines->findByExpense($companyId, $id);
+			$current = self::revision($expense, $stored);
+			$revision = (new Validator($input))->string('revision') ?? $current;
+			// Filled in by the receipt recognition (ReceiptAiListener) while somebody typed: no person's input gets lost
+			$untouched = $expense->getUpdatedAt() === $expense->getCreatedAt();
 			if (!isset($input['lines'])) {
 				// Splitting net + tax again gives the same cents, however the line was entered
 				$input['amountsAreGross'] = true;
@@ -171,9 +182,13 @@ class ExpenseService {
 					'category' => $l->getCategory(), 'description' => $l->getDescription(), 'vehicle' => $l->getVehicle(),
 					'amount' => ScaledDecimal::toString(($l->getNet() + $l->getTax()) * 10000), 'vatRate' => ScaledDecimal::toString($l->getVatRateE6()),
 					'deductible' => $l->getDeductible(), 'privatePercent' => ScaledDecimal::toString($l->getPrivatePercentE6()),
-				], $this->lines->findByExpense($companyId, $id));
+				], $stored);
 			}
 			$lines = $this->apply($userId, $expense, $input, (bool)$this->companies->find($companyId)->getSmallBusiness());
+			// Nothing to overwrite when it is stored like this already: the answer to the first try was lost
+			if ($revision !== $current && !$untouched && self::revision($expense, $lines) !== $current) {
+				throw self::changed();
+			}
 			$expense->setUpdatedAt($this->time->getTime());
 			$expense = $this->expenses->update($expense);
 			$this->lines->deleteByExpense($companyId, $id);
@@ -183,11 +198,13 @@ class ExpenseService {
 		}, $this->db);
 	}
 
-	public function delete(string $userId, int $companyId, int $id): void {
+	public function delete(string $userId, int $companyId, int $id, ?string $revision = null): void {
 		$this->access->requireEditor($userId, $companyId);
-		$this->atomic(function () use ($userId, $companyId, $id): void {
+		$this->atomic(function () use ($userId, $companyId, $id, $revision): void {
 			$this->audit->lock($companyId);
-			$this->remove($companyId, $userId, $this->draft($companyId, $id));
+			$draft = $this->draft($companyId, $id);
+			self::assertRevision($draft, $this->lines->findByExpense($companyId, $id), $revision);
+			$this->remove($companyId, $userId, $draft);
 		}, $this->db);
 	}
 
@@ -211,9 +228,10 @@ class ExpenseService {
 	 *
 	 * @return array{Expense, list<ExpenseLine>}
 	 */
-	private function bookable(int $companyId, int $id): array {
+	private function bookable(int $companyId, int $id, ?string $revision): array {
 		$expense = $this->draft($companyId, $id);
 		$lines = $this->lines->findByExpense($companyId, $id);
+		self::assertRevision($expense, $lines, $revision);
 		$missing = [];
 		if (trim($expense->getSupplierName()) === '') {
 			$missing[] = 'supplierName';
@@ -236,10 +254,12 @@ class ExpenseService {
 	/**
 	 * Books a draft: checks the data, assigns the receipt number, copies the
 	 * receipt file into the archive and freezes the content.
+	 *
+	 * @param ?string $revision state the user has seen, see revision()
 	 */
-	public function book(string $userId, int $companyId, int $id, ?string $requestId = null): Expense {
+	public function book(string $userId, int $companyId, int $id, ?string $requestId = null, ?string $revision = null): Expense {
 		$this->access->requireEditor($userId, $companyId);
-		[$expense, $lines] = $this->bookable($companyId, $id);
+		[$expense, $lines] = $this->bookable($companyId, $id, $revision);
 		$checked = self::bookedContent($expense, $lines);
 		$today = new DateTimeImmutable(LocalDate::today($this->time));
 		$this->numbers->prepare($companyId, 'expense', $today);
@@ -251,12 +271,12 @@ class ExpenseService {
 		// The receipt file is copied before the transaction (file system is not transactional)
 		$archived = $this->archiveReceipt($userId, $companyId, $expense, $today);
 
-		return $this->atomic(function () use ($userId, $companyId, $id, $checked, $today, $archived, $requestId): Expense {
+		return $this->atomic(function () use ($userId, $companyId, $id, $checked, $today, $archived, $requestId, $revision): Expense {
 			// Read again: it may have been booked or changed since
 			$this->audit->lock($companyId);
-			[$expense, $lines] = $this->bookable($companyId, $id);
+			[$expense, $lines] = $this->bookable($companyId, $id, $revision);
 			if (self::bookedContent($expense, $lines) !== $checked) {
-				throw new FinalizationException('changed', 'This expense was changed in the meantime. Please check it and book it again.');
+				throw self::changed();
 			}
 			$expense->setNumber($this->numbers->next($companyId, 'expense', $today));
 			$expense->setStatus('booked');
@@ -465,6 +485,36 @@ class ExpenseService {
 
 	private static function cents(int $cents): string {
 		return str_replace('.', ',', self::decimal($cents));
+	}
+
+	/**
+	 * Short hash of the stored state of an expense, see
+	 * DocumentFinalizer::revision(). Without what the app notes about a fixed
+	 * cost by itself: that changes nothing the user has entered.
+	 *
+	 * @param list<ExpenseLine> $lines
+	 */
+	public static function revision(Expense $expense, array $lines): string {
+		$header = $expense->jsonSerialize();
+		unset($header['updatedAt'], $header['fixedCostState']);
+		$rows = array_map(static fn (ExpenseLine $l): array => array_diff_key($l->jsonSerialize(), ['id' => 0, 'companyId' => 0, 'expenseId' => 0]), $lines);
+		return substr(CanonicalJson::hash(['expense' => $header, 'lines' => $rows]), 0, 16);
+	}
+
+	/**
+	 * Call after locking.
+	 *
+	 * @param list<ExpenseLine> $lines
+	 * @throws FinalizationException reason "changed"
+	 */
+	private static function assertRevision(Expense $expense, array $lines, ?string $revision): void {
+		if ($revision !== null && $revision !== '' && !hash_equals(self::revision($expense, $lines), $revision)) {
+			throw self::changed();
+		}
+	}
+
+	private static function changed(): FinalizationException {
+		return new FinalizationException('changed', 'This expense was changed in the meantime. Please reload and check it.');
 	}
 
 	private function draft(int $companyId, int $id): Expense {
