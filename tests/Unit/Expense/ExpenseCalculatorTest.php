@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Tests\Unit\Expense;
 
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use PHPUnit\Framework\TestCase;
 
@@ -26,6 +28,23 @@ final class ExpenseCalculatorTest extends TestCase {
 
 	public function testNetAmount(): void {
 		self::assertSame(['net' => 833, 'tax' => 167, 'gross' => 1000], ExpenseCalculator::split(833, 20_000_000, false));
+	}
+
+	public function testExpenseBookedWithoutInputTax(): void {
+		$line = static function (int $tax, bool $deductible = true): ExpenseLine {
+			$l = new ExpenseLine();
+			$l->setTax($tax);
+			$l->setDeductible($deductible);
+			return $l;
+		};
+		$expense = new Expense();
+		$expense->setDeductibleTax(0);
+		self::assertTrue(ExpenseCalculator::withoutInputTax($expense, [$line(1900)], false), 'booked as a small business');
+		self::assertFalse(ExpenseCalculator::withoutInputTax($expense, [$line(1900), $line(-1900)], false), 'the lines cancel each other out');
+		self::assertTrue(ExpenseCalculator::withoutInputTax($expense, [$line(1900), $line(-1900)], true));
+		self::assertFalse(ExpenseCalculator::withoutInputTax($expense, [$line(1900, false), $line(500), $line(-500)], false));
+		$expense->setDeductibleTax(1900);
+		self::assertFalse(ExpenseCalculator::withoutInputTax($expense, [$line(1900)], true), 'booked before the company became a small business');
 	}
 
 	public function testDeductibleTax(): void {

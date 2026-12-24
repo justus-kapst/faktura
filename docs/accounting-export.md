@@ -33,6 +33,13 @@ the same transit account.
 Dates: invoices by issue date, expenses by receipt date (reversals by their
 date, but never before the receipt date), payments by payment date, the same as the VAT return.
 
+A credit note is booked and reported in full. A cash discount the customer
+had taken on the invoice only counts up to what the credit notes leave of it:
+if the whole invoice is credited, the discount is taken back on the date of the
+credit note, under its number (DE § 17 Abs. 1 S. 8, AT § 16 Abs. 1 UStG). At
+most the money received is to be paid back. Periods before the credit note keep
+their figures.
+
 Lines of a document with a negative total (a discount at another VAT rate)
 are booked on the other side. The VAT treatment is that of the day the
 document was issued or the expense booked, also when the company became or

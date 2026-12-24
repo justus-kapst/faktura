@@ -286,6 +286,7 @@ class AssetService {
 
 	/** @return list<array<string, mixed>> */
 	private function openCandidates(int $companyId): array {
+		$smallBusiness = (bool)$this->companies->find($companyId)->getSmallBusiness();
 		$linked = array_flip($this->assets->linkedLineIds($companyId));
 		$rules = $this->rules($companyId);
 		$expenses = $this->expenses->findAllInCompany($companyId, 100000);
@@ -305,11 +306,13 @@ class AssetService {
 			if (isset($reversed[(int)$expense->getId()])) {
 				continue;
 			}
-			foreach ($byExpense[$expense->getId()] ?? [] as $line) {
+			$lines = $byExpense[$expense->getId()] ?? [];
+			$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, $smallBusiness);
+			foreach ($lines as $line) {
 				if (isset($linked[(int)$line->getId()]) || !in_array($line->getCategory(), self::ASSET_CATEGORIES, true)) {
 					continue;
 				}
-				$cost = $line->getNet() + self::vatInCost($expense, $line);
+				$cost = $line->getNet() + self::vatInCost($line, $withoutInputTax);
 				$out[] = [
 					'expenseId' => (int)$expense->getId(),
 					'expenseLineId' => (int)$line->getId(),
@@ -332,8 +335,15 @@ class AssetService {
 	}
 
 	/** VAT that is part of the cost, as it was when the receipt was booked. */
-	private static function vatInCost(Expense $expense, ExpenseLine $line): int {
-		return $line->getTax() - ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), 0, $expense->getDeductibleTax() === 0);
+	private static function vatInCost(ExpenseLine $line, bool $withoutInputTax): int {
+		return $line->getTax() - ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), 0, $withoutInputTax);
+	}
+
+	private function vatInCostOf(ExpenseLine $line): int {
+		$companyId = $line->getCompanyId();
+		/** @var Expense $expense */
+		$expense = $this->expenses->findInCompany($companyId, $line->getExpenseId());
+		return self::vatInCost($line, ExpenseCalculator::withoutInputTax($expense, $this->lines->findByExpense($companyId, $line->getExpenseId()), (bool)$this->companies->find($companyId)->getSmallBusiness()));
 	}
 
 	/** @return list<mixed> what decides whether the asset may be written off at once */
@@ -350,10 +360,8 @@ class AssetService {
 		if ($a->getExpenseLineId() !== null) {
 			/** @var ExpenseLine $line */
 			$line = $this->lines->findInCompany($companyId, $a->getExpenseLineId());
-			/** @var Expense $expense */
-			$expense = $this->expenses->findInCompany($companyId, $line->getExpenseId());
 			// In proportion: the asset may be only a part of the line, or cost more than it
-			$cost = $line->getNet() + self::vatInCost($expense, $line);
+			$cost = $line->getNet() + $this->vatInCostOf($line);
 			return $cost > 0 ? (int)round($a->getCost() * $line->getNet() / $cost) : $a->getCost();
 		}
 		$company = $this->companies->find($companyId);
@@ -522,9 +530,7 @@ class AssetService {
 		if ($a->getExpenseLineId() !== null) {
 			/** @var ExpenseLine $line */
 			$line = $this->lines->findInCompany($a->getCompanyId(), $a->getExpenseLineId());
-			/** @var Expense $expense */
-			$expense = $this->expenses->findInCompany($a->getCompanyId(), $line->getExpenseId());
-			return $line->getTax() > 0 && self::vatInCost($expense, $line) === 0;
+			return $line->getTax() > 0 && $this->vatInCostOf($line) === 0;
 		}
 		// Entered by hand: only cars without emissions, and only up to twice the limit
 		return $a->getAssetType() === CarRules::CAR_ZERO && !$this->companies->find($a->getCompanyId())->getSmallBusiness()

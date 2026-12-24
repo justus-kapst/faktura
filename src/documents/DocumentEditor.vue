@@ -529,6 +529,7 @@
 				:key="note.kind"
 				type="warning"
 				:text="dateNoteText(note)" />
+			<NcNoteCard v-if="discountHint" type="info" :text="discountHint" />
 			<ul class="fk-dialog__facts">
 				<li>{{ t('faktura', 'The document gets the next number.') }}</li>
 				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
@@ -661,6 +662,18 @@ const busy = ref(false)
 const confirmFinalize = ref(false)
 /** what is unusual about the date, asked in the same dialog */
 const dateNotes = ref([])
+/** what to know before finalizing, see DocumentService::hints() */
+const hints = ref([])
+const discountHint = computed(() => {
+	const hint = hints.value.find((h) => h.kind === 'discount')
+	if (!hint) {
+		return ''
+	}
+	const values = { discount: money(hint.discount), refund: money(hint.refund), total: money(doc.value.grossTotal) }
+	return hint.refund < doc.value.grossTotal
+		? t('faktura', 'The customer has taken a cash discount of {discount} on the invoice. So only {refund} are to be paid back, not {total}: that is what was received.', values, undefined, { escape: false })
+		: t('faktura', 'The customer has taken a cash discount of {discount} on the invoice. This correction still pays back its full amount of {refund}. If the discount is to be deducted for the corrected items as well, please lower their prices first.', values, undefined, { escape: false })
+})
 const showMore = ref(false)
 const customerBox = ref(null)
 const changingCustomer = ref(false)
@@ -1334,7 +1347,9 @@ async function checkAndConfirm() {
 	busy.value = true
 	message.value = null
 	try {
-		dateNotes.value = (await api.documents.check(props.companyId, props.id))?.dateNotes ?? []
+		const result = await api.documents.check(props.companyId, props.id)
+		dateNotes.value = result?.dateNotes ?? []
+		hints.value = result?.hints ?? []
 		confirmFinalize.value = true
 	} catch (e) {
 		message.value = finalizeError(e)

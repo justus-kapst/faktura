@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **VAT return, down payments:** some down payments without VAT are now reported in full with the final invoice: in Germany for supplies and services to businesses in other EU countries, for exports, and for services to businesses outside the EU, in Austria for supplies to other EU countries. If you have issued such down payment invoices, compare the VAT returns with what you filed.
 - **Austria, cars in the asset register:** cars entered so far keep their depreciation, because Faktura does not know which assets are cars. Please open them and choose the kind of asset, so that the limits for cars apply.
 - **Assets sold or scrapped:** their book value is no longer depreciation but has a line of its own, and it counts in full even if the asset was used privately in part. Summaries of years with such an asset can therefore change. Please open these assets and enter how they left the business and the sale price.
+- **Credit notes on invoices with a cash discount:** the VAT return, the cash-basis summary and the accounting export can show other figures than before, also for past periods. Without cash-basis VAT these are turnover and VAT in the month of the credit note, if it covers the whole invoice (or nearly), or if the invoice has several VAT rates. With cash-basis VAT it is the month of the refund or of the credit note. The update names the invoices in the Nextcloud log. If there are any, please compare the periods with what you filed and tell your tax advisor. If you paid back the full amount of such a credit note, as Faktura asked for until now, the customer got the cash discount as well: 23.80 too much for an invoice of 1,190.00 paid with 1,166.20.
 
 ### Added
 - Cash-basis summary, year-end report and expenses: purchases of the category "Depreciation" that are not in the asset register are named, because they count in full at once. One click takes them over into the register.
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - VAT payments to the tax office and refunds can be recorded below the VAT return. In Germany they count in the cash-basis summary and the year-end report (Anlage EÜR, Kz 186 and 141), so the profit is complete. For the last return of a year paid in January, Faktura asks in which year it counts (ten-day rule, § 11 EStG). In Austria they only count for small businesses (KZ 9230 and 9090); with the net method they do not change the profit.
 - Company data, reminder settings and invoice design: Faktura asks before unsaved input is lost, as in the other forms.
 - VAT return: down payments are listed that are reported later with their final invoice. For exports from Austria (KZ 011) no official source names the month: they count when they are paid, and you can choose another month.
+- Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.
 
 ### Fixed
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
@@ -45,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Fixed costs: the help text for the private share is no longer squeezed into a narrow column.
 - E-invoices (ZUGFeRD, XRechnung): quantities and unit prices were rounded to two decimal places in the XML, so 0.125 hours were sent as 0.13 and a price of 0.004 as 0.00. Line amounts, totals, VAT and the PDF were right, but a recipient whose software recalculates the lines could refuse the invoice. Now they are sent as entered, and the price after a line discount with up to ten decimal places (UBL invoices had six).
 - German interface: messages of the server with a number, a name or details in them, such as "At most 35 characters" or "The e-mail could not be delivered to: …", are translated when input or an action is refused, in the backup check and in the notes at reminders, recurring invoices and fixed costs. Before, they appeared in English. Technical details of a bank or mailbox connection stay in English.
+- An invoice credited after the customer had taken a cash discount: only the money received is to be paid back. Before, 1,190.00 were shown although only 1,166.20 had arrived, and with VAT by invoice date the VAT of the discount was deducted twice. Credit notes issued before are corrected with the update.
+- Paying back more than was received, or more than was due, no longer gives negative turnover and VAT with cash-basis VAT. Paying back 1,190.00 after receiving 1,166.20 left -20.00 and -3.80 VAT in the return. Now the 23.80 are shown as paid without VAT, and the accounting export names the invoice.
+- The list of entries booked or deleted after an accounting export also names earlier payments and cash discounts that change the period because of a credit note.
+- Credit notes can no longer exceed their invoice by up to one cent per line. An invoice with 40 lines that was credited in full accepted another credit note of 0.36.
+- Cash-basis summary: the single entries (CSV and PDF) contain the input tax of a purchased asset, so they add up to the profit.
+- A receipt whose VAT cancels out, e.g. goods for 119.00 and a return of office supplies for 119.00, no longer counts as a receipt without input tax deduction in the cash-basis summary, the accounting export and the asset register.
 
 ## [0.12.0] - 2026-12-25
 

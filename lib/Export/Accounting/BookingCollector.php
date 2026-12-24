@@ -83,7 +83,8 @@ class BookingCollector {
 
 		// A down payment becomes revenue when it is paid, as its VAT is due then
 		$paidDown = [];
-		foreach ($this->paidTaxes->between($companyId, $from, $to) as $t) {
+		$paid = $this->paidTaxes->between($companyId, $from, $to);
+		foreach ($paid as $t) {
 			if ($t['prepayment'] && $t['category'] !== PaidTaxes::EXCESS) {
 				$paidDown[] = ['type' => 'invoice', 'due_date' => null] + $t;
 			}
@@ -115,24 +116,22 @@ class BookingCollector {
 		}
 
 		// Cash discounts go back on the revenue account of the invoice, with their VAT
-		foreach ($this->taxes->findDiscounts($companyId, $from, $to) as $discount) {
-			foreach (PaidTaxes::discountTaxes($discount['taxes'], $discount['amount']) as $t) {
-				$case = $t['category'] === 'E' ? 'small_business' : self::revenueCase($t['category'], (string)($discount['customer']['country_code'] ?? ''), $company);
-				$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', ScaledDecimal::toString($t['rate_e6'])) : 'revenue_' . $case;
-				$gross = $t['base'] + $t['tax'];
-				if ($gross === 0 || !isset($accounts[$key])) {
-					continue; // a missing account is reported with the invoice
-				}
-				$bookings[] = new Booking(
-					kind: 'discount', date: $discount['date'], number: $discount['number'],
-					account: $debtor($discount['customer_id']), contraAccount: $accounts[$key],
-					debit: $gross < 0, amount: abs($gross), net: abs($t['base']), tax: abs($t['tax']),
-					rateE6: $t['rate_e6'], taxType: $t['tax'] !== 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, vatCase: $case,
-					text: 'Skonto ' . ($discount['customer']['name'] ?? ''),
-					vatId: in_array($case, ['ic_supply', 'rc_eu', 'rc_domestic'], true) ? self::vatId($discount['customer']['vat_id'] ?? null) : null,
-					reference: $discount['number'],
-				);
+		foreach ($this->paidTaxes->discounts($companyId, $from, $to) as $t) {
+			$case = $t['category'] === 'E' ? 'small_business' : self::revenueCase($t['category'], $t['buyer_country'], $company);
+			$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', ScaledDecimal::toString($t['rate_e6'])) : 'revenue_' . $case;
+			$gross = $t['base'] + $t['tax'];
+			if ($gross === 0 || !isset($accounts[$key])) {
+				continue; // a missing account is reported with the invoice
 			}
+			$bookings[] = new Booking(
+				kind: 'discount', date: $t['date'], number: $t['number'],
+				account: $debtor($t['customer_id']), contraAccount: $accounts[$key],
+				debit: $gross < 0, amount: abs($gross), net: abs($t['base']), tax: abs($t['tax']),
+				rateE6: $t['rate_e6'], taxType: $t['tax'] !== 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, vatCase: $case,
+				text: 'Skonto ' . ($t['customer']['name'] ?? ''),
+				vatId: in_array($case, ['ic_supply', 'rc_eu', 'rc_domestic'], true) ? self::vatId($t['customer']['vat_id'] ?? null) : null,
+				reference: $t['number'], creditNote: $t['document_id'] !== $t['invoice_id'],
+			);
 		}
 
 		$expenses = $this->expenses->findForInputTax($companyId, $from, $to);
@@ -156,13 +155,15 @@ class BookingCollector {
 			$date = $expense->taxDate();
 			$money = $expense->getPaymentMethod() === 'cash' ? $accounts[$viaTransit($expense) || $outsideBook($expense) ? 'cash_transit' : 'cash'] : $accounts['bank'];
 			$contra = $creditor !== null ? $creditor($expense) : $money;
-			foreach ($byExpense[$expense->getId()] ?? [] as $line) {
+			$lines = $byExpense[$expense->getId()] ?? [];
+			$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$company->getSmallBusiness());
+			foreach ($lines as $line) {
 				if (self::mayBeReverseCharge($expense, $line, $company)) {
 					$unclear[$expense->getNumber() . ' (' . $expense->getSupplierName() . ')'] = true;
 				}
 				$net = $line->getNet();
 				$tax = $line->getTax();
-				$deductible = ExpenseCalculator::deductibleTax(abs($tax), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $expense->getDeductibleTax() === 0);
+				$deductible = ExpenseCalculator::deductibleTax(abs($tax), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $withoutInputTax);
 				if ($deductible > 0) {
 					$business = ExpenseCalculator::businessShare(abs($net), $line->getPrivatePercentE6()) + $deductible;
 					$taxType = Booking::INPUT_TAX;
@@ -303,7 +304,7 @@ class BookingCollector {
 
 		// Paid more than invoiced: no VAT, stays open on the debtor until the tax advisor clears it
 		$excess = [];
-		foreach ($this->paidTaxes->between($companyId, $from, $to) as $t) {
+		foreach ($paid as $t) {
 			if ($t['category'] === PaidTaxes::EXCESS) {
 				$excess[$t['number']] = ($excess[$t['number']] ?? 0) + $t['base'];
 			}

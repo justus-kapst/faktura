@@ -51,7 +51,8 @@ Before finalizing, the editor asks `GET …/documents/{id}/check`. It reports mi
 data as an error, and in `dateNotes` what is unusual about the date: in the
 future, in another year, or before an issued document of the same number range.
 The dialog asks about it; finalizing itself does not refuse such dates, so
-recurring invoices and automations are not held up.
+recurring invoices and automations are not held up. `hints` are facts shown in
+the same dialog: a cash discount taken on the corrected invoice.
 
 `DocumentFinalizer::finalize()` runs in a single transaction:
 

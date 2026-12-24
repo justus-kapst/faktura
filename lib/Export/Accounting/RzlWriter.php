@@ -70,7 +70,7 @@ final class RzlWriter {
 		$sign = static fn (Booking $b): int => $b->debit === $credit ? -1 : 1;
 		$gross = array_sum(array_map(static fn (Booking $b): int => $sign($b) * $b->amount, $group));
 		$split = count($group) > 1;
-		$op = self::opNumber($first->number, $first->kind === 'credit_note');
+		$op = self::opNumber($first->number, $first->kind === 'credit_note' || $first->creditNote);
 		$lines = [];
 
 		$discount = $first->kind === 'discount';

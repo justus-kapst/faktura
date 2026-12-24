@@ -12,6 +12,7 @@ use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\DesignService;
 use OCA\Faktura\Service\DocumentExportService;
+use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
@@ -54,6 +55,7 @@ class BackupRestorer {
 		private IUserManager $users,
 		private AuditLogService $audit,
 		private DesignService $design,
+		private PaymentService $payments,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
 	) {
@@ -271,6 +273,8 @@ class BackupRestorer {
 				->where($qb->expr()->eq('id', $qb->createNamedParameter($newId, IQueryBuilder::PARAM_INT)))
 				->executeStatement();
 		}
+		// The backup may be older than this rule
+		$this->payments->recalculateCorrectedDiscounts($companyId);
 		if (!$owner) {
 			$this->insert('faktura_company_users', [
 				'company_id' => $companyId, 'user_id' => $userId, 'role' => CompanyAccess::ROLE_OWNER, 'created_at' => $now,

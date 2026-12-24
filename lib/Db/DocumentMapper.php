@@ -112,8 +112,38 @@ class DocumentMapper extends CompanyScopedMapper {
 			->andWhere($qb->expr()->eq('referenced_document_id', $qb->createNamedParameter($invoiceId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('credit_note')))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
-			->orderBy('id', 'ASC');
+			// As in DocumentTaxMapper::findSettlements(): the last one takes a cash discount back
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Invoices with a cash discount and a finalized credit note.
+	 *
+	 * @param ?int $companyId null: of all companies
+	 * @return list<array{company_id: int, id: int}>
+	 */
+	public function findCorrectedWithDiscount(?int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct(['p.company_id', 'p.document_id'])
+			->from('faktura_payments', 'p')
+			->innerJoin('p', $this->getTableName(), 'c', $qb->expr()->andX(
+				$qb->expr()->eq('c.company_id', 'p.company_id'),
+				$qb->expr()->eq('c.referenced_document_id', 'p.document_id'),
+			))
+			->where($qb->expr()->eq('p.method', $qb->createNamedParameter(Payment::DISCOUNT)))
+			->andWhere($qb->expr()->eq('c.type', $qb->createNamedParameter('credit_note')))
+			->andWhere($qb->expr()->eq('c.status', $qb->createNamedParameter('final')));
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$rows[] = ['company_id' => (int)$row['company_id'], 'id' => (int)$row['document_id']];
+		}
+		$result->closeCursor();
+		return $rows;
 	}
 
 	/**

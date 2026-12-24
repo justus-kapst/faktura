@@ -290,7 +290,8 @@ class PaymentService {
 	/**
 	 * Updates paid_total and payment_status of a document. Credit notes that
 	 * correct an invoice count as settled on that invoice; they stay open
-	 * only as far as the customer has paid too much and gets money back.
+	 * only as far as the customer has paid too much and gets money back, see
+	 * refund().
 	 */
 	public function recalculate(int $companyId, int $documentId): Document {
 		/** @var Document $document */
@@ -302,18 +303,22 @@ class PaymentService {
 		$paid = $this->received($document);
 		$credits = $document->getType() === 'invoice' ? $this->documents->findCorrections($companyId, $documentId) : [];
 		$credited = array_sum(array_map(static fn (Document $c): int => $c->getGrossTotal(), $credits));
-		$excess = $credited - $document->getGrossTotal();
-		if ($excess > 0 && $excess <= $this->splitTolerance($credits)) {
-			// Only rounded, nobody gets these cents
-			$excess = 0;
+		// Each credit note is settled as far as it adds nothing to the refund of those before it
+		$settled = [];
+		$room = [];
+		$refund = 0;
+		foreach ($credits as $i => $credit) {
+			$before = $refund;
+			$refund = $this->refund($document, array_slice($credits, 0, $i + 1));
+			$room[$i] = max(0, $credit->getGrossTotal() - $this->received($credit));
+			$settled[$i] = min($room[$i], $credit->getGrossTotal() - ($refund - $before));
 		}
-		$refund = max(0, min($credited, $paid + $excess));
-		$offset = $credited - $refund;
-		foreach ($credits as $credit) {
-			$paidOut = $this->received($credit);
-			$share = min($offset, max(0, $credit->getGrossTotal() - $paidOut));
+		// Paid back with more than that already: the others have less left
+		$offset = $credited - $refund - array_sum($settled);
+		foreach ($credits as $i => $credit) {
+			$share = min($offset, $room[$i] - $settled[$i]);
 			$offset -= $share;
-			$this->setPaid($credit, $paidOut + $share);
+			$this->setPaid($credit, $this->received($credit) + $settled[$i] + $share);
 		}
 		// Paid back to the customer, who then took the money back as well (returned debit): owed again.
 		// Only up to what once arrived, as a payment on a credit note may be there just to close it.
@@ -322,8 +327,68 @@ class PaymentService {
 	}
 
 	/**
-	 * Cents by which credit notes may exceed their invoice, because VAT and
-	 * amounts are rounded in each of them: one per line, only if there are several.
+	 * Calculates the invoices again that have both a cash discount and a credit
+	 * note, for amounts stored by a version before refund(): once after the
+	 * update, and for a restored backup.
+	 *
+	 * @return array<int, list<string>> by company: numbers of these invoices, with the documents whose open amount changed
+	 */
+	public function recalculateCorrectedDiscounts(?int $companyId = null): array {
+		$invoices = [];
+		foreach ($this->documents->findCorrectedWithDiscount($companyId) as ['company_id' => $company, 'id' => $id]) {
+			$documents = fn (): array => [$this->documents->findInCompany($company, $id), ...$this->documents->findCorrections($company, $id)];
+			$before = array_map(self::openAmount(...), $documents());
+			$this->recalculate($company, $id);
+			$changes = [];
+			foreach ($documents() as $i => $document) {
+				if (self::openAmount($document) !== $before[$i]) {
+					$changes[] = sprintf('%s open %.2f instead of %.2f', $document->getNumber(), self::openAmount($document) / 100, $before[$i] / 100);
+				}
+			}
+			$invoices[$company][] = $documents()[0]->getNumber() . ($changes === [] ? '' : ' (' . implode(', ', $changes) . ')');
+		}
+		return $invoices;
+	}
+
+	/**
+	 * Cents to be paid back to the customer in all for the credit notes of an
+	 * invoice. A credit note is paid back with its full amount, but all of them
+	 * together never with more than was received: a cash discount counts only
+	 * up to what they leave of the invoice (as in PaidTaxes::discountRows()).
+	 *
+	 * @param list<Document> $credits
+	 */
+	private function refund(Document $invoice, array $credits): int {
+		$credited = array_sum(array_map(static fn (Document $c): int => $c->getGrossTotal(), $credits));
+		$excess = $credited - $invoice->getGrossTotal();
+		if ($excess > 0 && $excess <= $this->splitTolerance($credits)) {
+			// Only rounded, nobody gets these cents
+			$excess = 0;
+		}
+		$discount = $this->discounted($invoice);
+		$money = $this->received($invoice) - $discount;
+		return max(0, min($credited, $money + max(0, min($discount, -$excess)) + $excess));
+	}
+
+	/**
+	 * What a credit note not issued yet will do with the cash discount the
+	 * customer has taken on the invoice, for a hint before it is finalized.
+	 *
+	 * @return ?array{discount: int, refund: int} cents: the discount until now, and what will be paid back for this credit note; null without a discount
+	 */
+	public function discountOnCorrection(Document $draft): ?array {
+		/** @var Document $invoice */
+		$invoice = $this->documents->findInCompany($draft->getCompanyId(), (int)$draft->getReferencedDocumentId());
+		$discount = $this->discounted($invoice);
+		$credits = $this->documents->findCorrections($draft->getCompanyId(), (int)$invoice->getId());
+		return $discount <= 0 ? null : ['discount' => $discount, 'refund' => $this->refund($invoice, [...$credits, $draft]) - $this->refund($invoice, $credits)];
+	}
+
+	/**
+	 * Cents by which the credit notes of an invoice may exceed it, because VAT
+	 * and amounts are rounded in each of them: one per line, only if there are
+	 * several. Whether it is only rounding is checked before one is issued,
+	 * see DocumentFinalizer::correctedInvoice().
 	 *
 	 * @param list<Document> $credits
 	 */
