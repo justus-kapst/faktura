@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - Cash book: a purchase can name the vehicle it belongs to; the plate appears in the cash book, its CSV and the yearly summary.
 
+### Changed
+- Questions before deleting, revoking or cancelling something are asked in a dialog of the app instead of a message of the browser. Names with "&" are shown correctly in them.
+
 ## [0.8.0] - 2026-12-23
 
 Thanks to @justus-kapst for the cash book, the vehicles and most of the fixes in this release.

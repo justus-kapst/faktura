@@ -167,7 +167,7 @@
 							<NcActionButton v-if="c.status === 'active' && !c.expiresSoon" @click="reconnect(c)">
 								{{ t('faktura', 'Renew access') }}
 							</NcActionButton>
-							<NcActionButton @click="remove(c)">
+							<NcActionButton closeAfterClick @click="remove(c)">
 								{{ t('faktura', 'Disconnect') }}
 							</NcActionButton>
 						</NcActions>
@@ -185,7 +185,7 @@
 </template>
 
 <script setup>
-import { mdiBankOutline, mdiBankPlus } from '@mdi/js'
+import { mdiBankOutline, mdiBankPlus, mdiLinkOff, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -199,6 +199,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import EntityForm from '../components/EntityForm.vue'
 import ConnectBankDialog from './ConnectBankDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { connectionState, errorHint, resultSummary, settingsFields } from './banksync.js'
 
 const props = defineProps({
@@ -309,7 +310,13 @@ async function save(extra = {}) {
 }
 
 async function removeKey() {
-	if (!confirm(t('faktura', 'Remove the stored key? The bank sync stops until a key is uploaded again.'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Remove the stored key?'),
+		lines: [t('faktura', 'The bank sync stops until a key is uploaded again.')],
+		action: t('faktura', 'Remove key'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	form.value.enabled = false
@@ -403,7 +410,14 @@ async function reconnect(c) {
 
 /** @param {object} c connection */
 async function remove(c) {
-	if (!confirm(t('faktura', 'Disconnect "{bank}"? Transactions and payments already imported stay.', { bank: c.institution }))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Disconnect the bank?'),
+		subject: { name: c.institution },
+		lines: [t('faktura', 'No new transactions arrive from it. Transactions and payments already imported are kept.')],
+		action: t('faktura', 'Disconnect'),
+		icon: mdiLinkOff,
+		destructive: true,
+	})) {
 		return
 	}
 	try {
