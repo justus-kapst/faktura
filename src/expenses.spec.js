@@ -48,6 +48,7 @@ describe('VAT rate of the country', () => {
 	it('points out other rates', () => {
 		expect(['19', '7,0', '16', '0', ''].some((r) => isForeignRate(r, options))).toBe(false)
 		expect(isForeignRate('20', options)).toBe(true)
+		expect(isForeignRate('1,9', options)).toBe(true)
 		expect(isForeignRate('20', {})).toBe(false)
 	})
 })

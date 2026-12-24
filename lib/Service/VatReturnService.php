@@ -147,7 +147,7 @@ class VatReturnService {
 			'expenses' => $expenseCount,
 			'unreported' => $unreported,
 			// Payments only change this return with cash-basis VAT
-			'late' => $this->late->find($companyId, $from, $until, ['document', 'expense', 'reversal', 'cash', ...($cash ? ['payment'] : [])]),
+			'late' => $this->late->find($companyId, $from, $until, ['document', 'expense', 'reversal', 'cash', ...($cash ? ['payment'] : [])], false),
 		];
 	}
 

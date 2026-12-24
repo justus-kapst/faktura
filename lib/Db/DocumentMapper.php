@@ -129,6 +129,23 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $sum;
 	}
 
+	/** The issued document of a type with the latest date, of one year or of all. */
+	public function findLatestIssued(int $companyId, string $type, ?int $year): ?Document {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->orderBy('issue_date', 'DESC')->addOrderBy('id', 'DESC')
+			->setMaxResults(1);
+		if ($year !== null) {
+			$qb->andWhere($qb->expr()->gte('issue_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
+				->andWhere($qb->expr()->lt('issue_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))));
+		}
+		return $this->findEntities($qb)[0] ?? null;
+	}
+
 	/**
 	 * Finalized invoices and credit notes not fully paid (candidates for
 	 * matching bank transactions).

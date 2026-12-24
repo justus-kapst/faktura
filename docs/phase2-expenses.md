@@ -40,6 +40,16 @@ into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
 Booking works like finalizing an invoice: one transaction assigns the number,
 freezes totals and hash, and writes the audit entry.
 
+### Reversal
+
+A booked expense is only taken back by a reversal. It is not dated before the
+receipt date or the payment (the later one counts) and not in the future;
+`reversibleFrom` in the API is the first possible day. A receipt date or payment
+in the future is no limit, so a mistyped date can be reversed at once. The input
+tax of the reversal counts on its own day, but never before the receipt date
+(`Expense::taxDate()`): original and reversal of a receipt dated in the future
+cancel each other out in the same period. `reversedBy` names the reversal.
+
 ## Categories
 
 Stable keys in Faktura; each country module maps a key to its form field.

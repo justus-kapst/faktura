@@ -47,6 +47,12 @@ lookups together with a `company_id`.
 
 ## Finalization, numbering and audit log
 
+Before finalizing, the editor asks `GET …/documents/{id}/check`. It reports missing
+data as an error, and in `dateNotes` what is unusual about the date: in the
+future, in another year, or before an issued document of the same number range.
+The dialog asks about it; finalizing itself does not refuse such dates, so
+recurring invoices and automations are not held up.
+
 `DocumentFinalizer::finalize()` runs in a single transaction:
 
 1. lock the company row, then re-read and re-validate (customer, lines, VAT

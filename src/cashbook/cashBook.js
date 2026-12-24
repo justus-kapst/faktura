@@ -143,18 +143,43 @@ export function countedTotal(pieces) {
  * Warning when a mistake is taken back in another month than it was made in:
  * VAT return and yearly report count the reversal on its own day.
  *
- * @param {object} entry entry that is reversed
+ * @param {object} entry entry that is reversed; taxDate: day its VAT counts, if not its own day
  * @param {string} date day of the reversal "YYYY-MM-DD"
  * @return {string} empty if there is nothing to consider
  */
 export function periodWarning(entry, date) {
-	if (['private_deposit', 'private_withdrawal', 'from_bank', 'to_bank'].includes(entry.type) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.slice(0, 7) === entry.date.slice(0, 7)) {
+	if (['private_deposit', 'private_withdrawal', 'from_bank', 'to_bank'].includes(entry.type) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
 		return ''
 	}
-	const months = { from: monthLabel(entry.date.slice(0, 7)), to: monthLabel(date.slice(0, 7)) }
-	return date.slice(0, 4) !== entry.date.slice(0, 4)
-		? t('faktura', 'The entry is from {from}, the reversal counts in {to}, so in another year. If the entry was wrong from the start, VAT and profit of the earlier year have to be corrected: please ask the tax advisor.', months)
-		: t('faktura', 'The entry is from {from}, the reversal counts in {to}. If the VAT return for {from} has been filed already, it may have to be corrected.', months)
+	// The VAT of a reversal does not count before that of the entry
+	const taxDate = entry.taxDate || entry.date
+	const reversed = date > taxDate ? date : taxDate
+	const otherYear = (day, until) => day.slice(0, 4) < until.slice(0, 4)
+	if (otherYear(taxDate, reversed) || otherYear(entry.date, date)) {
+		const from = taxDate < entry.date || !otherYear(entry.date, date) ? taxDate : entry.date
+		return t('faktura', 'The entry is from {from}, the reversal counts in {to}, so in another year. If the entry was wrong from the start, VAT and profit of the earlier year have to be corrected: please ask the tax advisor.', { from: monthLabel(from.slice(0, 7)), to: monthLabel(date.slice(0, 7)) })
+	}
+	if (taxDate.slice(0, 7) === reversed.slice(0, 7)) {
+		return ''
+	}
+	return t('faktura', 'The entry is from {from}, the reversal counts in {to}. If the VAT return for {from} has been filed already, it may have to be corrected.', { from: monthLabel(taxDate.slice(0, 7)), to: monthLabel(reversed.slice(0, 7)) })
+}
+
+/**
+ * How a cash count relates to the book as it is now. A later entry on or
+ * before that day is no cash difference: the money may have moved after the
+ * count.
+ *
+ * @param {object} count cash count with the current balance of its day
+ * @return {{open: number, changed: boolean}} difference found by the count that is not in the book, and whether the book was changed since
+ */
+export function countResult(count) {
+	const booked = count.expected + (count.booked ? count.difference : 0)
+	return {
+		// Not booked, but the missing entry was made since: settled as well
+		open: (count.booked && !count.reversed) || (!count.booked && count.counted === count.balance) ? 0 : count.difference,
+		changed: count.balance !== booked && !(count.reversed && count.balance === count.expected),
+	}
 }
 
 /**

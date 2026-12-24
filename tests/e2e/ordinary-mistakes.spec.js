@@ -255,6 +255,15 @@ test('cash count: nothing is recorded by accident or against an old balance', as
 	const { counts } = await api(page, 'GET', `/${companyId}/cash-book`)
 	expect(counts).toHaveLength(1)
 	expect(counts[0]).toMatchObject({ difference: 0, booked: false })
+	// An entry made afterwards is no cash difference, but it is pointed out until it is taken back
+	const later = await api(page, 'POST', `/${companyId}/cash-book/entries`, { type: 'private_deposit', amount: '3', date: today })
+	await page.reload()
+	await expect(page.getByText('stimmt mit dem Kassenbuch überein')).toBeVisible()
+	await expect(page.getByText('seitdem geändert')).toBeVisible()
+	await api(page, 'POST', `/${companyId}/cash-book/entries/${later.id}/reverse`, { reason: 'Test' })
+	await page.reload()
+	await expect(page.getByText('stimmt mit dem Kassenbuch überein')).toBeVisible()
+	await expect(page.getByText('seitdem geändert')).toBeHidden()
 })
 
 test('invoice paid in cash, paid back in cash, and back to the month', async ({ page }) => {
@@ -574,4 +583,51 @@ test('a quote for a new customer without leaving it, then copied', async ({ page
 	await expect(page.getByRole('heading', { name: 'Angebot', exact: true })).toBeVisible()
 	await expect(page).not.toHaveURL(new RegExp(`quotes/${quote.id}$`))
 	await expect(page.getByText('Laufkunde').first()).toBeVisible()
+})
+
+test('an expense is not reversed before its receipt date; afterwards it says so', async ({ page }) => {
+	const receipt = lastMonth + '-11'
+	const { expense } = await api(page, 'POST', `/${companyId}/expenses`, {
+		supplierName: 'Papier Huber',
+		receiptDate: receipt,
+		paidOn: receipt,
+		paymentMethod: 'transfer',
+		lines: [{ category: 'office', amount: '119', vatRate: '19' }],
+	})
+	await api(page, 'POST', `/${companyId}/expenses/${expense.id}/book`)
+	await page.goto(app + '#/expenses/' + expense.id)
+	const bar = page.locator('.editorbar')
+	await expect(bar.getByText('Gebucht')).toBeVisible()
+	await bar.getByRole('button', { name: 'Stornieren' }).click()
+	const question = dialog(page, 'Ausgabe stornieren?')
+	const date = question.getByLabel('Datum des Stornos')
+	await expect(date).toHaveValue(today)
+	await expect(date).toHaveAttribute('min', receipt)
+	await expect(date).toHaveAttribute('max', today)
+	await date.fill(lastMonth + '-10')
+	await question.getByRole('button', { name: 'Stornieren' }).click()
+	await expect(question.getByText('Ein Storno darf nicht vor dem Belegdatum')).toBeVisible()
+	await date.fill(receipt)
+	await question.getByRole('button', { name: 'Stornieren' }).click()
+	await expect(question).toBeHidden()
+
+	await expect(bar.getByText('Storno', { exact: true })).toBeVisible()
+	await page.getByRole('link', { name: 'Stornierte Ausgabe öffnen' }).click()
+	await expect(bar.getByText('Storniert', { exact: true })).toBeVisible()
+	await expect(page.getByRole('link', { name: /^Storno .+ öffnen$/ })).toBeVisible()
+	await expect(bar.getByRole('button', { name: 'Stornieren' })).toHaveCount(0)
+})
+
+test('an invoice dated in another year asks before it is finalized', async ({ page }) => {
+	const customer = await api(page, 'POST', `/${companyId}/customers`, { name: 'Datum GmbH', street: 'Weg 1', postalCode: '1010', city: 'Wien', countryCode: 'AT' })
+	const lines = [{ name: 'Arbeit', quantity: '1', unitCode: 'C62', unitPrice: '100', vatRateKey: 'standard' }]
+	const draft = async (issueDate) => (await api(page, 'POST', `/${companyId}/documents`, { type: 'invoice', customerId: customer.id, issueDate, lines })).id
+	const question = dialog(page, 'Beleg festschreiben')
+	for (const [date, asked] of [[today, false], [`${Number(today.slice(0, 4)) - 1}-06-30`, true]]) {
+		await page.goto(app + '#/invoices/' + await draft(date))
+		await page.getByRole('button', { name: 'Festschreiben', exact: true }).click()
+		await expect(question).toBeVisible()
+		await expect(question.getByText('liegt in einem anderen Jahr')).toHaveCount(asked ? 1 : 0)
+		await question.getByRole('button', { name: 'Abbrechen' }).click()
+	}
 })

@@ -111,8 +111,7 @@ class DocumentController extends Controller {
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/documents/{id}/check')]
 	public function check(int $companyId, int $id): Response {
 		return $this->handle(function () use ($companyId, $id): array {
-			$this->documents->check($this->userId(), $companyId, $id);
-			return ['ok' => true];
+			return ['ok' => true, 'dateNotes' => $this->documents->check($this->userId(), $companyId, $id)];
 		});
 	}
 

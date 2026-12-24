@@ -524,6 +524,11 @@
 				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize('mail') },
 			]"
 			@update:open="(open) => { if (!open) confirmFinalize = false }">
+			<NcNoteCard
+				v-for="note in dateNotes"
+				:key="note.kind"
+				type="warning"
+				:text="dateNoteText(note)" />
 			<ul class="fk-dialog__facts">
 				<li>{{ t('faktura', 'The document gets the next number.') }}</li>
 				<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
@@ -619,7 +624,7 @@ import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
+import { dateNoteText, isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
@@ -651,6 +656,8 @@ const errors = ref({})
 const message = ref(null)
 const busy = ref(false)
 const confirmFinalize = ref(false)
+/** what is unusual about the date, asked in the same dialog */
+const dateNotes = ref([])
 const showMore = ref(false)
 const customerBox = ref(null)
 const changingCustomer = ref(false)
@@ -1321,7 +1328,7 @@ async function checkAndConfirm() {
 	busy.value = true
 	message.value = null
 	try {
-		await api.documents.check(props.companyId, props.id)
+		dateNotes.value = (await api.documents.check(props.companyId, props.id))?.dateNotes ?? []
 		confirmFinalize.value = true
 	} catch (e) {
 		message.value = finalizeError(e)

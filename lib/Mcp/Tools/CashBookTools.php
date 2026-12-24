@@ -81,7 +81,7 @@ class CashBookTools implements ToolProvider {
 				Schema::company([
 					'id' => Schema::int('ID of the entry (see list_cash_entries)'),
 					'reason' => Schema::string('Why it is reversed'),
-					'date' => Schema::date('Date of the reversal, default the date of the entry, or today if its month is closed'),
+					'date' => Schema::date('Date of the reversal, default the date of the entry, or today if its month is closed. Not before the date of the entry (of an expense not before its receipt date either) and not in the future'),
 				], ['id', 'reason']),
 				function (Args $a, string $u): array {
 					$this->requireGroupOfOrigin($u, $a->companyId(), $a->int('id'));

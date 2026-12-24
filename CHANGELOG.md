@@ -6,8 +6,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Finalizing an invoice or credit note asks if its date is in the future, in another year, or before the date of a document already issued in the same number range. Booking an expense in the app asks if the receipt or payment date is in the future. Nothing is refused, and recurring invoices are not affected.
+
+### Changed
+- Reversals dated before the receipt date of the expense count on the receipt date now, in the VAT return and in the accounting export. **If you have such a reversal**, both months show other figures than before: please compare them with the returns you filed and tell your tax advisor.
+- A reversed expense says "Reversed" when it is opened, with a link to its reversal, and no longer offers "Reverse". The reversal links back.
+
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- An expense could be reversed on a day before its receipt or payment date, or in the future, which changed the VAT return of a month without that expense. Such dates are refused now, and the dialog only offers possible days.
+- An expense with a mistyped receipt date in the future can be reversed today; its reversal counts on that receipt date, too. Before, the input tax of the current month was reduced although it had never been claimed there.
+- Cash book: a cash count kept saying "matches the cash book" after a later entry had changed the balance of that day. Now the list shows the current balance next to the result of the count, and closing the month points it out.
 
 ## [0.11.0] - 2026-12-24
 

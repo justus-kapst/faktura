@@ -1846,6 +1846,17 @@ T = {
  "With this invoice the turnover exceeds the small business limit. The invoice must show VAT: turn off the small business setting and charge VAT.": "Mit dieser Rechnung überschreitet der Umsatz die Kleinunternehmergrenze. Die Rechnung muss Umsatzsteuer ausweisen: Bitte die Kleinunternehmer-Einstellung ausschalten und Umsatzsteuer verrechnen.",
  "_%n entry dated in this period was booked after the last accounting export of {date}. It is not in that file. Please talk to your tax advisor about how to report it._::_%n entries dated in this period were booked after the last accounting export of {date}. They are not in that file. Please talk to your tax advisor about how to report them._": ["%n Eintrag mit Datum in diesem Zeitraum wurde nach dem letzten Buchhaltungsexport vom {date} gebucht. Er ist nicht in dieser Datei. Bitte kläre mit deiner Steuerberatung, wie er zu melden ist.", "%n Einträge mit Datum in diesem Zeitraum wurden nach dem letzten Buchhaltungsexport vom {date} gebucht. Sie sind nicht in dieser Datei. Bitte kläre mit deiner Steuerberatung, wie sie zu melden sind."],
  "not yet known": "noch offen",
+ # Dates that need a second look, reversed expenses
+ "A reversal cannot be dated before the receipt date or the payment of the expense.": "Ein Storno darf nicht vor dem Belegdatum oder der Zahlung der Ausgabe liegen.",
+ "This expense has been reversed.": "Diese Ausgabe wurde storniert.",
+ "Open reversal {number}": "Storno {number} öffnen", "Open the reversed expense": "Stornierte Ausgabe öffnen",
+ "The document date {date} is in the future. Is that right?": "Das Belegdatum {date} liegt in der Zukunft. Ist das richtig?",
+ "The document date {date} is in another year. Is that right?": "Das Belegdatum {date} liegt in einem anderen Jahr. Ist das richtig?",
+ "The document date {date} is before the date of {number} ({issued}). The numbers would then no longer follow the dates. Is that right?": "Das Belegdatum {date} liegt vor dem Datum von {number} ({issued}). Die Nummern folgen dann nicht mehr den Daten. Ist das richtig?",
+ "The receipt date {date} is in the future. Is that right?": "Das Belegdatum {date} liegt in der Zukunft. Ist das richtig?",
+ "The payment date {date} is in the future. Is that right?": "Das Zahlungsdatum {date} liegt in der Zukunft. Ist das richtig?",
+ "changed since, the cash book now shows {amount} for this day": "seitdem geändert, das Kassenbuch zeigt für diesen Tag jetzt {amount}",
+ "The cash book was changed after the last count: {counted} were counted on {date}, now it shows {balance} for this day. That is right if the money moved after the count. Otherwise please check the entries.": "Das Kassenbuch wurde nach dem letzten Zählen geändert: Am {date} wurden {counted} gezählt, jetzt zeigt es für diesen Tag {balance}. Das stimmt, wenn das Geld erst nach dem Zählen bewegt wurde. Prüfen Sie sonst bitte die Einträge.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

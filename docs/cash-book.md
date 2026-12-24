@@ -96,8 +96,9 @@ in the settings.
   asset was deleted from the register.
 
 **Reversals in another period.** VAT return and yearly report count a
-reversal on its own day. As long as the month is open, the original day is
-proposed. After closing it is dated today, and the dialog warns: if the entry
+reversal on its own day. It is never dated before the original (an expense:
+not before its receipt date either) and not in the future. As long as the
+month is open, the first possible day is proposed. After closing it is dated today, and the dialog warns: if the entry
 was wrong from the start, the VAT return of its period may have to be
 corrected, and in another year the profit as well. This is a question for the
 tax advisor.
@@ -113,6 +114,11 @@ every automation, an account of its own: the book names who recorded an entry.
 The counted amount (as a total or by notes and coins) is stored with the
 balance of the book and the difference. The difference can be left open,
 booked as cash difference, or booked as the takings of the day.
+
+The list of counts shows the result of the count. If an entry is dated on or
+before that day later on, it also shows the balance the book has for that day
+now. This is no cash difference by itself: the money may have moved after the
+count.
 
 Takings of a day in one sum are only allowed when goods are sold to many
 unknown customers who pay in cash (§ 146 Abs. 1 Satz 3 AO). Every other sale

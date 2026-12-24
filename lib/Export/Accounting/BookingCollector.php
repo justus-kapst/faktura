@@ -144,14 +144,13 @@ class BookingCollector {
 		}
 		$cashStart = $this->cashBooks->findOfCompany($companyId)?->getStartDate();
 		// Receipt and payment on different days, one of them since the cash book began
-		$viaTransit = static fn (Expense $e): bool => $cashStart !== null && $e->getPaymentMethod() === 'cash' && $e->getReversesId() === null
-			&& $e->getPaidOn() !== $e->getReceiptDate() && max((string)$e->getPaidOn(), (string)$e->getReceiptDate()) >= $cashStart;
+		$viaTransit = static fn (Expense $e): bool => $cashStart !== null && $e->getPaymentMethod() === 'cash'
+			&& $e->getPaidOn() !== $e->taxDate() && max((string)$e->getPaidOn(), $e->taxDate()) >= $cashStart;
 		// Reversal of a purchase from before the cash book: moves no cash, see CashLedger::recordExpense()
 		$outsideBook = fn (Expense $e): bool => $cashStart !== null && $e->getPaymentMethod() === 'cash' && $e->getReversesId() !== null
 			&& (string)$e->getPaidOn() >= $cashStart && $this->cashEntries->findByExpense($companyId, (int)$e->getId()) === null;
 		foreach ($expenses as $expense) {
-			$reversal = $expense->getReversesId() !== null;
-			$date = (string)($reversal ? $expense->getPaidOn() : $expense->getReceiptDate());
+			$date = $expense->taxDate();
 			$money = $expense->getPaymentMethod() === 'cash' ? $accounts[$viaTransit($expense) || $outsideBook($expense) ? 'cash_transit' : 'cash'] : $accounts['bank'];
 			$contra = $creditor !== null ? $creditor($expense) : $money;
 			foreach ($byExpense[$expense->getId()] ?? [] as $line) {
@@ -197,10 +196,8 @@ class BookingCollector {
 		}
 
 		if ($creditor !== null) {
-			// Payments clear the creditor; a reversal (dated like its payment)
-			// takes back the payment of the reversed expense
-			$reversals = array_filter($expenses, static fn ($e) => $e->getReversesId() !== null);
-			foreach ([...$this->expenses->findPaidForExport($companyId, $from, $to), ...$reversals] as $expense) {
+			// Payments clear the creditor; a reversal takes back the payment of the reversed expense
+			foreach ($this->expenses->findPaidForExport($companyId, $from, $to) as $expense) {
 				if ($expense->getGrossTotal() === 0) {
 					continue;
 				}
@@ -217,7 +214,7 @@ class BookingCollector {
 
 		if ($creditor === null) {
 			foreach ($this->expenses->findPaidForExport($companyId, $from, $to) as $expense) {
-				if ($expense->getGrossTotal() === 0 || !$viaTransit($expense)) {
+				if ($expense->getGrossTotal() === 0 || !$viaTransit($expense) || $outsideBook($expense)) {
 					continue;
 				}
 				$bookings[] = new Booking(

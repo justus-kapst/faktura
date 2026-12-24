@@ -8,8 +8,8 @@
 		<EditorBar
 			:backLabel="backLabel || t('faktura', 'Expenses')"
 			:title="expense?.number ?? (isNew ? t('faktura', 'New expense') : (expense?.supplierName || t('faktura', 'Expense draft')))"
-			:status="expense ? expenseStatusLabel(expense.status) : ''"
-			:statusClass="booked ? 'final' : ''"
+			:status="status"
+			:statusClass="booked && !reversedBy ? 'final' : ''"
 			:saveState="readonly || loading ? '' : (dirty ? 'dirty' : (isNew ? '' : 'saved'))"
 			@back="$emit('close')">
 			<template v-if="!readonly && !loading">
@@ -21,7 +21,7 @@
 				</NcButton>
 			</template>
 			<NcButton
-				v-else-if="canEdit && booked && !expense.reversesId"
+				v-else-if="canEdit && reversibleFrom"
 				:disabled="busy"
 				@click="reverse">
 				{{ t('faktura', 'Reverse') }}
@@ -51,12 +51,19 @@
 					: (expense.fixedCostState === 'review'
 						? t('faktura', 'Fixed cost: the receipt does not fit the fixed cost (amount or date). Please check and book it.')
 						: t('faktura', 'Fixed cost: the receipt is in. The expense is booked automatically on its due date.'))" />
-			<NcNoteCard
-				v-if="booked"
-				type="info"
-				:text="expense.reversesId
-					? t('faktura', 'This is a reversal. Booked expenses cannot be changed.')
-					: t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.')" />
+			<NcNoteCard v-if="booked" type="info">
+				<template v-if="expense.reversesId">
+					{{ t('faktura', 'This is a reversal. Booked expenses cannot be changed.') }}
+					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', expense.reversesId)">{{ t('faktura', 'Open the reversed expense') }}</a>
+				</template>
+				<template v-else-if="reversedBy">
+					{{ t('faktura', 'This expense has been reversed.') }}
+					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', reversedBy.id)">{{ t('faktura', 'Open reversal {number}', { number: reversedBy.number }) }}</a>
+				</template>
+				<template v-else>
+					{{ t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.') }}
+				</template>
+			</NcNoteCard>
 
 			<div class="expense">
 				<section class="receipt" :aria-label="t('faktura', 'Receipt file')">
@@ -262,16 +269,22 @@
 							: { label: t('faktura', 'Delete'), variant: 'error', callback: doRemove },
 				]"
 				@update:open="(open) => { if (!open) confirm = null }">
-				<ul v-if="confirm.kind === 'book'" class="fk-dialog__facts">
-					<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
-					<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
-					<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
-				</ul>
+				<template v-if="confirm.kind === 'book'">
+					<NcNoteCard v-if="isFuture(form.receiptDate)" type="warning" :text="t('faktura', 'The receipt date {date} is in the future. Is that right?', { date: formatDate(form.receiptDate) })" />
+					<NcNoteCard v-if="isFuture(form.paidOn)" type="warning" :text="t('faktura', 'The payment date {date} is in the future. Is that right?', { date: formatDate(form.paidOn) })" />
+					<ul class="fk-dialog__facts">
+						<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
+						<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
+						<li>{{ t('faktura', 'It can no longer be changed afterwards.') }}</li>
+					</ul>
+				</template>
 				<template v-else-if="confirm.kind === 'reverse'">
 					<p>{{ t('faktura', 'A reversal is booked on this date. The original stays unchanged.') }}</p>
 					<NcTextField
 						v-model="confirm.date"
 						type="date"
+						:min="reversibleFrom"
+						:max="localToday()"
 						:label="t('faktura', 'Date of the reversal')"
 						:error="!!confirm.errors.date"
 						:helperText="confirm.errors.date ? t('faktura', confirm.errors.date) : ''" />
@@ -325,7 +338,7 @@ import VehicleSelect from '../components/VehicleSelect.vue'
 import TripDialog from './TripDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
-import { localToday } from '../documents.js'
+import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
@@ -419,7 +432,17 @@ function preview(line) {
 
 /** entry of the cash book made from this expense: { number, date, closed } */
 const cashEntry = ref(null)
-const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10) }, confirm.value?.date ?? ''))
+/** its reversal: { id, number } */
+const reversedBy = ref(null)
+/** first day a reversal may have, null if it cannot be reversed */
+const reversibleFrom = ref(null)
+const status = computed(() => {
+	if (!expense.value) {
+		return ''
+	}
+	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : expenseStatusLabel(expense.value.status))
+})
+const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10), taxDate: expense.value?.receiptDate?.slice(0, 10) }, confirm.value?.date ?? ''))
 
 /** the server found another expense with the same receipt number */
 const duplicate = ref(false)
@@ -443,6 +466,8 @@ function fill(data) {
 	fileName.value = data.fileName
 	duplicate.value = !!data.duplicate
 	cashEntry.value = data.cashEntry ?? null
+	reversedBy.value = data.reversedBy ?? null
+	reversibleFrom.value = data.reversibleFrom ?? null
 	const e = data.expense
 	form.value = {
 		supplierName: e.supplierName ?? '',
@@ -570,10 +595,15 @@ async function doBook() {
 	}
 }
 
+/** @param {string} date "YYYY-MM-DD" or empty */
+function isFuture(date) {
+	return !!date && date > localToday()
+}
+
 function reverse() {
 	// In the cash book a mistake is taken back on its own day, as long as the month is open
 	const entry = cashEntry.value
-	confirm.value = { kind: 'reverse', date: entry && !entry.closed ? entry.date : localToday(), reason: '', errors: {}, message: '' }
+	confirm.value = { kind: 'reverse', date: entry && !entry.closed ? reversibleFrom.value : localToday(), reason: '', errors: {}, message: '' }
 }
 
 async function doReverse() {
@@ -740,6 +770,10 @@ async function toFixedCost() {
 </script>
 
 <style scoped>
+.expense-editor__link {
+	text-decoration: underline;
+}
+
 .expense-editor {
 	min-height: 100%;
 }
