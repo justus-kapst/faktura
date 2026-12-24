@@ -199,11 +199,41 @@ class DocumentService {
 	 * Runs the finalization checks without finalizing, so the UI can show
 	 * missing data before asking for confirmation.
 	 *
+	 * @return list<array{kind: string, date: string, number?: ?string, issued?: string}> see dateNotes()
 	 * @throws FinalizationException like finalize()
 	 */
-	public function check(string $userId, int $companyId, int $id): void {
+	public function check(string $userId, int $companyId, int $id): array {
 		$this->access->requireEditor($userId, $companyId);
 		$this->preflight($companyId, $id);
+		return $this->dateNotes($companyId, $this->documents->findInCompany($companyId, $id));
+	}
+
+	/**
+	 * What is unusual about the date of a draft. It can be right, so the user
+	 * is only asked: "future", "year" (not the current one), "before" (an
+	 * issued document of the same number range has a later date).
+	 *
+	 * @return list<array{kind: string, date: string, number?: ?string, issued?: string}>
+	 */
+	private function dateNotes(int $companyId, Document $document): array {
+		if ($document->getStatus() !== 'draft' || !in_array($document->getType(), ['invoice', 'credit_note'], true)) {
+			return [];
+		}
+		$today = LocalDate::today($this->time);
+		$date = substr($document->getIssueDate() ?? $today, 0, 10);
+		$notes = [];
+		if ($date > $today) {
+			$notes[] = ['kind' => 'future', 'date' => $date];
+		} elseif (substr($date, 0, 4) !== substr($today, 0, 4)) {
+			$notes[] = ['kind' => 'year', 'date' => $date];
+		}
+		$latest = $this->documents->findLatestIssued($companyId, $document->getType(),
+			$this->numbers->restartsYearly($companyId, $document->getType()) ? (int)substr($date, 0, 4) : null);
+		$issued = substr((string)$latest?->getIssueDate(), 0, 10);
+		if ($date < $issued) {
+			$notes[] = ['kind' => 'before', 'date' => $date, 'number' => $latest?->getNumber(), 'issued' => $issued];
+		}
+		return $notes;
 	}
 
 	/**

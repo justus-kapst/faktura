@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { countedTotal, DENOMINATIONS, entryTypes, filterEntries, monthLabel, periodWarning, proposedDate, requestIds, typeLabel, vatRateOptions } from './cashBook.js'
+import { countedTotal, countResult, DENOMINATIONS, entryTypes, filterEntries, monthLabel, periodWarning, proposedDate, requestIds, typeLabel, vatRateOptions } from './cashBook.js'
 
 describe('cash book helpers', () => {
 	it('adds up notes and coins', () => {
@@ -11,6 +11,33 @@ describe('cash book helpers', () => {
 		expect(countedTotal({ 5000: '1,5' })).toBeNull()
 		expect(countedTotal({ 5000: '-1' })).toBeNull()
 		expect(DENOMINATIONS[0]).toBe(50000)
+	})
+
+	it('says what became of a cash count', () => {
+		const count = (data) => countResult({ counted: 10000 + (data.difference ?? 0), expected: 10000, difference: 0, booked: false, reversed: false, balance: 10000, ...data })
+		expect(count({})).toEqual({ open: 0, changed: false })
+		// Sold in the afternoon: no cash difference
+		expect(count({ balance: 15000 })).toEqual({ open: 0, changed: true })
+		expect(count({ difference: -500 })).toEqual({ open: -500, changed: false })
+		// The missing receipt was found and recorded, or something else was
+		expect(count({ difference: -500, balance: 9500 })).toEqual({ open: 0, changed: true })
+		expect(count({ difference: -500, balance: 12000 })).toEqual({ open: -500, changed: true })
+		// Booked, and the booking reversed on the same or on a later day
+		const booked = { difference: -500, booked: true, balance: 9500 }
+		expect(count(booked)).toEqual({ open: 0, changed: false })
+		expect(count({ ...booked, balance: 9000 })).toEqual({ open: 0, changed: true })
+		expect(count({ ...booked, balance: 10000, reversed: true })).toEqual({ open: -500, changed: false })
+		expect(count({ ...booked, reversed: true })).toEqual({ open: -500, changed: false })
+	})
+
+	it('warns by the month in which the VAT of an expense counts', () => {
+		const paid = { type: 'expense', date: '2026-10-10' }
+		expect(periodWarning({ ...paid, taxDate: '2026-11-05' }, '2026-11-05')).toBe('')
+		expect(periodWarning({ ...paid, taxDate: '2026-09-28' }, '2026-10-10')).toContain('The entry is from ' + monthLabel('2026-09'))
+		// The VAT of the receipt is still to come
+		expect(periodWarning({ ...paid, taxDate: '2027-11-05' }, '2026-12-05')).toBe('')
+		// Paid in the old year, received in the new one
+		expect(periodWarning({ type: 'expense', date: '2026-12-30', taxDate: '2027-01-04' }, '2027-01-10')).toContain('another year')
 	})
 
 	it('proposes a date in the shown month', () => {

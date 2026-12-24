@@ -264,4 +264,18 @@ describe('DocumentEditor', () => {
 		await flushPromises()
 		expect(wrapper.text()).toContain('Not found')
 	})
+
+	it('asks about an unusual date before finalizing', async () => {
+		const stubs = { ConfirmDialog: { props: ['name', 'buttons'], template: '<div class="confirm"><slot /></div>' } }
+		api.documents.get.mockResolvedValue(draft({ customerId: 3, issueDate: '2026-01-03' }))
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options }, global: { stubs } })
+		await flushPromises()
+		api.documents.check.mockResolvedValue({ ok: true, dateNotes: [] })
+		await click('Finalize')
+		expect(wrapper.find('.confirm').text()).not.toContain('Is that right?')
+		api.documents.check.mockResolvedValue({ ok: true, dateNotes: [{ kind: 'year', date: '2025-01-03' }, { kind: 'before', date: '2025-01-03', number: 'RE-7', issued: '2025-06-30' }] })
+		await click('Finalize')
+		expect(wrapper.find('.confirm').text()).toContain('is in another year')
+		expect(wrapper.find('.confirm').text()).toContain('is before the date of RE-7')
+	})
 })

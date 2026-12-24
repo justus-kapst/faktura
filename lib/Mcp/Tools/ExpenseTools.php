@@ -66,7 +66,7 @@ class ExpenseTools implements ToolProvider {
 				}, destructive: true),
 			new Tool('reverse_expense', 'expenses', 'Reverse expense',
 				'Reverses a booked expense with a counter-entry.',
-				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today'), 'reason' => Schema::string('Why it is reversed; required for a cash expense that is in the cash book')], ['id']),
+				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today; for a cash expense in the cash book the first possible day while its month is open. Not before the receipt date or the payment date ("reversibleFrom" of get_expense) and not in the future. The VAT return counts the reversal on this day, or on the receipt date if that is still to come'), 'reason' => Schema::string('Why it is reversed; required for a cash expense that is in the cash book')], ['id']),
 				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->reverse($u, $a->companyId(), $a->int('id'), $a->optString('date'), $a->optString('reason'))->getId()),
 				destructive: true),
 			new Tool('delete_expense', 'expenses', 'Delete expense', 'Deletes a draft expense.', $id,

@@ -57,7 +57,7 @@ class PaymentTools implements ToolProvider {
 				'Takes back a cash payment that is in the cash book with a second payment of the opposite amount. Both stay visible; this cannot be undone.',
 				Schema::company($document + [
 					'paymentId' => Schema::int('ID of the payment (see list_payments)'),
-					'date' => Schema::date('Date of the reversal, default the payment date, or today if that month is closed'),
+					'date' => Schema::date('Date of the reversal, default the payment date, or today if that month is closed. Not before the payment date and not in the future'),
 					'reason' => Schema::string('Why it is reversed'),
 				], ['id', 'paymentId', 'reason']),
 				function (Args $a, string $u): array {

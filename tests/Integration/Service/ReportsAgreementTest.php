@@ -543,4 +543,27 @@ final class ReportsAgreementTest extends TestCase {
 		$reported = array_column(array_filter($this->warnings(), static fn (array $w): bool => $w['code'] === 'reverse_charge'), 'document');
 		self::assertSame([$numbers[0] . ' (Cloud Ltd)', $numbers[1] . ' (Hosting Inc.)', $numbers[2] . ' (Trockenbau)', $numbers[3] . ' (Ads Ltd)'], $reported);
 	}
+
+	/** A reversal from before the update, on a day before the receipt date: its input tax counts in the month of the receipt. */
+	public function testALateReversalIsListedInTheMonthItsTaxBelongsTo(): void {
+		[$paid, $receipt] = array_map(static fn (string $m): string => date('Y-m-15', (int)strtotime('first day of ' . $m)), ['-2 months', 'last month']);
+		$expenses = Server::get(ExpenseService::class);
+		$export = Server::get(AccountingExportService::class);
+		$id = (int)$expenses->create(self::USER, $this->companyId, ['supplierName' => 'Händler', 'receiptDate' => $receipt, 'paidOn' => $paid, 'lines' => [['category' => 'office', 'amount' => '119', 'vatRate' => '19']]])->getId();
+		$expenses->book(self::USER, $this->companyId, $id);
+		foreach ([$paid, $receipt] as $d) {
+			$export->export(self::USER, $this->companyId, 'datev', (int)substr($d, 0, 4), substr($d, 5, 2));
+		}
+		sleep(2);
+		$reversal = $expenses->reverse(self::USER, $this->companyId, $id, $receipt);
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('faktura_expenses')->set('paid_on', $qb->createNamedParameter($paid))->where($qb->expr()->eq('id', $qb->createNamedParameter($reversal->getId())))->executeStatement();
+
+		$late = fn (object $view, string $d): array => array_map(static fn (array $r): array => [$r['kind'], $r['date'], $r['amount']],
+			($view instanceof VatReturnService ? $view->report(self::USER, $this->companyId, (int)substr($d, 0, 4), substr($d, 5, 2))
+				: $view->preview(self::USER, $this->companyId, 'datev', (int)substr($d, 0, 4), substr($d, 5, 2)))['late']['records']);
+		$vat = Server::get(VatReturnService::class);
+		self::assertSame([[], [['reversal', $receipt, -11900]]], [$late($vat, $paid), $late($vat, $receipt)]);
+		self::assertSame([[['reversal', $paid, -11900]], [['reversal', $receipt, -11900]]], [$late($export, $paid), $late($export, $receipt)]);
+	}
 }

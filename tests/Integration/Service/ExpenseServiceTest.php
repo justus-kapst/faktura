@@ -17,6 +17,7 @@ use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\ReceiptScanService;
 use OCA\Faktura\Vendor\Dompdf\Dompdf;
 use OCP\Files\File;
@@ -319,6 +320,45 @@ final class ExpenseServiceTest extends TestCase {
 		$this->expenses->reverse(self::USER, $this->companyId, $expense->getId());
 	}
 
+	/** The VAT return of a month before the receipt, or before the payment, must not change. */
+	public function testReversalIsNotDatedBeforeTheExpenseOrInTheFuture(): void {
+		$day = static fn (int $days): string => (new \DateTimeImmutable('now', new \DateTimeZone('Europe/Vienna')))->modify($days . ' days')->format('Y-m-d');
+		$book = function (string $receipt, string $paid): int {
+			$id = (int)$this->expenses->create(self::USER, $this->companyId, $this->input(['receiptDate' => $receipt, 'paidOn' => $paid]))->getId();
+			$this->expenses->book(self::USER, $this->companyId, $id);
+			return $id;
+		};
+		// receipt, payment, refused, first day, default
+		foreach ([
+			[-20, -30, [-30, -21, 1], -20, 0],
+			[-30, -20, [-30, -21, 1], -20, 0],
+			// A day in the future, often mistyped, does not hold up the reversal
+			[5, -3, [-4, 1, 5], -3, 0],
+			[-3, 5, [-4, 1, 5], -3, 0],
+			[5, 6, [-1, 1, 5], 0, 0],
+		] as [$receipt, $paid, $refused, $first, $default]) {
+			$id = $book($day($receipt), $day($paid));
+			foreach ($refused as $date) {
+				try {
+					$this->expenses->reverse(self::USER, $this->companyId, $id, $day($date));
+					$this->fail('Accepted ' . $date);
+				} catch (ValidationException $e) {
+					$this->assertSame(['date'], array_keys($e->errors));
+				}
+			}
+			$this->assertSame([null, $day($first)], array_values(array_intersect_key($this->expenses->get(self::USER, $this->companyId, $id), ['reversedBy' => 1, 'reversibleFrom' => 1])));
+			$reversal = $this->expenses->reverse(self::USER, $this->companyId, $id);
+			$this->assertSame($day($default), substr((string)$reversal->getPaidOn(), 0, 10));
+
+			$original = $this->expenses->get(self::USER, $this->companyId, $id);
+			$this->assertSame([['id' => $reversal->getId(), 'number' => $reversal->getNumber()], null], [$original['reversedBy'], $original['reversibleFrom']]);
+			$this->assertNull($this->expenses->get(self::USER, $this->companyId, $reversal->getId())['reversibleFrom']);
+
+			$id = $book($day($receipt), $day($paid));
+			$this->assertSame($day($first), substr((string)$this->expenses->reverse(self::USER, $this->companyId, $id, $day($first))->getPaidOn(), 0, 10));
+		}
+	}
+
 	public function testCategoriesCarryFormField(): void {
 		$categories = array_column($this->expenses->categories(self::USER, $this->companyId), 'formField', 'key');
 		$this->assertStringStartsWith('9230', $categories['office']);
@@ -350,5 +390,26 @@ final class ExpenseServiceTest extends TestCase {
 		$this->assertTrue($this->expenses->get(self::USER, $this->companyId, $again->getId())['duplicate']);
 		$this->expenses->reverse(self::USER, $this->companyId, $wrong->getId());
 		$this->assertFalse($this->expenses->get(self::USER, $this->companyId, $again->getId())['duplicate']);
+	}
+
+	/** Input tax is taken back on the day of the reversal, but never before the receipt counted. */
+	public function testReversalTakesInputTaxBackWhereItWasClaimed(): void {
+		$today = LocalDate::today(Server::get(\OCP\AppFramework\Utility\ITimeFactory::class));
+		$day = static fn (string $days): string => (new \DateTimeImmutable($today))->modify($days)->format('Y-m-d');
+		$mapper = Server::get(\OCA\Faktura\Db\ExpenseMapper::class);
+		$tax = fn (string $on): int => array_sum(array_map(static fn ($e): int => $e->getDeductibleTax(), $mapper->findForInputTax($this->companyId, $on, LocalDate::dayAfter($on))));
+		$reversed = function (string $receipt, string $paid): void {
+			$id = (int)$this->expenses->create(self::USER, $this->companyId, $this->input(['receiptDate' => $receipt, 'paidOn' => $paid]))->getId();
+			$this->expenses->book(self::USER, $this->companyId, $id);
+			$this->expenses->reverse(self::USER, $this->companyId, $id);
+		};
+		// Received, to be paid next month, cancelled today
+		$reversed($day('-40 days'), $day('+30 days'));
+		$claimed = $tax($day('-40 days'));
+		self::assertGreaterThan(0, $claimed);
+		self::assertSame([-$claimed, 0], [$tax($today), $tax($day('+30 days'))]);
+		// Receipt date mistyped by a year: nothing was claimed until then, so nothing is taken back before
+		$reversed($day('+365 days'), $day('-1 day'));
+		self::assertSame([-$claimed, 0], [$tax($today), $tax($day('+365 days'))]);
 	}
 }

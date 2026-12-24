@@ -301,7 +301,7 @@ class CashBookService {
 	 * Reverses an entry with a second one of the opposite amount. Entries
 	 * made from a payment or an expense reverse that payment or expense.
 	 *
-	 * @param ?string $date default: the day of the entry, or today if its month is closed
+	 * @param ?string $date default: the day of the entry (of an expense not before its receipt date), or today if its month is closed
 	 * @param ?string $reason why; required
 	 * @return array<string, mixed> the reversing entry
 	 */
@@ -318,13 +318,13 @@ class CashBookService {
 			}
 			$v->throwIfInvalid();
 		}
-		$date ??= $this->reversalDate($original);
 
 		if ($original->getPaymentId() !== null) {
 			$this->paymentService->reverse($userId, $companyId, (int)$original->getDocumentId(), $original->getPaymentId(), $date, $reason);
 		} elseif ($original->getExpenseId() !== null) {
 			$this->expenseService->reverse($userId, $companyId, $original->getExpenseId(), $date, $reason);
 		} else {
+			$date ??= $this->reversalDate($original);
 			$this->ledger->prepare($companyId, $date, -$original->getAmount());
 			$this->atomic(fn (): CashEntry => $this->appendReversal($userId, $original, $date, $reason), $this->db);
 		}
@@ -908,7 +908,8 @@ class CashBookService {
 		$closing = $closings[$month] ?? null;
 		$reversed = array_flip($this->entries->reversedIds($book->getCompanyId()));
 		return $rows + [
-			'counts' => array_map(static fn (CashCount $c): array => self::countJson($c, isset($reversed[$c->getEntryId() ?? 0])),
+			// With the balance of the book at the end of that day as it is now: entries may have been added since the count
+			'counts' => array_map(fn (CashCount $c): array => self::countJson($c, isset($reversed[$c->getEntryId() ?? 0])) + ['balance' => $this->ledger->balance($book, $c->getCountedOn())],
 				$this->counts->findBetween($book->getCompanyId(), $from, $to)),
 			// Closed months: do entries and carry-over still match what was closed?
 			'intact' => $rows['entriesIntact'] && ($closing === null || (
@@ -934,7 +935,10 @@ class CashBookService {
 		$entries = [];
 		// The receipt of a purchase is kept with its expense
 		$withReceipt = [];
+		$purchases = [];
+		$today = $this->ledger->today();
 		foreach ($this->expenses->findCashBetween($companyId, $from, $to) as $expense) {
+			$purchases[(int)$expense->getId()] = $expense;
 			if ($expense->getFileId() !== null) {
 				$withReceipt[(int)$expense->getId()] = true;
 			}
@@ -947,6 +951,11 @@ class CashBookService {
 			$balance += $entry->getAmount();
 			$row = self::entryJson($entry, $balance, isset($reversed[(int)$entry->getId()]));
 			$row['hasReceipt'] = $row['hasFile'] || isset($withReceipt[$entry->getExpenseId() ?? 0]);
+			// First day a reversal may have, see ExpenseService::reverse()
+			$purchase = $purchases[$entry->getExpenseId() ?? 0] ?? null;
+			$row['reversibleFrom'] = $purchase !== null ? ExpenseService::reversibleFrom($purchase, $today) : $row['date'];
+			// Its input tax belongs to the receipt date
+			$row['taxDate'] = $purchase?->taxDate() ?? $row['date'];
 			if ($row['direction'] === 'in') {
 				$income += $entry->getAmount();
 			} else {

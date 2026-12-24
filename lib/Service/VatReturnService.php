@@ -147,7 +147,7 @@ class VatReturnService {
 			'expenses' => $expenseCount,
 			'unreported' => $unreported,
 			// Without cash-basis VAT only down payments and cash discounts change this return
-			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash),
+			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false),
 		];
 	}
 

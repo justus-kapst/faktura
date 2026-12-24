@@ -208,11 +208,10 @@ class DocumentTools implements ToolProvider {
 					return DocumentController::presentFull($this->documents->get($u, $companyId, $id));
 				}, idempotent: true),
 			new Tool('check_document', 'drafts', 'Check draft',
-				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields.',
+				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields. "dateNotes" says when the date is unusual (in the future, in another year, or before the date of an issued document with the same number range): ask the user whether it is right before finalizing.',
 				Schema::company($id, ['id']),
 				function (Args $a, string $u): array {
-					$this->documents->check($u, $a->companyId(), $a->int('id'));
-					return ['ok' => true];
+					return ['ok' => true, 'dateNotes' => $this->documents->check($u, $a->companyId(), $a->int('id'))];
 				}, readOnly: true, idempotent: true),
 			new Tool('create_invoice_from_quote', 'drafts', 'Create invoice draft from quote',
 				'Copies a quote, order confirmation or delivery note into a new invoice draft; paid down payments are deducted. A quote is marked accepted (and gets its number if it had none).',
@@ -225,7 +224,7 @@ class DocumentTools implements ToolProvider {
 
 			// --- documents ---
 			new Tool('finalize_document', 'documents', 'Finalize document',
-				'Finalizes (issues) a draft invoice or credit note: assigns the next number, freezes it and archives PDF and e-invoice XML in Nextcloud Files. Cannot be undone. Ask the user before calling.',
+				'Finalizes (issues) a draft invoice or credit note: assigns the next number, freezes it and archives PDF and e-invoice XML in Nextcloud Files. Cannot be undone. Call check_document first and tell the user about its "dateNotes", then ask before calling.',
 				Schema::company($id, ['id']),
 				fn (Args $a, string $u) => $this->finalize($u, $a->companyId(), $a->int('id')),
 				destructive: true),

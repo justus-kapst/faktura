@@ -102,6 +102,16 @@ class NumberRangeService {
 		return $number;
 	}
 
+	/** Whether the numbers of a type start again every year. */
+	public function restartsYearly(int $companyId, string $documentType): bool {
+		try {
+			$pattern = $this->mapper->findRange($companyId, $documentType, 0)->getPattern();
+		} catch (DoesNotExistException) {
+			$pattern = self::DEFAULT_PATTERNS[$documentType];
+		}
+		return (new NumberPattern($pattern))->usesYearlyReset();
+	}
+
 	/** How many numbers of a type have been assigned so far, over all years. */
 	public function assigned(int $companyId, string $documentType): int {
 		$qb = $this->db->getQueryBuilder();

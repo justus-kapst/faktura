@@ -38,9 +38,10 @@ class LateRecordMapper {
 	 * @param string $until last day, Y-m-d
 	 * @param list<string> $kinds see SOURCES; 'payment' includes the deleted ones ('payment_deleted')
 	 * @param bool $allPayments false: only those that change the VAT with accrual taxation, i.e. of down payment invoices and cash discounts
+	 * @param bool $byPayment also reversals only paid in the period; their tax belongs to the period of Expense::taxDate()
 	 * @return ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>} null without an export of the whole period
 	 */
-	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'reversal', 'payment', 'cash'], bool $allPayments = true): ?array {
+	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'reversal', 'payment', 'cash'], bool $allPayments = true, bool $byPayment = true): ?array {
 		$since = null;
 		foreach ($this->log->findByEntity($companyId, 'company', $companyId) as $entry) {
 			$p = $entry->getAction() === 'accounting_export' ? json_decode((string)$entry->getPayload(), true) : null;
@@ -58,9 +59,11 @@ class LateRecordMapper {
 			$qb = $this->db->getQueryBuilder();
 			$qb->select('*')->from($table)
 				->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
-				->andWhere($qb->expr()->gte($date, $qb->createNamedParameter($from)))
-				->andWhere($qb->expr()->lte($date, $qb->createNamedParameter($until)))
 				->andWhere($qb->expr()->gt($booked, $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)));
+			$within = static fn (string $column) => $qb->expr()->andX(
+				$qb->expr()->gte($column, $qb->createNamedParameter($from)), $qb->expr()->lte($column, $qb->createNamedParameter($until)),
+			);
+			$qb->andWhere($kind === 'reversal' ? $qb->expr()->orX($within('paid_on'), $within('receipt_date')) : $within($date));
 			foreach ($conditions as $column => $value) {
 				$qb->andWhere($value === null ? $qb->expr()->isNull($column) : $qb->expr()->eq($column, $qb->createNamedParameter($value)));
 			}
@@ -71,12 +74,23 @@ class LateRecordMapper {
 			}
 			$result = $qb->executeQuery();
 			while ($row = $result->fetch()) {
+				$day = substr((string)$row[$date], 0, 10);
+				if ($kind === 'reversal') {
+					$taxDate = Expense::fromRow($row)->taxDate();
+					if ($taxDate < $from || $taxDate > $until) {
+						if (!$byPayment || $day < $from || $day > $until) {
+							continue;
+						}
+					} else {
+						$day = $taxDate;
+					}
+				}
 				$document = $kind === 'payment' ? $this->documents->findInCompany($companyId, (int)$row['document_id']) : null;
 				if (!$allPayments && $document !== null && !$this->changesAccrualVat($companyId, $document, $row['method'])) {
 					continue;
 				}
 				$sign = ($document?->getType() ?? $row['type'] ?? '') === 'credit_note' ? -1 : 1;
-				$records[] = ['kind' => $kind, 'number' => (string)($document?->getNumber() ?? $row[$number]), 'date' => substr((string)$row[$date], 0, 10), 'amount' => $sign * (int)$row[$amount]];
+				$records[] = ['kind' => $kind, 'number' => (string)($document?->getNumber() ?? $row[$number]), 'date' => $day, 'amount' => $sign * (int)$row[$amount]];
 			}
 			$result->closeCursor();
 		}

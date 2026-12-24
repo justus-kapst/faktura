@@ -489,4 +489,39 @@ final class DocumentServiceTest extends TestCase {
 		Server::get(CustomerService::class)->update('alice', $id, $customer, ['name' => 'Beispiel GmbH', 'countryCode' => 'DE', 'street' => 'Postfach 12 34', 'postalCode' => '11011', 'city' => 'Berlin']);
 		self::assertSame('final', $this->documents->finalize('alice', $id, $draft)->getStatus());
 	}
+
+	/** Unusual dates are named by the check, so that the user can be asked. Nothing is refused. */
+	public function testCheckNamesUnusualDates(): void {
+		[$company, $customer] = $this->setUpCompany();
+		$id = $company->getId();
+		$now = new \DateTimeImmutable('now', new \DateTimeZone('Europe/Vienna'));
+		$year = (int)$now->format('Y');
+		$day = static fn (int $days): string => $now->modify($days . ' days')->format('Y-m-d');
+		$draft = fn (?string $date, string $type = 'invoice'): int => $this->documents->create('alice', $id, $this->draftInput($customer->getId(), ['type' => $type, 'issueDate' => $date]))->getId();
+		$kinds = fn (?string $date): array => array_column($this->documents->check('alice', $id, $draft($date)), 'kind');
+		$lastYear = ($year - 1) . '-06-30';
+
+		self::assertSame([], $kinds(null));
+		self::assertSame([], $kinds($year . '-01-01'), 'nothing newer was issued');
+		self::assertSame(['future'], $kinds($day(1)));
+		self::assertSame(['year'], $kinds($lastYear));
+
+		// The numbers start again every year: only the same year counts
+		$number = $this->documents->finalize('alice', $id, $draft($lastYear))->getNumber();
+		self::assertSame([], $kinds(null));
+		self::assertSame(['year'], $kinds($lastYear));
+		$early = $draft(($year - 1) . '-01-03');
+		self::assertSame([
+			['kind' => 'year', 'date' => ($year - 1) . '-01-03'],
+			['kind' => 'before', 'date' => ($year - 1) . '-01-03', 'number' => $number, 'issued' => $lastYear],
+		], $this->documents->check('alice', $id, $early));
+		self::assertSame('final', $this->documents->finalize('alice', $id, $early)->getStatus());
+		self::assertSame([], $this->documents->check('alice', $id, $draft(($year - 1) . '-01-03', 'quote')));
+
+		// Numbers without a year run on over all years
+		Server::get(\OCA\Faktura\Service\NumberRangeService::class)->setPattern($id, 'invoice', 'R{NNNN}');
+		$this->documents->finalize('alice', $id, $draft($day(1)));
+		self::assertSame(['before'], $kinds(null));
+		self::assertSame(['year', 'before'], $kinds($lastYear));
+	}
 }

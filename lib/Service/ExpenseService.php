@@ -69,7 +69,7 @@ class ExpenseService {
 		return $this->expenses->search($companyId, $status, $year);
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -84,6 +84,8 @@ class ExpenseService {
 			}
 		}
 		$entry = $this->cash->entryOfExpense($companyId, $id);
+		$original = $expense->getStatus() === 'booked' && $expense->getReversesId() === null;
+		$reversal = $original ? $this->expenses->findReversalOf($companyId, $id) : null;
 		return [
 			'expense' => $expense, 'lines' => $this->lines->findByExpense($companyId, $id), 'fileName' => $fileName,
 			// Looked up each time: the other expense may have come or gone since the import
@@ -92,6 +94,9 @@ class ExpenseService {
 			'cashEntry' => $entry === null ? null : [
 				'number' => $entry->getNumber(), 'date' => $entry->getEntryDate(), 'closed' => $this->cash->isClosed($companyId, $entry->getEntryDate()),
 			],
+			'reversedBy' => $reversal === null ? null : ['id' => (int)$reversal->getId(), 'number' => $reversal->getNumber()],
+			// First day a reversal may have, null if it cannot be reversed (any more)
+			'reversibleFrom' => $original && $reversal === null ? self::reversibleFrom($expense, LocalDate::today($this->time)) : null,
 		];
 	}
 
@@ -272,8 +277,10 @@ class ExpenseService {
 
 	/**
 	 * Cancels a booked expense with a booked reversal (negative amounts),
-	 * dated on the given day (default today). The reason is required when the
-	 * expense is in the cash book.
+	 * dated on the given day: not before the receipt or the payment and not
+	 * in the future, see reversibleFrom(). Default: today,
+	 * in the cash book the first possible day while its month is open. The
+	 * reason is required when the expense is in the cash book.
 	 */
 	public function reverse(string $userId, int $companyId, int $id, ?string $date = null, ?string $reason = null): Expense {
 		$this->access->requireEditor($userId, $companyId);
@@ -283,9 +290,15 @@ class ExpenseService {
 		if ($date !== null && !self::isDate($date)) {
 			throw new ValidationException(['date' => 'Invalid date']);
 		}
-		$paidOn = substr((string)$original->getPaidOn(), 0, 10);
+		$from = self::reversibleFrom($original, $today);
+		if ($date !== null && $date < $from) {
+			throw new ValidationException(['date' => 'A reversal cannot be dated before the receipt date or the payment of the expense.']);
+		}
+		if ($date !== null && $date > $today) {
+			throw new ValidationException(['date' => 'Must not be in the future']);
+		}
 		// In the cash book the mistake is taken back on its own day, if that is still open
-		$date ??= $cashEntry !== null && !$this->cash->isClosed($companyId, $paidOn) ? $paidOn : $today;
+		$date ??= $cashEntry !== null && !$this->cash->isClosed($companyId, $from) ? $from : $today;
 		$this->numbers->prepare($companyId, 'expense', new DateTimeImmutable($today));
 		if ($cashEntry !== null) {
 			$this->cash->prepareReversal($cashEntry, $date, $reason);
@@ -337,6 +350,17 @@ class ExpenseService {
 			$this->cash->recordExpense($reversal, $lines, $userId, true, $reason);
 			return $reversal;
 		}, $this->db);
+	}
+
+	/**
+	 * First day a reversal may have: the later one of receipt date and
+	 * payment. A day in the future is no limit: a mistyped date has to be
+	 * reversed today as well, see Expense::taxDate().
+	 */
+	public static function reversibleFrom(Expense $original, string $today): string {
+		$days = array_filter([substr((string)$original->getReceiptDate(), 0, 10), substr((string)$original->getPaidOn(), 0, 10)],
+			static fn (string $day): bool => $day !== '' && $day <= $today);
+		return $days === [] ? $today : max($days);
 	}
 
 	private function reversible(int $companyId, int $id): Expense {
