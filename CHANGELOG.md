@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
+Thanks to @justus-kapst for most of the work in this release.
+
 Note for companies with cash-basis VAT: supplies to other EU countries (and in Germany also services to businesses there) now count in the VAT return by invoice date instead of payment date. Check those that were invoiced before this update and paid after it: they are only listed in the period of the invoice, whose return may already have been filed without them.
 
 ### Added
