@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Invoices, credit notes and quotes: "Download PDF" next to "Send by e-mail", in the "…" menu of the lists, and "Finalize and download" when finalizing. For documents that are not sent by e-mail from Faktura.
+
 ## [0.9.0] - 2026-12-24
 
 Thanks to @justus-kapst for most of the work in this release.
