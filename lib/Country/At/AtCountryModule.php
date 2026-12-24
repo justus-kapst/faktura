@@ -32,6 +32,8 @@ final class AtCountryModule extends AbstractCountryModule {
 		return 'AT';
 	}
 
+	protected const FORMER_RATES = ['5'];
+
 	protected function getAllVatRates(): array {
 		return [
 			new VatRate('standard', 'S', '20', 'Normalsteuersatz 20 %'),
@@ -94,6 +96,7 @@ final class AtCountryModule extends AbstractCountryModule {
 				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => '000',
+			'invoiceDateFields' => [],
 			'inputTaxField' => '060',
 			'payableField' => '095',
 		];

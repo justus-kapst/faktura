@@ -122,7 +122,7 @@ final class DatevWriter {
 	 *
 	 * @param array<string, string> $keys
 	 */
-	private static function taxKey(Booking $b, array $keys): string {
+	public static function taxKey(Booking $b, array $keys): string {
 		if ($b->taxType !== Booking::INPUT_TAX) {
 			return '';
 		}

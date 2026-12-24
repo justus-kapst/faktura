@@ -34,7 +34,7 @@ final class AccountingSettings {
 
 	private const DEFAULTS = [
 		'SKR03' => [
-			'debtors' => '10000', 'bank' => '1200', 'cash' => '1000', 'private' => '1800',
+			'debtors' => '10000', 'bank' => '1200', 'cash' => '1000', 'private' => '1800', 'fixed_assets' => '0490',
 			'private_deposit' => '1890', 'cash_transit' => '1360', 'cash_surplus' => '2709', 'cash_shortage' => '2309',
 			'revenue_19' => '8400', 'revenue_7' => '8300', 'revenue_ic_supply' => '8125', 'revenue_export' => '8120',
 			'revenue_rc_eu' => '8336', 'revenue_rc_domestic' => '8337', 'revenue_small_business' => '8195',
@@ -48,7 +48,7 @@ final class AccountingSettings {
 			'bu_input_19' => '9', 'bu_input_7' => '8',
 		],
 		'SKR04' => [
-			'debtors' => '10000', 'bank' => '1800', 'cash' => '1600', 'private' => '2100',
+			'debtors' => '10000', 'bank' => '1800', 'cash' => '1600', 'private' => '2100', 'fixed_assets' => '0690',
 			'private_deposit' => '2180', 'cash_transit' => '1460', 'cash_surplus' => '4839', 'cash_shortage' => '6969',
 			'revenue_19' => '4400', 'revenue_7' => '4300', 'revenue_ic_supply' => '4125', 'revenue_export' => '4120',
 			'revenue_rc_eu' => '4336', 'revenue_rc_domestic' => '4337', 'revenue_small_business' => '4185',

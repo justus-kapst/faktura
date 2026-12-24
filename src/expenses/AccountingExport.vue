@@ -66,6 +66,8 @@
 					</ul>
 				</NcNoteCard>
 
+				<LateRecords :late="preview?.late" />
+
 				<h3>{{ t('faktura', 'Settings') }}</h3>
 				<NcNoteCard type="warning">
 					{{ t('faktura', 'The default accounts are a suggestion. Please agree the accounts and tax keys with your tax advisor before the first export.') }}
@@ -207,6 +209,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import LateRecords from './LateRecords.vue'
 import { accountGroups, exportWarning } from '../accounting.js'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'

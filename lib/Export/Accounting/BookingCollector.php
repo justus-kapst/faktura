@@ -9,7 +9,10 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Export\Accounting;
 
+use OCA\Faktura\Asset\Depreciation;
 use OCA\Faktura\CashBook\CashTypes;
+use OCA\Faktura\Country\AbstractCountryModule;
+use OCA\Faktura\Db\AssetMapper;
 use OCA\Faktura\Db\BankAccountMapper;
 use OCA\Faktura\Db\CashBookMapper;
 use OCA\Faktura\Db\CashEntryMapper;
@@ -21,6 +24,7 @@ use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Service\PaidTaxes;
 
 /**
  * Turns the finalized documents, booked expenses and payments of a period
@@ -54,6 +58,8 @@ class BookingCollector {
 		private BankAccountMapper $bankAccounts,
 		private CashBookMapper $cashBooks,
 		private CashEntryMapper $cashEntries,
+		private AssetMapper $assets,
+		private PaidTaxes $paidTaxes,
 	) {
 	}
 
@@ -73,7 +79,8 @@ class BookingCollector {
 		$companyId = (int)$company->getId();
 
 		foreach ($this->taxes->findIssuedForExport($companyId, $from, $to) as $row) {
-			$case = self::revenueCase($row['category'], (string)($row['customer']['country_code'] ?? ''), $company);
+			// Documents are only exempt when they were issued as a small business, whatever the company is now
+			$case = $row['category'] === 'E' ? 'small_business' : self::revenueCase($row['category'], (string)($row['customer']['country_code'] ?? ''), $company);
 			$rate = ScaledDecimal::toString($row['rate_e6']);
 			$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', $rate) : 'revenue_' . $case;
 			if (!isset($accounts[$key])) {
@@ -88,16 +95,23 @@ class BookingCollector {
 			$bookings[] = new Booking(
 				kind: $row['type'], date: $row['date'], number: $row['number'],
 				account: $debtor($row['customer']), contraAccount: $accounts[$key],
-				debit: $row['type'] !== 'credit_note', amount: abs($gross), net: abs($row['base']), tax: abs($row['tax']),
+				// A negative line (discount) of an invoice goes the other way
+				debit: ($row['type'] !== 'credit_note') === ($gross > 0), amount: abs($gross), net: abs($row['base']), tax: abs($row['tax']),
 				rateE6: $row['rate_e6'], taxType: $row['tax'] !== 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, vatCase: $case,
 				text: (string)($row['customer']['name'] ?? ''), vatId: $vatId, reference: null, dueDate: $row['due_date'],
 				receipt: 'document:' . $row['document_id'],
 			);
 		}
 
-		$expenses = $this->expenses->findForExport($companyId, $from, $to);
+		$expenses = $this->expenses->findForInputTax($companyId, $from, $to);
 		$byExpense = $this->expenseLines->findByExpenses($companyId, array_map(fn ($e) => (int)$e->getId(), $expenses));
-		$small = (bool)$company->getSmallBusiness();
+		// Assets bought are written off in the asset register, not on the day of the purchase
+		$assetLines = [];
+		foreach ($this->assets->findByCompany($companyId) as $asset) {
+			if ($asset->getExpenseLineId() !== null && ($asset->getCategory() !== 'low_value_assets' || $asset->getMethod() !== Depreciation::IMMEDIATE)) {
+				$assetLines[$asset->getExpenseLineId()] = true;
+			}
+		}
 		$cashStart = $this->cashBooks->findOfCompany($companyId)?->getStartDate();
 		// Receipt and payment on different days, one of them since the cash book began
 		$viaTransit = static fn (Expense $e): bool => $cashStart !== null && $e->getPaymentMethod() === 'cash' && $e->getReversesId() === null
@@ -113,7 +127,7 @@ class BookingCollector {
 			foreach ($byExpense[$expense->getId()] ?? [] as $line) {
 				$net = $line->getNet();
 				$tax = $line->getTax();
-				$deductible = ExpenseCalculator::deductibleTax(abs($tax), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $small);
+				$deductible = ExpenseCalculator::deductibleTax(abs($tax), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $expense->getDeductibleTax() === 0);
 				if ($deductible > 0) {
 					$business = ExpenseCalculator::businessShare(abs($net), $line->getPrivatePercentE6()) + $deductible;
 					$taxType = Booking::INPUT_TAX;
@@ -136,7 +150,7 @@ class BookingCollector {
 				if ($business !== 0) {
 					$bookings[] = new Booking(
 						...$common,
-						kind: 'expense', account: $accounts[AccountingSettings::expenseKey($line->getCategory())],
+						kind: 'expense', account: (isset($assetLines[(int)$line->getId()]) ? $accounts['fixed_assets'] ?? null : null) ?? $accounts[AccountingSettings::expenseKey($line->getCategory())],
 						amount: $business, net: $business - ($taxType === Booking::INPUT_TAX ? $deductible : 0),
 						tax: $taxType === Booking::INPUT_TAX ? $deductible : 0, rateE6: $line->getVatRateE6(),
 						taxType: $taxType, vatCase: $case,
@@ -250,6 +264,17 @@ class BookingCollector {
 			);
 		}
 
+		// Paid more than invoiced: no VAT, stays open on the debtor until the tax advisor clears it
+		$excess = [];
+		foreach ($this->paidTaxes->between($companyId, $from, $to) as $t) {
+			if ($t['category'] === PaidTaxes::EXCESS) {
+				$excess[$t['number']] = ($excess[$t['number']] ?? 0) + $t['base'];
+			}
+		}
+		foreach (array_filter($excess) as $number => $amount) {
+			$warnings[] = ['code' => 'overpaid', 'document' => $number . ' (' . number_format($amount / 100, 2, ',', '.') . ' EUR)'];
+		}
+
 		usort($bookings, static fn (Booking $a, Booking $b) => [$a->date, self::order($a->kind), $a->number] <=> [$b->date, self::order($b->kind), $b->number]);
 		return ['bookings' => $bookings, 'warnings' => $warnings];
 	}
@@ -260,7 +285,12 @@ class BookingCollector {
 			'S' => 'standard',
 			'K' => 'ic_supply',
 			'G' => 'export',
-			'AE' => $buyerCountry === $company->getCountryCode() ? 'rc_domestic' : 'rc_eu',
+			'AE' => match (true) {
+				$buyerCountry === $company->getCountryCode() => 'rc_domestic',
+				// Germany has an account of its own for services outside the EU
+				$company->getCountryCode() === 'DE' && !AbstractCountryModule::isEuCountry($buyerCountry) => 'not_taxable',
+				default => 'rc_eu',
+			},
 			'E' => $company->getSmallBusiness() ? 'small_business' : 'exempt',
 			'O' => 'not_taxable',
 			'Z' => 'zero_rate',

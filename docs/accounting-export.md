@@ -18,7 +18,7 @@ to the audit log with its SHA-256.
 |---|---|
 | Finalized invoice | debtors (Soll) to the revenue account of each VAT line (rate or VAT case) |
 | Finalized credit note | the same, Haben on the debtor side |
-| Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; reversals with the opposite sign |
+| Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; purchases taken into the asset register to the fixed assets account (Germany); reversals with the opposite sign |
 | Payment received | bank or cash to debtors (credit-note refunds the other way round); payments with a bank account (bank import, chosen on a manual payment, or the account a direct debit file collects to) use the G/L account of that bank account if one is set (Bank → Bank accounts) |
 | Cash income without an invoice (cash book) | cash to the revenue account, one booking per VAT rate; no debtor |
 | Other cash book entry made by hand, cash difference | cash to private deposits, private withdrawals, cash in transit (from/to the bank) or cash surplus/shortage; only with a [cash book](cash-book.md) |
@@ -32,6 +32,19 @@ the same transit account.
 
 Dates: invoices by issue date, expenses by receipt date (reversals by their
 date), payments by payment date, the same as the VAT return.
+
+Lines of a document with a negative total (a discount at another VAT rate)
+are booked on the other side. The VAT treatment is that of the day the
+document was issued or the expense booked, also when the company became or
+stopped being a small business since.
+
+A payment is always booked in full against the customer. If it exceeds the
+invoice, the excess has no VAT, stays open on the debtor account and is
+reported as a warning (`overpaid`).
+
+Entries dated in a period but booked after the last export of that whole
+period are listed in the export view and in the VAT return view. The time of
+the export comes from the audit log. Payments deleted since are not listed.
 
 Customers are booked on **one collective debtor account** by default. With
 "Personal debtor account per customer" each customer is booked on their own
@@ -67,6 +80,17 @@ The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
 one account per key: money accounts, revenue per rate and per VAT case
 (intra-community supply, export, EU services, domestic reverse charge, small
 business, exempt, German zero rate, not taxable) and one expense account per category.
+"Fixed assets" (default SKR03 0490, SKR04 0690) takes purchases that are in
+the asset register; their depreciation is not exported, the tax advisor books
+it from the register. Low-value assets written off at once stay on the
+account of their category. A purchase that is not in the register yet goes to
+the account of its category, so enter it before the export. In Austria there
+is no such key: the account of the category is used.
+
+Germany: reverse charge services go to "EU services" for customers in the
+EU, to "not taxable" (8338 / 4338) for customers outside (Northern Ireland
+counts as outside, it belongs to the EU for goods only).
+
 Switching the chart resets the accounts to its defaults. Only owners can
 change the settings.
 
@@ -80,7 +104,8 @@ change the settings.
 - Windows-1252, `;`, texts in quotes, 125 columns, Belegdatum as TTMM.
 - Revenue accounts are expected to be automatic accounts, so revenue lines
   carry no BU-Schlüssel. Expense lines with input tax get the configured key
-  (default 9 for 19 %, 8 for 7 %).
+  (default 9 for 19 %, 8 for 7 %). Input tax at another rate has no key and is
+  reported as a warning (`no_tax_key`).
 - EU VAT ID of the buyer in column "EU-Mitgliedstaat u. UStID" for
   intra-community supplies and EU services.
 - Batches are not locked (Festschreibung 0).

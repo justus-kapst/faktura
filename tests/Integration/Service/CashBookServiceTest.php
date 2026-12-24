@@ -890,6 +890,18 @@ final class CashBookServiceTest extends TestCase {
 		self::assertSame([], $this->book->incomeByMonth(self::USER, $this->companyId, $this->m0 . '-01'));
 	}
 
+	public function testSmallBusinessIsWarnedBeforeTheSchemeEnds(): void {
+		Server::get(CompanyService::class)->update(self::USER, $this->companyId, ['name' => 'Klein', 'countryCode' => 'DE', 'smallBusiness' => true]);
+		$this->start('0', $this->today);
+		$sell = fn (string $amount) => $this->book->add(self::USER, $this->companyId, ['type' => 'income', 'amount' => $amount, 'text' => 'Verkauf', 'date' => $this->today]);
+		$sell('25000');
+		self::assertSame(['ok', false], [$this->month()['smallBusiness']['level'], $this->month()['smallBusiness']['endsNextYear']]);
+		$sell('0.01');
+		self::assertSame(['warning', true], [$this->month()['smallBusiness']['level'], $this->month()['smallBusiness']['endsNextYear']]);
+		$sell('75000');
+		self::assertSame('exceeded', $this->month()['smallBusiness']['level']);
+	}
+
 	/** The server runs in UTC, the business does not: 23:30 UTC on 31 December is the new year. */
 	public function testNewYearBeginsAtLocalMidnight(): void {
 		foreach (['2026-12-31 22:59:59' => '2026-12-31', '2026-12-31 23:00:00' => '2027-01-01', '2026-06-30 21:59:59' => '2026-06-30', '2026-06-30 22:00:00' => '2026-07-01'] as $utc => $day) {

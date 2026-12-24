@@ -85,11 +85,15 @@ interface CountryModule {
 	 * @return array{kmRateCents: int, perDiemCents: int, note: string}
 	 *                                                                  perDiemCents is the computed allowance for the whole trip
 	 */
+	/** @return list<string> domestic VAT rates in percent, today's and recent former ones */
+	public function getKnownVatRates(): array;
+
 	/**
 	 * Advance VAT return form (AT: U 30, DE: UStVA): fields in form order
-	 * and the special fields. Labels carry the field number.
+	 * and the special fields. Labels carry the field number. The
+	 * invoiceDateFields follow the invoice date also with cash basis.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, inputTaxField: string, payableField: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string}
 	 */
 	public function getVatReturnForm(): array;
 

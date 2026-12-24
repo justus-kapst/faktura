@@ -104,4 +104,17 @@ final class CountryModuleTest extends TestCase {
 		self::assertSame([], $at->checkInvoice(InvoiceFixtures::crossBorder('G', $big)));
 		self::assertSame([], (new DeCountryModule())->checkInvoice(InvoiceFixtures::invoice('invoice', $big)));
 	}
+
+	public function testReverseChargeFieldDependsOnTheCustomersCountry(): void {
+		$de = new DeCountryModule();
+		self::assertSame(['60', '21', '45', '45'], array_map(static fn (string $c): ?string => $de->getVatReturnField('AE', 0, $c), ['DE', 'FR', 'CH', 'GB']));
+		self::assertArrayHasKey('45', $de->getVatReturnForm()['fields']);
+		$at = new AtCountryModule();
+		self::assertNull($at->getVatReturnField('AE', 0, 'CH'));
+	}
+
+	public function testKnownRatesIncludeFormerOnes(): void {
+		self::assertSame(['19', '7', '16', '5'], (new DeCountryModule())->getKnownVatRates());
+		self::assertSame(['20', '13', '10', '4.9', '5'], (new AtCountryModule())->getKnownVatRates());
+	}
 }
