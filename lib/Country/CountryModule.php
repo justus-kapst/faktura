@@ -94,7 +94,7 @@ interface CountryModule {
 	 * and the special fields. Labels carry the field number. The
 	 * invoiceDateFields follow the invoice date also with cash basis.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string}
 	 */
 	public function getVatReturnForm(): array;
 

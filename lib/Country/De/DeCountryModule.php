@@ -68,6 +68,8 @@ final class DeCountryModule extends AbstractCountryModule {
 				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => null,
+			// The UStVA accepts negative tax bases
+			'correctionField' => null,
 			// § 18b UStG: by the invoice, not by the payment
 			'invoiceDateFields' => ['41', '21'],
 			'inputTaxField' => '66',

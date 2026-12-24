@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - "Copy to a new draft" for invoices and quotes, in the lists and in the document. Dates are not copied.
 - New customers can be created directly in an invoice or quote.
 - Order confirmations and delivery notes, in the new view "Orders" and from a quote. An invoice can be made from both. Delivery notes show no prices.
-- Down payment invoices from a quote or an order confirmation. The final invoice deducts paid down payments per VAT rate, and Faktura says which ones are not deducted and why. The VAT of a down payment is due when it is paid, also with accrual taxation.
+- Down payment invoices from a quote or an order confirmation. The final invoice deducts paid down payments per VAT rate and names their VAT, and Faktura says which ones are not deducted and why. The VAT of a down payment is due when it is paid, also with accrual taxation.
 - Cash discount (Skonto): percentage and days per invoice, with a default in the company settings. It is printed on the PDF and part of the e-invoices. A payment with the discount deducted closes the invoice, by hand or in the bank matching; turnover, VAT and the booking export are reduced by it.
 - Bank: a debit can be recorded as an expense, either a new draft with the data of the bank or one that is already there. Without an earlier receipt of the supplier the draft has 0 % VAT, so no input tax is claimed by accident.
 - Import of customers and articles from a CSV file, with column mapping and a check before anything is saved. What is already there is not created twice.
@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Company settings: after saving with missing fields, the view moves to the first of them.
 - The counters in the navigation are shown right away, not only after a click on the entry.
 - Customers, articles and vehicles: the edit dialog no longer moves the cursor to the first field when you are already typing in another one.
+- Austria, advance VAT return: if discounts and credit notes exceed the turnover of a tax rate, the field shows 0 and the VAT goes to KZ 090, as the form requires. Before, Faktura showed a negative tax base.
 - Expenses: wrong fields are named in plain words, and the right line is marked if there is one without an amount above it.
 - Payments: the suggested amount uses the decimal separator of the language.
 - Long customer names no longer push the amounts out of view; the tax column of the advance VAT return is visible again.

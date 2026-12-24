@@ -92,10 +92,13 @@ final class AtCountryModule extends AbstractCountryModule {
 				'029' => 'KZ 029 Ermäßigter Steuersatz 10 %',
 				'006' => 'KZ 006 Ermäßigter Steuersatz 13 %',
 				'124' => 'KZ 124 Ermäßigter Steuersatz 4,9 %',
+				'090' => 'KZ 090 Sonstige Berichtigungen (Minderungen über den Umsatz des Steuersatzes hinaus)',
 				'060' => 'KZ 060 Gesamtbetrag der Vorsteuern',
 				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => '000',
+			// Tax bases cannot be negative (BMF: Entgeltsänderungen in der Umsatzsteuervoranmeldung)
+			'correctionField' => '090',
 			// Art. 21 Abs. 11 UStG, UStR 2000 Rz 4226: by the invoice, not by the payment
 			'invoiceDateFields' => ['017'],
 			'inputTaxField' => '060',

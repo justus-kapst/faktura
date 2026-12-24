@@ -14,6 +14,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AssetService;
+use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
@@ -26,9 +27,10 @@ use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-/** VAT return, yearly summary and booking export of a company tell the same story (Germany, last test Austria). */
+/** VAT return, yearly summary and booking export of a company tell the same story (Germany, some tests Austria). */
 final class ReportsAgreementTest extends TestCase {
 	private const USER = 'faktura-reports-test';
 
@@ -232,6 +234,95 @@ final class ReportsAgreementTest extends TestCase {
 		$payments->add(self::USER, $this->companyId, (int)$final->getId(), ['amount' => '982.80', 'paidOn' => $this->today]);
 		$s = $this->summary();
 		self::assertSame([140400, 20400], [$s['income']['gross'], $s['income']['tax']]);
+	}
+
+	/** @return iterable<string, array{string, bool}> */
+	public static function countriesAndMethods(): iterable {
+		foreach (['AT', 'DE'] as $country) {
+			yield "$country by invoice" => [$country, false];
+			yield "$country by payment" => [$country, true];
+		}
+	}
+
+	/**
+	 * One order from the quote to the bank statement, over four months:
+	 * down payment issued in September and paid in October, final invoice in
+	 * November, paid with cash discount in December through a bank import.
+	 */
+	#[DataProvider('countriesAndMethods')]
+	public function testOrderOverSeveralMonths(string $country, bool $cashBasis): void {
+		$at = $country === 'AT';
+		$this->change(static function ($c) use ($at, $cashBasis): void {
+			$c->setVatCashBasis($cashBasis);
+			if ($at) {
+				$c->setCountryCode('AT');
+				$c->setVatId('ATU12345678');
+				$c->setAccountingSettings(null);
+			}
+		});
+		$documents = Server::get(DocumentService::class);
+		$bank = Server::get(BankImportService::class);
+		$finalize = fn (Document $d, array $changes): Document => $documents->finalize(self::USER, $this->companyId, (int)$documents->update(self::USER, $this->companyId, (int)$d->getId(),
+			$changes + DocumentService::copyInput($d, $documents->get(self::USER, $this->companyId, (int)$d->getId())['lines']))->getId());
+		$camt = static fn (string $amount, string $date, string $text): string => '<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>'
+			. '<GrpHdr><MsgId>1</MsgId><CreDtTm>2026-12-09T00:00:00</CreDtTm></GrpHdr><Stmt><Id>1</Id><Acct><Id><IBAN>AT611904300234573201</IBAN></Id></Acct>'
+			. "<Ntry><Amt Ccy=\"EUR\">$amount</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>$date</Dt></BookgDt><AcctSvcrRef>$date</AcctSvcrRef><BkTxCd/>"
+			. "<NtryDtls><TxDtls><RltdPties><Dbtr><Nm>Kunde $country</Nm></Dbtr></RltdPties><RmtInf><Ustrd>$text</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry></Stmt></BkToCstmrStmt></Document>";
+		$pay = function (Document $d, string $amount, string $date) use ($bank, $camt, $documents): void {
+			$bank->import(self::USER, $this->companyId, "$date.xml", $camt($amount, $date, 'Rechnung ' . $d->getNumber()));
+			self::assertSame([], $bank->entries(self::USER, $this->companyId, 'open'), 'booked without a question');
+			$paid = $documents->get(self::USER, $this->companyId, (int)$d->getId())['document'];
+			self::assertSame(['paid', $d->getGrossTotal()], [$paid->getPaymentStatus(), $paid->getPaidTotal()]);
+		};
+
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $this->customer($country), 'lines' => [
+			['name' => 'Arbeit', 'quantity' => '100', 'unitCode' => 'HUR', 'unitPrice' => '100', 'vatRateKey' => 'standard'],
+			['name' => 'Buch', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => $at ? 'reduced_10' : 'reduced_7'],
+		]]);
+		$order = $documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'order_confirmation');
+		$down = $finalize($documents->downPayment(self::USER, $this->companyId, (int)$order->getId(), ['percent' => '30']), ['issueDate' => '2026-09-10']);
+		$pay($down, $at ? '3930.00' : '3891.00', '2026-10-05');
+		$draft = $documents->derive(self::USER, $this->companyId, (int)$order->getId(), 'invoice');
+		$final = $finalize($draft, ['issueDate' => '2026-11-20', 'discountPercent' => '3', 'discountDays' => '14']);
+		self::assertSame($at ? 917000 : 907900, $final->getGrossTotal());
+		$pay($final, $at ? '8894.90' : '8806.63', '2026-12-02');
+
+		self::assertSame($at ? 'Erhalten: 3.000,00 € netto + 20 % USt 600,00 € = 3.600,00 €' : 'Erhalten: 3.000,00 € netto + 19 % USt 570,00 € = 3.570,00 €',
+			$documents->get(self::USER, $this->companyId, (int)$final->getId())['lines'][2]->getDescription());
+
+		// 000 and the VAT to pay, then the two rates. Net 11,000 less 3 % of the final invoice (210 + 21).
+		$vat = [];
+		$export = [];
+		foreach (['09', '10', '11', '12'] as $month) {
+			$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, 2026, $month);
+			$f = array_column($r['fields'], null, 'key');
+			$vat[$month] = [$r['payable'], $f[$at ? '022' : '81']['base'] ?? 0, $f[$at ? '029' : '86']['base'] ?? 0, $f['000']['base'] ?? 0, $f['090']['tax'] ?? 0];
+			$content = mb_convert_encoding((string)Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, $at ? 'rzl' : 'datev', 2026, $month)['content'], 'UTF-8', 'Windows-1252');
+			// Balance per account of the customer and of the revenue
+			$cents = static fn (string $n): int => (int)round(100 * (float)str_replace(',', '.', $n));
+			foreach (explode("\r\n", rtrim($content)) as $line) {
+				$c = str_getcsv($line, ';', '"', '');
+				if ($at && isset($c[7])) {
+					$export[$c[0]] = ($export[$c[0]] ?? 0) + $cents($c[6]) - $cents($c[7]);
+				} elseif (!$at && in_array($c[1] ?? '', ['S', 'H'], true)) {
+					$amount = $c[1] === 'S' ? $cents($c[0]) : -$cents($c[0]);
+					$export[$c[6]] = ($export[$c[6]] ?? 0) + $amount;
+					$export[$c[7]] = ($export[$c[7]] ?? 0) - $amount;
+				}
+			}
+		}
+		self::assertSame(match (true) {
+			$at && !$cashBasis => ['09' => [0, 0, 0, 0, 0], '10' => [63000, 300000, 30000, 330000, 0], '11' => [147000, 700000, 70000, 770000, 0], '12' => [-4410, 0, 0, 0, -4410]],
+			$at => ['09' => [0, 0, 0, 0, 0], '10' => [63000, 300000, 30000, 330000, 0], '11' => [0, 0, 0, 0, 0], '12' => [142590, 679000, 67900, 746900, 0]],
+			!$cashBasis => ['09' => [0, 0, 0, 0, 0], '10' => [59100, 300000, 30000, 0, 0], '11' => [137900, 700000, 70000, 0, 0], '12' => [-4137, -21000, -2100, 0, 0]],
+			default => ['09' => [0, 0, 0, 0, 0], '10' => [59100, 300000, 30000, 0, 0], '11' => [0, 0, 0, 0, 0], '12' => [133763, 679000, 67900, 0, 0]],
+		}, $vat);
+
+		// The year has the VAT of the four returns, and the account of the customer is even
+		$income = $this->summary()['income'];
+		self::assertSame([1076900, array_sum(array_column($vat, 0))], [$income['net'], $income['tax']]);
+		self::assertSame($at ? [0, 1282490, -979000, -97900] : [0, 1269763, -979000 - 186010, -97900 - 6853],
+			$at ? [$export['20000'], $export['2800'], $export['4000'], $export['4010']] : [$export['10000'], $export['1200'], $export['8400'], $export['8300']]);
 	}
 
 	public function testDeliveryNoteHasNoAmounts(): void {

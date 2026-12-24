@@ -13,8 +13,10 @@ use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\EInvoice\Formatter;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Validation\Validator;
@@ -91,8 +93,21 @@ class DownPayments {
 			$name = $en
 				? sprintf('Less down payment, invoice %s of %s', $invoice->getNumber(), $date->format('Y-m-d'))
 				: sprintf('Abzüglich Anzahlung, Rechnung %s vom %s', $invoice->getNumber(), $date->format('d.m.Y'));
+			// The law asks for the amounts received and the VAT on them, so the VAT is named once per rate
+			$taxes = [];
+			foreach ($this->taxes->findByDocument($invoice->getCompanyId(), (int)$invoice->getId()) as $t) {
+				$taxes[$t->getVatCategory() . '|' . $t->getVatRateE6()] = $t;
+			}
+			$f = new Formatter($en ? 'en' : 'de');
 			foreach ($this->lines->findByDocument($invoice->getCompanyId(), (int)$invoice->getId()) as $line) {
-				$result[] = ['name' => $name, 'quantity' => '1', 'unitCode' => 'C62', 'vatRateKey' => $line->getVatRateKey(),
+				$key = $line->getVatCategory() . '|' . $line->getVatRateE6();
+				$t = $taxes[$key] ?? null;
+				unset($taxes[$key]);
+				$money = static fn (int $cents): string => $f->money(Money::ofMinor($cents, $invoice->getCurrency()));
+				$description = $t === null || $t->getTaxAmount() === 0 ? null : sprintf(
+					$en ? 'Received: %s net + %s VAT %s = %s' : 'Erhalten: %s netto + %s USt %s = %s',
+					$money($t->getBaseAmount()), $f->percent(ScaledDecimal::toString((int)$line->getVatRateE6())), $money($t->getTaxAmount()), $money($t->getBaseAmount() + $t->getTaxAmount()));
+				$result[] = ['name' => $name, 'description' => $description, 'quantity' => '1', 'unitCode' => 'C62', 'vatRateKey' => $line->getVatRateKey(),
 					'unitPrice' => self::decimal(-$line->getNetAmount()), 'deductsDocumentId' => $invoice->getId()];
 			}
 		}

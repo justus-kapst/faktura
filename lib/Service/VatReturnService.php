@@ -105,6 +105,19 @@ class VatReturnService {
 			}
 		}
 
+		if ($form['correctionField'] !== null) {
+			// More discounts and credit notes than turnover at one rate: the field is 0 and only the VAT is corrected
+			foreach (array_keys($fields) as $key) {
+				if ((string)$key !== $form['totalField'] && $fields[$key]['base'] < 0) {
+					$fields[$form['correctionField']]['tax'] += $fields[$key]['tax'];
+					if ($form['totalField'] !== null) {
+						$fields[$form['totalField']]['base'] -= $fields[$key]['base'];
+					}
+					$fields[$key]['base'] = $fields[$key]['tax'] = 0;
+				}
+			}
+		}
+
 		$until = date('Y-m-d', (int)strtotime($to . ' -1 day'));
 		$inputTax = 0;
 		$expenseCount = 0;
