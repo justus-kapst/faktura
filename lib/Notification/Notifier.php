@@ -57,6 +57,12 @@ class Notifier implements INotifier {
 				$notification->setParsedSubject($l->n('%n new receipt from "%s" is waiting as a draft', '%n new receipts from "%s" are waiting as drafts', $count, [(string)($params['source'] ?? '')]));
 				$notification->setLink($page . '#/expenses');
 				break;
+			case 'inbox_item_failed':
+				$count = (int)($params['count'] ?? 0);
+				$notification->setParsedSubject($l->n('%n receipt from "%s" could not be imported', '%n receipts from "%s" could not be imported', $count, [(string)($params['source'] ?? '')]));
+				$notification->setParsedMessage($l->t('The history under Company settings > Receipt inbox says why. Please add the receipt by hand or start the check again there.'));
+				$notification->setLink($page . '#/settings/inbox');
+				break;
 			case 'inbox_failed':
 				$notification->setParsedSubject($l->t('The receipt inbox "%s" cannot be checked', [(string)($params['source'] ?? '')]));
 				$notification->setParsedMessage($l->t('See Company settings > Receipt inbox for details.'));
@@ -147,8 +153,13 @@ class Notifier implements INotifier {
 				$notification->setParsedSubject($l->n('%n payment reminder sent automatically', '%n payment reminders sent automatically', (int)($params['sent'] ?? 0))
 					. ($failed > 0 ? ', ' . $l->n('%n could not be sent', '%n could not be sent', $failed) : ''));
 				$notification->setParsedMessage($attention > 0
-					? $l->n('Company "%s". %n invoice needs a look (no e-mail address or last reminder not sent).', 'Company "%s". %n invoices need a look (no e-mail address or last reminder not sent).', $attention, [(string)($params['company'] ?? '')])
+					? $l->n('Company "%s". %n invoice needs a look (no e-mail address, last reminder not sent or a payment to assign).', 'Company "%s". %n invoices need a look (no e-mail address, last reminder not sent or a payment to assign).', $attention, [(string)($params['company'] ?? '')])
 					: $l->t('Company "%s". The letters are in your files under Mahnungen.', [(string)($params['company'] ?? '')]));
+				$notification->setLink($page . '#/dunning');
+				break;
+			case 'dunning_auto_payment':
+				$notification->setParsedSubject($l->n('%n overdue invoice is not reminded: a bank payment may belong to it', '%n overdue invoices are not reminded: bank payments may belong to them', (int)($params['count'] ?? 0)));
+				$notification->setParsedMessage($l->t('Company "%s". Overdue shows the payment. Please assign it in the bank view, or ignore it there if it has nothing to do with an invoice.', [(string)($params['company'] ?? '')]));
 				$notification->setLink($page . '#/dunning');
 				break;
 			case 'dunning_auto_held':

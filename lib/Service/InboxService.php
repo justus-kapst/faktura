@@ -233,10 +233,10 @@ class InboxService {
 			$this->access->requireEditor($source->getUserId(), $source->getCompanyId());
 			$s = InboxSettings::normalize($source->getType(), $source->settingsArray());
 			if ($source->getType() === 'imap') {
-				[$result, $newState] = $this->mailbox->run($source, $s, $this->password($source), $source->stateArray(), fn (MailHeaders $m) => $this->note($source, $m));
+				$newState = $this->mailbox->run($source, $s, $this->password($source), $source->stateArray(), fn (MailHeaders $m) => $this->note($source, $m), $result);
 				$state = json_encode($newState, JSON_THROW_ON_ERROR);
 			} else {
-				$result = $this->folder->run($source, $s);
+				$this->folder->run($source, $s, $result);
 			}
 		} catch (ImapException $e) {
 			[$error, $kind] = [$e->getMessage(), $e->kind()];
@@ -267,6 +267,16 @@ class InboxService {
 					->setDateTime(new \DateTime('@' . $this->time->getTime()))
 					->setObject('inbox_run', $source->getId() . '-' . $this->time->getTime())
 					->setSubject('inbox_imported', ['count' => $result->imported, 'source' => $source->getName(), 'company' => $source->getCompanyId()]);
+				$this->notifications->notify($n);
+			}
+			// Each failed file is counted by one run only
+			if ($result->failed > 0) {
+				$n = $this->notifications->createNotification();
+				$n->setApp(Application::APP_ID)
+					->setUser($source->getUserId())
+					->setDateTime(new \DateTime('@' . $this->time->getTime()))
+					->setObject('inbox_run_failed', $source->getId() . '-' . $this->time->getTime())
+					->setSubject('inbox_item_failed', ['count' => $result->failed, 'source' => $source->getName(), 'company' => $source->getCompanyId()]);
 				$this->notifications->notify($n);
 			}
 			// Only when a working source starts failing, not on every run

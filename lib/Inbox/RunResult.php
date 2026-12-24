@@ -15,6 +15,8 @@ final class RunResult {
 	public int $failed = 0;
 	/** more mails or files were waiting than one run takes */
 	public bool $more = false;
+	/** an attachment is still claimed by another run */
+	public bool $blocked = false;
 	/** @var list<int> ids of the drafts created */
 	public array $expenseIds = [];
 

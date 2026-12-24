@@ -38,6 +38,10 @@
 
 		<NcLoadingIcon v-if="loading" :size="32" class="expense-editor__loading" />
 		<div v-else class="expense-editor__content">
+			<NcNoteCard
+				v-if="duplicate"
+				type="warning"
+				:text="t('faktura', 'Another expense with this supplier and receipt number exists. Please check before booking whether this receipt was entered twice.')" />
 			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
 			<NcNoteCard
 				v-if="expense?.fixedCostId && expense.status === 'draft' && (!expense.fileId || expense.fixedCostState !== 'missing')"
@@ -409,6 +413,8 @@ function preview(line) {
 const cashEntry = ref(null)
 const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10) }, confirm.value?.date ?? ''))
 
+/** the server found another expense with the same receipt number */
+const duplicate = ref(false)
 const loadedLines = ref('')
 const dirtyLines = computed(() => JSON.stringify([form.value.lines, form.value.amountsAreGross]) !== loadedLines.value)
 
@@ -427,6 +433,7 @@ function fill(data) {
 	expense.value = data.expense
 	serverLines.value = data.lines ?? []
 	fileName.value = data.fileName
+	duplicate.value = !!data.duplicate
 	cashEntry.value = data.cashEntry ?? null
 	const e = data.expense
 	form.value = {

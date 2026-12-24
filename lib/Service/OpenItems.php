@@ -1,0 +1,65 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Service;
+
+use OCA\Faktura\Db\BankEntryMapper;
+use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\SepaMandateMapper;
+use OCA\Faktura\Money\Money;
+use OCA\Faktura\Payment\Matching\OpenItem;
+use OCA\Faktura\Payment\Sepa\MandateState;
+
+/**
+ * Unpaid documents as the payment matcher sees them: the same for the bank
+ * view and for the reminders, so both find the same payments.
+ */
+class OpenItems {
+	public function __construct(
+		private DocumentMapper $documents,
+		private BankEntryMapper $entries,
+		private SepaMandateMapper $mandates,
+	) {
+	}
+
+	/**
+	 * @param list<Document>|null $documents null: all unpaid documents of the company
+	 * @return array<int, OpenItem> keyed by document id
+	 */
+	public function find(int $companyId, ?array $documents = null): array {
+		$ibans = $this->entries->knownIbansByCustomer($companyId);
+		foreach ($this->mandates->findAllInCompany($companyId, 5000) as $mandate) {
+			if ($mandate->getStatus() === MandateState::STATUS_ACTIVE) {
+				$ibans[$mandate->getCustomerId()][] = $mandate->getDebtorIban();
+			}
+		}
+		$items = [];
+		foreach ($documents ?? $this->documents->findUnpaid($companyId) as $document) {
+			if (PaymentService::openAmount($document) <= 0 || $document->getNumber() === null) {
+				continue;
+			}
+			$items[(int)$document->getId()] = self::of($document, $ibans[(int)$document->getCustomerId()] ?? []);
+		}
+		return $items;
+	}
+
+	/** @param list<string> $ibans known IBANs of the customer */
+	public static function of(Document $document, array $ibans = []): OpenItem {
+		$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
+		return new OpenItem(
+			documentId: (int)$document->getId(),
+			documentNumber: (string)$document->getNumber(),
+			// confirm() books on fully paid documents too (overpayment); the matcher needs a positive amount
+			openAmount: Money::ofMinor(max(1, PaymentService::openAmount($document)), $document->getCurrency()),
+			type: $document->getType() === 'credit_note' ? OpenItem::TYPE_CREDIT_NOTE : OpenItem::TYPE_INVOICE,
+			customerNames: array_values(array_filter([$snapshot['name'] ?? null, $snapshot['contact_name'] ?? null])),
+			customerIbans: array_values(array_unique($ibans)),
+			dueDate: $document->getDueDate() !== null ? substr($document->getDueDate(), 0, 10) : null,
+		);
+	}
+}

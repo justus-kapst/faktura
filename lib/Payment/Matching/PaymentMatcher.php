@@ -41,6 +41,15 @@ final class PaymentMatcher {
 
 	private const SEP = '[\s\-_\/.:#]*';
 
+	/** @var array<string, array{0: string, 1: list<string>}> parts of the customer names seen so far: the bank view compares thousands of pairs */
+	private array $nameParts = [];
+
+	/** @var array<string, string> normalized IBANs of the customers seen so far */
+	private array $ibans = [];
+
+	/** @var array<string, array{0: string, 1: string, 2: ?string}|null> patterns of the document numbers seen so far, see numberPatterns() */
+	private array $numberPatterns = [];
+
 	public function __construct(
 		private readonly int $autoThreshold = 80,
 		private readonly int $suggestThreshold = 30,
@@ -57,6 +66,8 @@ final class PaymentMatcher {
 		$incoming = $tx->isIncoming();
 		$paid = $incoming ? $tx->amount : $tx->amount->negated();
 		$text = implode(' ', array_filter([$tx->remittanceInfo, $tx->creditorReference, $tx->endToEndId]));
+
+		$payer = $tx->counterpartyName !== null ? self::nameParts($tx->counterpartyName) : null;
 
 		$proposals = [];
 		$numberHits = [];
@@ -89,7 +100,7 @@ final class PaymentMatcher {
 				$reasons[] = 'amount_over';
 			}
 
-			[$partyScore, $partyReasons] = $this->partyScore($tx, $item);
+			[$partyScore, $partyReasons] = $this->partyScore($tx, $payer, $item, $this->suggestThreshold - $score);
 			$score += $partyScore;
 			$reasons = array_merge($reasons, $partyReasons);
 
@@ -97,17 +108,19 @@ final class PaymentMatcher {
 			if ($reasons === ['amount_exact'] || $reasons === ['amount_partial'] || $reasons === ['amount_over']) {
 				$score = min($score, $this->suggestThreshold);
 			}
+			if ($score < $this->suggestThreshold) {
+				continue;
+			}
 
 			$allocated = $cmp <= 0 ? $paid : $item->openAmount;
 			$proposals[] = new MatchProposal([new Allocation($item, $allocated)], min(100, $score), $reasons);
 		}
 
-		$combined = $this->combinedProposal($tx, $paid, $numberHits);
+		$combined = $this->combinedProposal($tx, $payer, $paid, $numberHits);
 		if ($combined !== null) {
 			$proposals[] = $combined;
 		}
 
-		$proposals = array_values(array_filter($proposals, fn (MatchProposal $p) => $p->score >= $this->suggestThreshold));
 		usort($proposals, static fn (MatchProposal $a, MatchProposal $b) => $b->score <=> $a->score);
 
 		if ($proposals === []) {
@@ -136,9 +149,10 @@ final class PaymentMatcher {
 	 * One transfer paying several invoices whose numbers all appear in the
 	 * remittance text and whose open amounts add up exactly.
 	 *
+	 * @param array{0: string, 1: list<string>}|null $payer
 	 * @param list<OpenItem> $hits
 	 */
-	private function combinedProposal(BankTransaction $tx, Money $paid, array $hits): ?MatchProposal {
+	private function combinedProposal(BankTransaction $tx, ?array $payer, Money $paid, array $hits): ?MatchProposal {
 		if (count($hits) < 2 || count($hits) > self::MAX_COMBINED) {
 			return null;
 		}
@@ -151,7 +165,7 @@ final class PaymentMatcher {
 		}
 		$score = 50 + 35;
 		$reasons = ['number', 'amount_exact', 'combined'];
-		[$partyScore, $partyReasons] = $this->partyScore($tx, $hits[0]);
+		[$partyScore, $partyReasons] = $this->partyScore($tx, $payer, $hits[0], 0);
 		$score += $partyScore;
 		$reasons = array_merge($reasons, $partyReasons);
 		return new MatchProposal(
@@ -161,24 +175,30 @@ final class PaymentMatcher {
 		);
 	}
 
-	/** @return array{0: int, 1: list<string>} */
-	private function partyScore(BankTransaction $tx, OpenItem $item): array {
+	/**
+	 * @param array{0: string, 1: list<string>}|null $payer
+	 * @param int $needed points still missing for a suggestion; names that cannot give them are not compared in full
+	 * @return array{0: int, 1: list<string>}
+	 */
+	private function partyScore(BankTransaction $tx, ?array $payer, OpenItem $item, int $needed): array {
 		$score = 0;
 		$reasons = [];
-		if ($tx->counterpartyIban !== null) {
+		if ($tx->counterpartyIban !== null && $item->customerIbans !== []) {
 			$iban = self::normalizeIban($tx->counterpartyIban);
 			foreach ($item->customerIbans as $known) {
-				if (self::normalizeIban($known) === $iban) {
+				if (($this->ibans[$known] ??= self::normalizeIban($known)) === $iban) {
 					$score += 25;
 					$reasons[] = 'iban';
 					break;
 				}
 			}
 		}
-		if ($tx->counterpartyName !== null) {
+		$needed -= $score;
+		if ($payer !== null && $needed <= 20) {
+			$min = $needed > 10 ? 0.9 : 0.7;
 			$best = 0.0;
 			foreach ($item->customerNames as $name) {
-				$best = max($best, self::nameSimilarity($tx->counterpartyName, $name));
+				$best = max($best, self::similarity($payer, $this->nameParts[$name] ??= self::nameParts($name), $min));
 			}
 			if ($best >= 0.9) {
 				$score += 20;
@@ -199,27 +219,33 @@ final class PaymentMatcher {
 	 * @return 'full'|'digits'|null
 	 */
 	private function numberMatch(string $number, string $text): ?string {
-		if ($text === '') {
+		if (!array_key_exists($number, $this->numberPatterns)) {
+			$this->numberPatterns[$number] = self::numberPatterns($number);
+		}
+		$patterns = $this->numberPatterns[$number];
+		// The digits are part of every spelling; looking for them first rules out most pairs quickly
+		if ($text === '' || $patterns === null || !str_contains($text, $patterns[0])) {
 			return null;
 		}
+		if (preg_match($patterns[1], $text)) {
+			return 'full';
+		}
+		return $patterns[2] !== null && preg_match($patterns[2], $text) ? 'digits' : null;
+	}
+
+	/** @return array{0: string, 1: string, 2: ?string}|null last group of digits, pattern of the full number and of its digits */
+	private static function numberPatterns(string $number): ?array {
 		preg_match_all('/[A-Za-z]+|\d+/', $number, $m);
 		$chunks = $m[0];
 		if ($chunks === []) {
 			return null;
 		}
-		$full = '/(?<![A-Za-z0-9])' . implode(self::SEP, array_map(static fn ($c) => preg_quote($c, '/'), $chunks)) . '(?![0-9])/i';
-		if (preg_match($full, $text)) {
-			return 'full';
-		}
 		$digits = array_values(array_filter($chunks, static fn ($c) => ctype_digit($c)));
+		$full = '/(?<![A-Za-z0-9])' . implode(self::SEP, array_map(static fn ($c) => preg_quote($c, '/'), $chunks)) . '(?![0-9])/i';
 		// Only meaningful if the prefix was letters and enough digits remain.
-		if ($digits !== $chunks && strlen(implode('', $digits)) >= 6) {
-			$pattern = '/(?<![A-Za-z0-9])' . implode(self::SEP, $digits) . '(?![0-9])/';
-			if (preg_match($pattern, $text)) {
-				return 'digits';
-			}
-		}
-		return null;
+		$short = $digits !== $chunks && strlen(implode('', $digits)) >= 6
+			? '/(?<![A-Za-z0-9])' . implode(self::SEP, $digits) . '(?![0-9])/' : null;
+		return [$digits === [] ? '' : $digits[count($digits) - 1], $full, $short];
 	}
 
 	private static function normalizeIban(string $iban): string {
@@ -228,26 +254,40 @@ final class PaymentMatcher {
 
 	/** Similarity 0..1 of two party names, ignoring case, umlaut spelling and legal forms. */
 	public static function nameSimilarity(string $a, string $b): float {
-		$a = self::normalizeName($a);
-		$b = self::normalizeName($b);
+		return self::similarity(self::nameParts($a), self::nameParts($b));
+	}
+
+	/** @return array{0: string, 1: list<string>} normalized name and its sorted words */
+	private static function nameParts(string $name): array {
+		$name = self::normalizeName($name);
+		$words = explode(' ', $name);
+		sort($words);
+		return [$name, $words];
+	}
+
+	/**
+	 * @param array{0: string, 1: list<string>} $first from nameParts()
+	 * @param array{0: string, 1: list<string>} $second
+	 * @param float $min lower similarities are of no interest and may come back as 0
+	 */
+	private static function similarity(array $first, array $second, float $min = 0.0): float {
+		[$a, $ta] = $first;
+		[$b, $tb] = $second;
 		if ($a === '' || $b === '') {
 			return 0.0;
 		}
-		if ($a === $b) {
-			return 1.0;
-		}
-		$ta = explode(' ', $a);
-		$tb = explode(' ', $b);
 		// "Max Mustermann" vs "Mustermann Max" or "Mustermann, Max e.U."
-		sort($ta);
-		sort($tb);
-		if ($ta === $tb) {
+		if ($a === $b || $ta === $tb) {
 			return 1.0;
 		}
 		// All words of the shorter name are contained in the longer one.
 		[$short, $long] = count($ta) <= count($tb) ? [$ta, $tb] : [$tb, $ta];
 		if (array_diff($short, $long) === [] && strlen(implode('', $short)) >= 4) {
 			return 0.9;
+		}
+		$lengths = [strlen($a), strlen($b)];
+		if (2 * min($lengths) / array_sum($lengths) < $min) {
+			return 0.0;
 		}
 		similar_text($a, $b, $percent);
 		return $percent / 100;

@@ -11,11 +11,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - German companies: invoices above EUR 250 gross are only finalized with name and address of the customer, as the VAT act requires. A PO box goes into the street field; outside of the EU and Switzerland the postal code may be missing. Before, such an invoice could be issued without the address. This also applies to recurring invoices: they stay drafts until the address is complete.
 - Drafts: if someone else, or another window, has changed a draft in the meantime, Faktura no longer overwrites those changes. It says so and offers to load the current version.
 - Expenses and fixed costs: a hint appears when the VAT rate is not usual in the country of the company, for example 20 % in Germany.
+- Expenses: a draft shows a warning if another expense with the same supplier and receipt number exists. Before, a receipt that arrived twice by e-mail gave two drafts without any hint.
+- Expenses: receipts that arrive by themselves carry a note in the draft if they are in a foreign currency, a credit note, reverse charge, or name several totals. Before, these warnings were lost.
 
 ### Changed
 - A credit note is only finalized if it has the customer of the invoice and all corrections together do not exceed the total of the invoice. Several partial corrections may differ from it by rounding, at most one cent per line.
 - Invoices to public buyers (XRechnung) need the IBAN of the company, unless they are paid by direct debit. Before, a file was created that the receiver rejects.
 - An invoice with a total of 0.00 counts as paid at once and never becomes overdue.
+- Reminders: an invoice gets at most one reminder a day, and none before it is due. Before, repeating a request issued the next level with its fee.
+- Automatic reminders: an invoice is skipped while a bank payment that may belong to it is not assigned yet. The overdue list shows the payment and links to it in the bank view, and a notification says when an invoice is held for this reason.
+- Bank: the list "To assign" now shows up to 5000 transactions, before it was 500.
 
 ### Fixed
 - Finalizing the same draft twice at the same moment (double click, two windows) could use up two invoice numbers. Now it is finalized once.
@@ -32,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Asset register, Germany: the limit for low-value assets is compared with the price without VAT for small businesses too.
 - Expenses: an expense could be reversed twice when two users did it at the same moment. A draft that is changed while it is being booked is no longer booked without a new check.
 - Dunning: the day of the last check is shown in local time.
+- Receipts: credit notes read by AI now get negative amounts.
+- Automatic reminders: a bank connection that fails every day now stops them after two days. Before, only the last attempt counted, so customers who had paid could be reminded.
+- Receipt inbox: if the server stops during an import, the receipt is imported at a later check. Before, it was lost and the e-mail was marked as read.
+- Receipt inbox: an unreadable e-mail no longer keeps the others waiting, and an e-mail whose attachment failed is not marked or moved. If the mail server refuses an e-mail, it is tried once more at the next check.
+- Receipt inbox: files that failed are reported even if the check itself ends with an error.
 
 ## [0.9.0] - 2026-12-24
 

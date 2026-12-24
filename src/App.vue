@@ -161,6 +161,15 @@
 				:options="state.options"
 				@openExpense="(id) => go('expenses', id)"
 				@changed="loadCounters" />
+			<BankImport
+				v-else-if="view === 'bank'"
+				:key="'bank-' + state.companyId"
+				:companyId="state.companyId"
+				:entryId="documentId"
+				:viewer="!canEdit"
+				:owner="currentCompany.role === 'owner'"
+				@openDocument="(id) => go('invoices', id)"
+				@openExpense="(id) => go('expenses', id)" />
 			<DocumentEditor
 				v-else-if="documentId"
 				:id="documentId"
@@ -182,14 +191,6 @@
 				:key="'dunning-' + state.companyId"
 				:companyId="state.companyId"
 				@open="(id) => go('dunning', id)" />
-			<BankImport
-				v-else-if="view === 'bank'"
-				:key="'bank-' + state.companyId"
-				:companyId="state.companyId"
-				:viewer="!canEdit"
-				:owner="currentCompany.role === 'owner'"
-				@openDocument="(id) => go('invoices', id)"
-				@openExpense="(id) => go('expenses', id)" />
 			<CashBook
 				v-else-if="view === 'cash-book'"
 				:key="'cash-book-' + state.companyId"
