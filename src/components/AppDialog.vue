@@ -7,6 +7,8 @@
   Common frame for all dialogs of the app: left-aligned title, generous padding,
   buttons in their own row. Attributes (buttons, isForm, @update:open, ...) go to
   NcDialog. Give "Cancel"/"Close" variant 'tertiary' so the actual choice stands out.
+  A dialog in which something can be entered passes it as "input", so that it is
+  not lost with the back button of the browser (see unsaved.js).
 
   Helper classes for the content:
     .fk-dialog__intro  muted lead text below the title
@@ -29,14 +31,21 @@
 
 <script setup>
 import NcDialog from '@nextcloud/vue/components/NcDialog'
+import { guardInput } from '../unsaved.js'
 
-defineProps({
+const props = defineProps({
 	name: { type: String, required: true },
 	/** small (confirmations), normal (forms) or large (tables, many fields) */
 	size: { type: String, default: 'normal' },
 	dialogClass: { type: [String, Array, Object], default: '' },
 	contentClass: { type: [String, Array, Object], default: '' },
+	/** what was entered so far, or whether there is anything; null while it is loading */
+	input: { type: null, default: null },
+	/** saving right now; leaving waits for the result */
+	busy: { type: Boolean, default: false },
 })
+
+guardInput(() => props.input, () => props.busy)
 </script>
 
 <style>

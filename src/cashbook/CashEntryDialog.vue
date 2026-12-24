@@ -10,13 +10,14 @@
 <template>
 	<AppDialog
 		:name="title"
+		:input="filled"
+		:busy="saving"
 		size="normal"
 		:buttons="buttons"
 		:open="true"
 		@update:open="(open) => { if (!open) close() }">
 		<form @submit.prevent="save(false)">
 			<div ref="top" />
-			<DiscardDialog v-if="discarding" @discard="$emit('close')" @keep="discarding = false" />
 			<NcNoteCard v-if="message" type="error" :text="message" />
 			<NcNoteCard v-else-if="saved" type="success" :text="saved" />
 			<div class="cash-entry__grid">
@@ -187,13 +188,13 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
 import CategorySelect from '../components/CategorySelect.vue'
-import DiscardDialog from '../components/DiscardDialog.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
 import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { formatMoney } from '../dunning.js'
 import { e6ToDecimal, splitLine } from '../expenses.js'
 import { inputDecimal } from '../format.js'
 import { amountCents, centsToDecimal, parseAmount, parseE6 } from '../money.js'
+import { canLeave } from '../store.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 import { entryTypes, monthLabel, periodWarning, requestIds, typeLabel, vatRateOptions } from './cashBook.js'
 
@@ -278,20 +279,24 @@ const totals = computed(() => {
 })
 
 const buttons = computed(() => [
-	{ label: saved.value ? t('faktura', 'Done') : t('faktura', 'Cancel'), variant: 'tertiary', callback: () => close() },
+	{ label: saved.value ? t('faktura', 'Done') : t('faktura', 'Cancel'), variant: 'tertiary', callback: cancel },
 	...(props.correct ? [] : [{ label: t('faktura', 'Record and next'), variant: 'secondary', disabled: saving.value || uploading.value, callback: () => save(true) }]),
 	{ label: props.correct ? t('faktura', 'Correct') : t('faktura', 'Record entry'), variant: 'primary', disabled: saving.value || uploading.value, callback: () => save(false) },
 ])
 
-const discarding = ref(false)
+const filled = computed(() => JSON.stringify(form.value) !== untouched.value)
 
-/** Closes the dialog, but does not throw away input without asking */
-function close() {
-	if (JSON.stringify(form.value) !== untouched.value) {
-		discarding.value = true
-		return false
+/** Closes the dialog; asks before input is thrown away, with the same question as the back button */
+async function close() {
+	if (await canLeave()) {
+		emit('close')
 	}
-	emit('close')
+}
+
+/** The button does not close the dialog, close() does so after the answer */
+function cancel() {
+	close()
+	return false
 }
 
 /** Takes the receipt off again */

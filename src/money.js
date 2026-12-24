@@ -21,7 +21,7 @@ export function parseE6(value) {
 	if (value === null || value === undefined) {
 		return null
 	}
-	const text = String(value).trim().replace(',', '.')
+	const text = String(value).trim().replace(/[,٫]/, '.')
 	const match = /^(-?)(\d+)(?:\.(\d{0,6}))?$/.exec(text)
 	if (!match) {
 		return null
@@ -34,20 +34,22 @@ export function parseE6(value) {
 /**
  * Splits a number as people type it into its parts. A single separator
  * followed by three digits groups thousands, unless it is the decimal
- * separator of the user's language: that is marked as unclear.
+ * separator of the user's language: that is marked as unclear. Spaces only
+ * group thousands, "12 50" is no number. "٫" is the Arabic decimal separator.
  *
  * @param {string|number|null|undefined} value typed text
  * @param {string} locale BCP 47 locale
  * @return {{sign: string, int: string, frac: string, unclear: boolean}|null} null if it is no number
  */
 function readTyped(value, locale) {
-	const text = String(value ?? '').replace(/[\s\u00a0\u202f']|€|EUR/gi, '').replace(/[.,][-–]+$/, '').replace(/^[−–]/, '-')
-	const match = /^(-?)([\d.,]+)$/.exec(text)
-	if (!match || !/\d/.test(text)) {
+	const raw = String(value ?? '')
+	const text = raw.replace(/[\s\u00a0\u202f'’]|€|EUR/gi, '').replace(/[.,٫][-–]+$/, '').replace(/^[−–]/, '-')
+	const match = /^(-?)([\d.,٫]+)$/.exec(text)
+	if (!match || !/\d/.test(text) || /\d{4}[\s'’]+\d|\d[\s'’]+(?!\d{3}(?!\d))\d|[.,٫]\d*[\s'’]+\d/.test(raw)) {
 		return null
 	}
 	const [, sign, digits] = match
-	const last = Math.max(digits.lastIndexOf('.'), digits.lastIndexOf(','))
+	const last = Math.max(...['.', ',', '٫'].map((c) => digits.lastIndexOf(c)))
 	const used = new Set(digits.replace(/\d/g, ''))
 	const count = digits.replace(/\d/g, '').length
 	let int = digits

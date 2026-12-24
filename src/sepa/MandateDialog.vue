@@ -6,11 +6,17 @@
 <template>
 	<AppDialog
 		:name="mandate ? t('faktura', 'Edit mandate') : t('faktura', 'New SEPA mandate')"
+		:input="[form, customer?.id]"
+		:busy="busy"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<form class="mandate" @submit.prevent="save">
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 			<NcNoteCard v-if="locked" type="info">
 				{{ t('faktura', 'This mandate was already used for a direct debit. The signature date can no longer be changed. A new IBAN or mandate reference is reported to the banks with the next collection (mandate amendment).') }}
 			</NcNoteCard>
@@ -104,6 +110,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
 import { localToday } from '../documents.js'
+import { vReveal } from '../reveal.js'
 import { formatIban } from '../sepa.js'
 
 const props = defineProps({
@@ -231,7 +238,7 @@ async function save() {
 		emit('saved', saved)
 	} catch (e) {
 		fields.value = e.fields ?? {}
-		error.value = Object.keys(fields.value).length ? '' : errorText(e)
+		error.value = Object.keys(fields.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
 	} finally {
 		busy.value = false
 	}

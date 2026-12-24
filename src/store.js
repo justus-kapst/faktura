@@ -92,18 +92,43 @@ export function upsertCompany(company) {
 
 /*
  * Navigation guard: a view with unsaved work (the document editor) registers
- * a function that saves it. Navigation within the app awaits it and stays on
- * the view when it returns false.
+ * a function that saves it, and every open dialog one that asks. Navigation
+ * within the app awaits them and stays on the view when one returns false.
  */
 let leaveGuard = null
+const dialogGuards = []
+let leaving = null
 
 /** @param {(() => Promise<boolean>)|null} fn saves the view; resolves false to stay */
 export function setLeaveGuard(fn) {
 	leaveGuard = fn
 }
 
+/**
+ * @param {() => Promise<boolean>} fn asks before a dialog is left; resolves false to stay
+ * @return {() => void} removes it again
+ */
+export function addDialogGuard(fn) {
+	dialogGuards.push(fn)
+	return () => dialogGuards.splice(dialogGuards.indexOf(fn), 1)
+}
+
 /** @return {Promise<boolean>} true when the current view may be left */
-export async function canLeave() {
+export function canLeave() {
+	// The back button pressed again while the question is open does not ask twice
+	leaving ??= askGuards().finally(() => {
+		leaving = null
+	})
+	return leaving
+}
+
+/** Asks the dialogs first, the last one opened before the others, then the view */
+async function askGuards() {
+	for (const guard of [...dialogGuards].reverse()) {
+		if (!(await guard())) {
+			return false
+		}
+	}
 	return leaveGuard ? await leaveGuard() : true
 }
 

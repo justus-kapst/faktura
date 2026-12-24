@@ -39,7 +39,7 @@
 
 <script setup>
 import { t } from '@nextcloud/l10n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { plateKey, samePlate, vehicleLabel } from '../vehicles.js'
@@ -96,6 +96,13 @@ async function choose(option) {
 		emit('busy', false)
 	}
 }
+
+// Afterwards nothing is emitted any more, and the form would stay locked
+onBeforeUnmount(() => {
+	if (adding.value) {
+		emit('busy', false)
+	}
+})
 
 onMounted(async () => {
 	try {

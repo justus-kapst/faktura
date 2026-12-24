@@ -466,10 +466,7 @@ class BankImportService {
 			foreach ($allocations as $i => $input) {
 				$v = new Validator(is_array($input) ? $input : []);
 				$documentId = $v->int('documentId', 1);
-				$amountE6 = $v->decimalE6('amount', true);
-				if ($amountE6 !== null && ($amountE6 <= 0 || $amountE6 % 10000 !== 0)) {
-					$v->addError('amount', 'Must be greater than zero with at most 2 decimal places');
-				}
+				$cents = $v->cents('amount', 1);
 				if ($documentId === null) {
 					$v->addError('documentId', 'Required');
 				}
@@ -489,7 +486,6 @@ class BankImportService {
 				if ($document->getCurrency() !== $entry->getCurrency()) {
 					throw new ValidationException(["allocations.$i.documentId" => 'Currency does not match']);
 				}
-				$cents = intdiv((int)$amountE6, 10000);
 				$sum += $cents;
 				$item = OpenItems::of($document);
 				$discount = ($input['withDiscount'] ?? false) === true ? PaymentService::discountFor($document, $cents, "allocations.$i.withDiscount") : 0;

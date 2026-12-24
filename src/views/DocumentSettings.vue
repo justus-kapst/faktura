@@ -132,6 +132,7 @@ import { localToday, numberPreview } from '../documents.js'
 import { inputDecimal } from '../format.js'
 import { sendDecimal } from '../money.js'
 import { upsertCompany } from '../store.js'
+import { guardInput } from '../unsaved.js'
 
 const props = defineProps({
 	company: { type: Object, required: true },
@@ -143,6 +144,7 @@ const examples = ref({})
 const errors = ref({})
 const message = ref(null)
 const busy = ref(false)
+const savedJson = ref('')
 const today = localToday()
 /** stored ranges by type: what can be changed depends on them */
 let stored = {}
@@ -179,7 +181,7 @@ function canSetNext(range) {
 function apply(settings) {
 	stored = Object.fromEntries(settings.numberRanges.map((r) => [r.type, r]))
 	examples.value = settings.mailExamples
-	form.value = {
+	const loaded = {
 		numberRanges: settings.numberRanges.map((r) => ({ ...r, next: String(r.next) })),
 		paymentTermsDays: String(settings.paymentTermsDays ?? ''),
 		quoteValidDays: String(settings.quoteValidDays ?? ''),
@@ -187,7 +189,11 @@ function apply(settings) {
 		discountDays: String(settings.discountDays ?? ''),
 		texts: { ...settings.texts },
 	}
+	savedJson.value = JSON.stringify(loaded)
+	form.value = loaded
 }
+
+guardInput(() => form.value && JSON.stringify(form.value) !== savedJson.value)
 
 /** @param {string} key field */
 function errText(key) {

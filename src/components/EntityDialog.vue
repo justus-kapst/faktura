@@ -35,16 +35,19 @@
 		</header>
 		<NcNoteCard
 			v-if="error"
+			v-reveal="error"
 			type="error"
 			class="entity-dialog__error"
 			:text="error" />
-		<EntityForm
-			class="entity-dialog__form"
-			:modelValue="modelValue"
-			:fields="fields"
-			:errors="errors"
-			sectioned
-			@update:modelValue="emit('update:modelValue', $event)" />
+		<fieldset class="entity-dialog__fields" :disabled="readonly">
+			<EntityForm
+				class="entity-dialog__form"
+				:modelValue="modelValue"
+				:fields="fields"
+				:errors="errors"
+				sectioned
+				@update:modelValue="emit('update:modelValue', $event)" />
+		</fieldset>
 	</NcDialog>
 </template>
 
@@ -56,6 +59,8 @@ import NcDialog from '@nextcloud/vue/components/NcDialog'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import EntityForm from './EntityForm.vue'
 import { initials } from '../format.js'
+import { vReveal } from '../reveal.js'
+import { guardInput } from '../unsaved.js'
 
 const props = defineProps({
 	name: { type: String, required: true },
@@ -70,9 +75,12 @@ const props = defineProps({
 	placeholder: { type: String, default: '' },
 	/** shows the archive switch in the header */
 	archivable: { type: Boolean, default: false },
+	readonly: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['update:modelValue'])
+
+guardInput(() => props.modelValue)
 
 /** Short forms (articles) get a lower dialog */
 const compact = computed(() => props.fields.length <= 10)
@@ -119,6 +127,11 @@ onMounted(() => setTimeout(() => {
 	height: 100%;
 	overflow: hidden;
 	padding-bottom: 0;
+}
+
+/* only there to disable the fields */
+.entity-dialog__fields {
+	display: contents;
 }
 
 .entity-dialog__hero {

@@ -108,6 +108,18 @@ final class ExpenseServiceTest extends TestCase {
 		self::assertSame(['booked', 180000], [$booked->getStatus(), $booked->getGrossTotal()]);
 	}
 
+	/** "1.200" may well mean one thousand two hundred, so it is not taken as 1.20 */
+	public function testAmountWithThreeDecimalPlacesIsRefused(): void {
+		foreach (['1.200', '1,200', '0.005'] as $amount) {
+			try {
+				$this->expenses->create(self::USER, $this->companyId, $this->input(['lines' => [['category' => 'office', 'amount' => $amount, 'vatRate' => '20']]]));
+				self::fail('Accepted ' . $amount);
+			} catch (ValidationException $e) {
+				self::assertSame(['lines.0.amount' => 'At most 2 decimal places'], $e->errors);
+			}
+		}
+	}
+
 	/** @return array<string, mixed> */
 	private function input(array $override = []): array {
 		return $override + [

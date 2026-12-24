@@ -273,6 +273,22 @@ final class DunningServiceTest extends TestCase {
 		self::assertSame('USt-IdNr. des Leistungsempfängers', $snapshot['t']['buyer_vat_id']);
 	}
 
+	public function testFeeIsNeverMisread(): void {
+		$level = ['name' => 'Mahnung', 'days' => 0, 'deadlineDays' => 7];
+		foreach (['1500' => '1500', '1234,50' => '1234.5', '' => '0'] as $fee => $stored) {
+			$settings = $this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => [['fee' => (string)$fee] + $level]]);
+			self::assertSame($stored, $settings['levels'][0]['fee']);
+		}
+		foreach (['1.500', '1,500', '-5'] as $fee) {
+			try {
+				$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => [['fee' => $fee] + $level]]);
+				self::fail($fee . ' was accepted');
+			} catch (ValidationException $e) {
+				self::assertArrayHasKey('levels.0.fee', $e->errors);
+			}
+		}
+	}
+
 	public function testFeesInterestAndCustomSettings(): void {
 		$settings = $this->dunning->updateSettings(self::USER, $this->companyId, [
 			'interestRate' => '4',

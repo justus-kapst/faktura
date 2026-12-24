@@ -37,7 +37,9 @@
 
 <script setup>
 import { t } from '@nextcloud/l10n'
+import { onBeforeUnmount } from 'vue'
 import AppDialog from './AppDialog.vue'
+import { addDialogGuard } from '../store.js'
 
 const props = defineProps({
 	/** the question */
@@ -77,6 +79,13 @@ function answer(yes) {
 		emit('close', yes)
 	}
 }
+
+// Whoever leaves the view with the question open does not want it. The question
+// whether to leave is not affected: it opens after the others have been asked
+onBeforeUnmount(addDialogGuard(async () => {
+	answer(false)
+	return true
+}))
 </script>
 
 <style>

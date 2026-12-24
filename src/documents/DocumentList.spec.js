@@ -5,11 +5,14 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DocumentList from './DocumentList.vue'
 import { api } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { localToday } from '../documents.js'
 
+vi.mock('../confirm.js', () => ({ confirmAction: vi.fn() }))
+vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('../api.js', () => ({
 	api: {
-		documents: { list: vi.fn(), pdfUrl: () => '/pdf' },
+		documents: { list: vi.fn(), remove: vi.fn(() => Promise.resolve()), pdfUrl: () => '/pdf' },
 		companies: { smallBusiness: vi.fn(() => Promise.resolve({ status: null })) },
 	},
 	errorText: (e) => e.message,
@@ -36,6 +39,18 @@ describe('DocumentList', () => {
 		await overdue.trigger('click')
 		expect(wrapper.find('tbody').text()).toContain('RE-OLD')
 		expect(wrapper.text()).toContain('Invoices of all years are shown here')
+	})
+
+	it('asks before a draft is deleted', async () => {
+		const draft = invoice({ status: 'draft', number: null, revision: 'r1' })
+		api.documents.list.mockResolvedValue([draft])
+		const wrapper = mount(DocumentList, { props: { companyId: 1, kind: 'invoices' } })
+		await flushPromises()
+		confirmAction.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+		await wrapper.vm.$.setupState.removeDraft(draft)
+		expect(api.documents.remove).not.toHaveBeenCalled()
+		await wrapper.vm.$.setupState.removeDraft(draft)
+		expect(api.documents.remove).toHaveBeenCalledTimes(1)
 	})
 
 	it('does not show invoices that arrive late under "Quotes"', async () => {

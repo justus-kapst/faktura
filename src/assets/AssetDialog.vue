@@ -7,10 +7,16 @@
 <template>
 	<AppDialog
 		:name="asset ? t('faktura', 'Edit asset') : t('faktura', 'New asset')"
+		:input="form"
+		:busy="saving"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
-		<NcNoteCard v-if="message" type="error" :text="message" />
+		<NcNoteCard
+			v-if="message"
+			v-reveal="message"
+			type="error"
+			:text="message" />
 		<div v-if="!asset && candidates.length" class="asset-dialog__panel fk-dialog__panel">
 			<NcSelect
 				v-model="candidate"
@@ -87,16 +93,19 @@
 </template>
 
 <script setup>
+import { mdiTrashCanOutline } from '@mdi/js'
 import { t } from '@nextcloud/l10n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatMoney } from '../dunning.js'
 import { parseAmount, sendDecimal } from '../money.js'
+import { vReveal } from '../reveal.js'
 import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions } from './assets.js'
 
 const props = defineProps({
@@ -149,6 +158,8 @@ function takeOver(c) {
 async function save() {
 	errors.value = {}
 	message.value = ''
+	// The same message once more counts as a new one and is scrolled to
+	await nextTick()
 	const cost = parseAmount(form.value.cost)
 	if (cost === null) {
 		errors.value = { cost: String(form.value.cost).trim() === '' ? 'Required' : 'Invalid number' }
@@ -173,6 +184,15 @@ async function save() {
 
 /** Deletes the asset */
 async function remove() {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete fixed asset?'),
+		subject: { name: props.asset.name },
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
+		return false
+	}
 	try {
 		await api.assets.remove(props.companyId, props.asset.id)
 		emit('saved', null)

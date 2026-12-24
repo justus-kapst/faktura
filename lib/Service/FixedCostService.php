@@ -845,10 +845,7 @@ class FixedCostService {
 			if ($category !== '' && !ExpenseCategories::has($category)) {
 				$lv->addError('category', 'Invalid value');
 			}
-			$amount = $lv->decimalE6('amount', true);
-			if ($amount !== null && $amount % 10000 !== 0) {
-				$lv->addError('amount', 'At most 2 decimal places');
-			}
+			$amount = $lv->cents('amount');
 			$rate = $lv->decimalE6('vatRate') ?? 0;
 			if ($rate < 0 || $rate > 100_000_000) {
 				$lv->addError('vatRate', 'Out of range');
@@ -869,9 +866,9 @@ class FixedCostService {
 			if ($lv->errors() !== []) {
 				continue;
 			}
-			$gross += ExpenseCalculator::split(intdiv((int)$amount, 10000), $rate, $amountsAreGross)['gross'];
+			$gross += ExpenseCalculator::split($amount, $rate, $amountsAreGross)['gross'];
 			$lines[] = [
-				'category' => $category, 'description' => $description, 'amount' => ScaledDecimal::toString((int)$amount),
+				'category' => $category, 'description' => $description, 'amount' => ScaledDecimal::toString($amount * 10000),
 				'vatRate' => ScaledDecimal::toString($rate), 'privatePercent' => ScaledDecimal::toString($private), 'deductible' => $deductible,
 				'vehicle' => $vehicle,
 			];

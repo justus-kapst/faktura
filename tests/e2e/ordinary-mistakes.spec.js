@@ -125,7 +125,7 @@ test('input is not thrown away without asking', async ({ page }) => {
 	await amountField(out).fill('55')
 	const ask = dialog(page, 'Eingaben verwerfen?')
 	await out.getByRole('button', { name: 'Schließen' }).click()
-	await ask.getByRole('button', { name: 'Weiter bearbeiten' }).click()
+	await ask.getByRole('button', { name: 'Abbrechen' }).click()
 	await expect(ask).toBeHidden()
 	await expect(amountField(out)).toHaveValue('55')
 	await out.getByRole('button', { name: 'Abbrechen' }).click()
@@ -630,4 +630,43 @@ test('an invoice dated in another year asks before it is finalized', async ({ pa
 		await expect(question.getByText('liegt in einem anderen Jahr')).toHaveCount(asked ? 1 : 0)
 		await question.getByRole('button', { name: 'Abbrechen' }).click()
 	}
+})
+
+test('switching the company saves the open draft where it belongs and shows the list of the other company', async ({ page }) => {
+	const other = await api(page, 'POST', '', { name: 'Zweite Firma', countryCode: 'DE', street: 'Weg 2', postalCode: '10115', city: 'Berlin' })
+	const draft = await api(page, 'POST', `/${companyId}/documents`, { type: 'invoice', lines: [{ name: 'Arbeit', quantity: '1', unitCode: 'C62', unitPrice: '100', vatRateKey: 'standard' }] })
+	const choose = async (name) => {
+		await page.getByRole('combobox', { name: 'Firma', exact: true }).click()
+		await page.getByRole('option', { name }).click()
+	}
+	await page.goto(app + '#/invoices/' + draft.id)
+	const price = page.getByRole('textbox', { name: 'Einzelpreis Zeile 1' })
+	await price.fill('1.500')
+	await choose('Zweite Firma')
+	await expect(page.getByText('Noch keine Rechnungen')).toBeVisible()
+	await expect(page).toHaveURL(/#\/invoices$/)
+	expect((await api(page, 'GET', `/${companyId}/documents/${draft.id}`)).lines[0].unitPrice).toBe('1500')
+
+	// A new expense stays with what was typed
+	const footer = page.locator('.faktura-nav-footer')
+	const supplier = page.getByRole('textbox', { name: 'Lieferant', exact: true })
+	await page.goto(app + '#/expenses/new')
+	await supplier.fill('Büro')
+	await choose('Kasse Alltag')
+	await expect(footer).toContainText('Kasse Alltag')
+	await expect(supplier).toHaveValue('Büro')
+	await page.getByRole('button', { name: 'Entwurf speichern' }).click()
+	await expect(page).toHaveURL(/#\/expenses\/\d+$/)
+
+	// Input that cannot be saved is asked about, and "Cancel" stays in the company
+	await supplier.fill('Büro & Co')
+	await choose('Zweite Firma')
+	const question = dialog(page, 'Ohne Speichern verlassen')
+	await question.getByRole('button', { name: 'Abbrechen' }).click()
+	await expect(supplier).toHaveValue('Büro & Co')
+	await expect(footer).toContainText('Kasse Alltag')
+	await choose('Zweite Firma')
+	await question.getByRole('button', { name: 'Ohne Speichern verlassen' }).click()
+	await expect(page.getByText('Keine Ausgaben in diesem Jahr')).toBeVisible()
+	expect(await api(page, 'GET', `/${other.id}/expenses`)).toHaveLength(0)
 })
