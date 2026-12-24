@@ -1952,9 +1952,9 @@ T = {
  "changed since, the cash book now shows {amount} for this day": "seitdem geändert, das Kassenbuch zeigt für diesen Tag jetzt {amount}",
  "The cash book was changed after the last count: {counted} were counted on {date}, now it shows {balance} for this day. That is right if the money moved after the count. Otherwise please check the entries.": "Das Kassenbuch wurde nach dem letzten Zählen geändert: Am {date} wurden {counted} gezählt, jetzt zeigt es für diesen Tag {balance}. Das stimmt, wenn das Geld erst nach dem Zählen bewegt wurde. Prüfen Sie sonst bitte die Einträge.",
  # Reminder settings: small rests
- "More settings": "Weitere Einstellungen",
- "No automatic reminder below an open amount of": "Keine automatische Mahnung unter einem offenen Betrag von",
- "Only for invoices that are mostly paid, for example when cents are missing. Reminders by hand stay possible. 0: every rest is reminded.": "Nur für Rechnungen, die großteils bezahlt sind, zum Beispiel wenn ein paar Cent fehlen. Von Hand mahnen geht weiterhin. 0: jeder Rest wird gemahnt.",
+ "More settings": "Weitere Einstellungen", "Between 0 and 100": "Zwischen 0 und 100",
+ "No automatic reminder below": "Keine automatische Mahnung unter",
+ "Only for invoices that are mostly paid, for example when cents are missing. Up to 100. Reminders by hand stay possible. 0: every rest is reminded.": "Nur für Rechnungen, die großteils bezahlt sind, zum Beispiel wenn ein paar Cent fehlen. Höchstens 100. Von Hand mahnen geht weiterhin. 0: jeder Rest wird gemahnt.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

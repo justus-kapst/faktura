@@ -106,9 +106,9 @@
 				<NcTextField
 					v-model="form.smallRest"
 					class="dunning-settings__rate"
-					:label="t('faktura', 'No automatic reminder below an open amount of')"
+					:label="t('faktura', 'No automatic reminder below')"
 					:error="!!errors.smallRest"
-					:helperText="errors.smallRest ? t('faktura', errors.smallRest) : t('faktura', 'Only for invoices that are mostly paid, for example when cents are missing. Reminders by hand stay possible. 0: every rest is reminded.')" />
+					:helperText="errors.smallRest ? t('faktura', errors.smallRest) : t('faktura', 'Only for invoices that are mostly paid, for example when cents are missing. Up to 100. Reminders by hand stay possible. 0: every rest is reminded.')" />
 			</details>
 
 			<NcButton

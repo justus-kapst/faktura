@@ -65,7 +65,7 @@
 						</td>
 						<td>
 							<span class="badge" :class="{ 'badge--due': row.reminderDue }">{{ row.nextLevelName }}</span>
-							<div class="dunning-list__muted">
+							<div v-if="!row.smallRest" class="dunning-list__muted">
 								{{ row.reminderDue ? t('faktura', 'due now') : t('faktura', 'from {date}', { date: formatDate(row.nextDueOn) }) }}
 							</div>
 							<div v-if="autoText(row)" class="dunning-list__auto" :class="{ 'dunning-list__auto--ready': row.autoReason === null }">
