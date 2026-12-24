@@ -103,7 +103,7 @@
 							</div>
 						</td>
 						<td class="fixed-costs__actions">
-							<NcActions>
+							<NcActions forceMenu>
 								<NcActionButton v-if="!viewer" @click="editing = row">
 									{{ t('faktura', 'Edit') }}
 								</NcActionButton>
@@ -178,7 +178,7 @@
 </template>
 
 <script setup>
-import { mdiPlus } from '@mdi/js'
+import { mdiPlus, mdiTrashCanOutline } from '@mdi/js'
 import { showError } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -267,7 +267,18 @@ async function toggle(row) {
 
 /** @param {object} row fixed cost */
 async function remove(row) {
-	if (!await confirmAction(t('faktura', 'Delete this fixed cost? Expenses already created are kept.'), t('faktura', 'Delete'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete fixed cost?'),
+		subject: {
+			name: row.name,
+			details: [row.name === row.supplierName ? '' : row.supplierName, frequencyLabel(row.frequency)].filter(Boolean).join(' · '),
+			amount: formatMoney(row.grossTotal, props.currency),
+		},
+		lines: [t('faktura', 'No more expenses are created from it. Expenses already created are kept.')],
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	try {

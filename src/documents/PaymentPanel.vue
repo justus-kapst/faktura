@@ -136,6 +136,7 @@
 </template>
 
 <script setup>
+import { mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -243,7 +244,22 @@ async function add() {
 
 /** @param {object} payment payment to delete */
 async function remove(payment) {
-	if (!await confirmAction(t('faktura', 'Delete this payment?'), t('faktura', 'Delete payment'))) {
+	const openAfter = Math.max(0, props.document.grossTotal - state.value.paidTotal + payment.amount)
+	if (!await confirmAction({
+		title: t('faktura', 'Delete payment?'),
+		subject: {
+			name: paymentMethodLabel(payment.method),
+			details: [formatDate(payment.paidOn), payment.reference].filter(Boolean).join(' · '),
+			amount: formatMoney(payment.amount, props.document.currency),
+		},
+		lines: [t('faktura', '{number} then has an open amount of {amount}.', {
+			number: props.document.number,
+			amount: formatMoney(openAfter, props.document.currency),
+		}, undefined, { escape: false })],
+		action: t('faktura', 'Delete payment'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	busy.value = true

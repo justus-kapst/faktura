@@ -68,6 +68,7 @@
 </template>
 
 <script setup>
+import { mdiAccountRemoveOutline, mdiArchiveOutline, mdiExitToApp } from '@mdi/js'
 import { getCurrentUser } from '@nextcloud/auth'
 import { showError } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
@@ -79,7 +80,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { loadCompanies } from '../store.js'
+import { currentCompany, loadCompanies } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -158,7 +159,13 @@ async function setRole(member, role) {
 
 /** @param {object} member row */
 async function setArchive(member) {
-	if (await confirmAction(t('faktura', 'New PDFs and e-invoices will be stored in the files of {name}. Files already archived stay where they are. Continue?', { name: member.displayName }, undefined, { escape: false }), t('faktura', 'Store new archive files here'))) {
+	if (await confirmAction({
+		title: t('faktura', 'Move the archive to this member?'),
+		subject: { name: member.displayName, details: roleLabel(member.role) },
+		lines: [t('faktura', 'New PDFs and e-invoices are stored in the files of this member. Files already archived stay where they are.')],
+		action: t('faktura', 'Store new archive files here'),
+		icon: mdiArchiveOutline,
+	})) {
 		run(() => api.members.setArchive(props.companyId, member.userId))
 	}
 }
@@ -167,9 +174,21 @@ async function setArchive(member) {
 async function remove(member) {
 	const self = member.userId === me
 	const question = self
-		? t('faktura', 'Leave this company? You will no longer see its documents.')
-		: t('faktura', 'Remove {name} from this company?', { name: member.displayName }, undefined, { escape: false })
-	if (!await confirmAction(question, self ? t('faktura', 'Leave company') : t('faktura', 'Remove from company'))) {
+		? {
+				title: t('faktura', 'Leave company?'),
+				subject: { name: currentCompany.value?.name ?? '', details: roleLabel(member.role) },
+				lines: [t('faktura', 'You will no longer see its documents. Only an owner can add you again.')],
+				action: t('faktura', 'Leave company'),
+				icon: mdiExitToApp,
+			}
+		: {
+				title: t('faktura', 'Remove member?'),
+				subject: { name: member.displayName, details: roleLabel(member.role) },
+				lines: [t('faktura', 'This member no longer sees the company. Everything entered so far is kept.')],
+				action: t('faktura', 'Remove from company'),
+				icon: mdiAccountRemoveOutline,
+			}
+	if (!await confirmAction({ ...question, destructive: true })) {
 		return
 	}
 	await run(async () => {

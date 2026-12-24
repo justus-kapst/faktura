@@ -121,7 +121,7 @@
 </template>
 
 <script setup>
-import { mdiEmailOutline, mdiEmailPlusOutline, mdiFolderOutline, mdiFolderPlusOutline, mdiInboxArrowDown } from '@mdi/js'
+import { mdiEmailOutline, mdiEmailPlusOutline, mdiFolderOutline, mdiFolderPlusOutline, mdiInboxArrowDown, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { onMounted, ref } from 'vue'
@@ -244,7 +244,19 @@ async function showHistory(s) {
 
 /** @param {object} s source */
 async function remove(s) {
-	if (!await confirmAction(t('faktura', 'Delete "{name}"? Drafts and files that were already created stay.', { name: s.name }, undefined, { escape: false }), t('faktura', 'Delete'))) {
+	if (!await confirmAction({
+		title: s.type === 'imap' ? t('faktura', 'Delete mailbox?') : t('faktura', 'Delete folder?'),
+		subject: { name: s.name, details: where(s) },
+		lines: [
+			s.type === 'imap'
+				? t('faktura', 'Faktura no longer fetches receipts from this mailbox. The mailbox itself stays as it is.')
+				: t('faktura', 'Faktura no longer takes receipts from this folder. The folder itself stays as it is.'),
+			t('faktura', 'Drafts and files that were already created are kept.'),
+		],
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	try {

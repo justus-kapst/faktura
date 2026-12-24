@@ -265,6 +265,7 @@
 </template>
 
 <script setup>
+import { mdiCancel, mdiCheck, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -404,7 +405,17 @@ async function createRun() {
 }
 
 async function markPaid(run) {
-	if (!await confirmAction(t('faktura', 'Book all invoices of this file as paid on their collection date?'), t('faktura', 'Book as paid'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Book the file as paid?'),
+		subject: {
+			name: n('faktura', '%n invoice', '%n invoices', run.items.length),
+			details: t('faktura', 'Collection on {date}', { date: formatDate(run.collectionDate) }),
+			amount: formatMoney(run.total, run.currency),
+		},
+		lines: [t('faktura', 'Every invoice of this file is booked as paid on its collection date. Returned direct debits are left out.')],
+		action: t('faktura', 'Book as paid'),
+		icon: mdiCheck,
+	})) {
 		return
 	}
 	try {
@@ -417,7 +428,21 @@ async function markPaid(run) {
 }
 
 async function cancelRun(run) {
-	if (!await confirmAction(t('faktura', 'Cancel this file? Only do this if it was not uploaded to the bank. The invoices can then be collected again.'), t('faktura', 'Cancel file'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Cancel the direct debit file?'),
+		subject: {
+			name: n('faktura', '%n invoice', '%n invoices', run.items.length),
+			details: t('faktura', 'Collection on {date}', { date: formatDate(run.collectionDate) }),
+			amount: formatMoney(run.total, run.currency),
+		},
+		lines: [
+			t('faktura', 'Only do this if the file was not uploaded to the bank.'),
+			t('faktura', 'The invoices can then be collected again.'),
+		],
+		action: t('faktura', 'Cancel file'),
+		icon: mdiCancel,
+		destructive: true,
+	})) {
 		return
 	}
 	try {
@@ -429,7 +454,17 @@ async function cancelRun(run) {
 }
 
 async function revoke(m) {
-	if (!await confirmAction(t('faktura', 'Revoke mandate {reference}? It can no longer be used for direct debits.', { reference: m.mandateReference }, undefined, { escape: false }), t('faktura', 'Revoke'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Revoke mandate?'),
+		subject: {
+			name: m.mandateReference,
+			details: [m.customerName, formatIban(m.debtorIban)].join(' · '),
+		},
+		lines: [t('faktura', 'It can no longer be used for direct debits.')],
+		action: t('faktura', 'Revoke mandate'),
+		icon: mdiCancel,
+		destructive: true,
+	})) {
 		return
 	}
 	try {
@@ -441,7 +476,17 @@ async function revoke(m) {
 }
 
 async function remove(m) {
-	if (!await confirmAction(t('faktura', 'Delete mandate {reference}?', { reference: m.mandateReference }, undefined, { escape: false }), t('faktura', 'Delete'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete mandate?'),
+		subject: {
+			name: m.mandateReference,
+			details: [m.customerName, formatIban(m.debtorIban)].join(' · '),
+		},
+		lines: [t('faktura', 'It has not been used for a direct debit yet.')],
+		action: t('faktura', 'Delete mandate'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	try {

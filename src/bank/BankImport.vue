@@ -166,7 +166,7 @@
 							</template>
 						</td>
 						<td>
-							<NcActions v-if="!viewer">
+							<NcActions v-if="!viewer" forceMenu>
 								<template v-if="status === 'open'">
 									<NcActionButton @click="assigning = { entry, initial: [] }">
 										{{ t('faktura', 'Assign manually') }}
@@ -226,6 +226,7 @@
 </template>
 
 <script setup>
+import { mdiCancel, mdiUndo } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -471,8 +472,35 @@ async function ignore(entry) {
 	}
 }
 
+/**
+ * What "Undo booking" does to the payments and expenses of a transaction
+ *
+ * @param {object} entry bank transaction
+ * @return {string[]} one sentence each
+ */
+function undoLines(entry) {
+	const numbers = [...new Set((entry.payments ?? []).map((p) => p.documentNumber))].join(', ')
+	return [
+		numbers && t('faktura', 'The payments booked from it are deleted: {numbers}.', { numbers }, undefined, { escape: false }),
+		entry.expense && t('faktura', 'The expense is kept, but no longer linked to it.'),
+		entry.feeExpenseId && t('faktura', 'The draft expense for the return fee is deleted.'),
+		t('faktura', 'The transaction is then under "Open" again.'),
+	].filter(Boolean)
+}
+
 async function reopen(entry, booked) {
-	if (booked && !await confirmAction(t('faktura', 'The payments booked from this transaction will be deleted. Continue?'), t('faktura', 'Undo booking'))) {
+	if (booked && !await confirmAction({
+		title: t('faktura', 'Undo booking?'),
+		subject: {
+			name: entry.counterpartyName || t('faktura', 'Bank transaction'),
+			details: formatDate(entry.bookingDate),
+			amount: formatMoney(entry.amount, entry.currency),
+		},
+		lines: undoLines(entry),
+		action: t('faktura', 'Undo booking'),
+		icon: mdiUndo,
+		destructive: true,
+	})) {
 		return
 	}
 	try {
@@ -484,7 +512,14 @@ async function reopen(entry, booked) {
 }
 
 async function revokeMandate(mandate) {
-	if (!await confirmAction(t('faktura', 'Revoke mandate {reference}? It can no longer be used for direct debits.', { reference: mandate.reference }, undefined, { escape: false }), t('faktura', 'Revoke'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Revoke mandate?'),
+		subject: { name: mandate.reference },
+		lines: [t('faktura', 'It can no longer be used for direct debits.')],
+		action: t('faktura', 'Revoke mandate'),
+		icon: mdiCancel,
+		destructive: true,
+	})) {
 		return
 	}
 	try {

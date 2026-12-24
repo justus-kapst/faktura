@@ -185,7 +185,7 @@
 </template>
 
 <script setup>
-import { mdiBankOutline, mdiBankPlus } from '@mdi/js'
+import { mdiBankOutline, mdiBankPlus, mdiLinkOff, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -310,7 +310,13 @@ async function save(extra = {}) {
 }
 
 async function removeKey() {
-	if (!await confirmAction(t('faktura', 'Remove the stored key? The bank sync stops until a key is uploaded again.'), t('faktura', 'Remove key'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Remove the stored key?'),
+		lines: [t('faktura', 'The bank sync stops until a key is uploaded again.')],
+		action: t('faktura', 'Remove key'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	form.value.enabled = false
@@ -404,7 +410,14 @@ async function reconnect(c) {
 
 /** @param {object} c connection */
 async function remove(c) {
-	if (!await confirmAction(t('faktura', 'Disconnect "{bank}"? Transactions and payments already imported stay.', { bank: c.institution }, undefined, { escape: false }), t('faktura', 'Disconnect'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Disconnect the bank?'),
+		subject: { name: c.institution },
+		lines: [t('faktura', 'No new transactions arrive from it. Transactions and payments already imported are kept.')],
+		action: t('faktura', 'Disconnect'),
+		icon: mdiLinkOff,
+		destructive: true,
+	})) {
 		return
 	}
 	try {

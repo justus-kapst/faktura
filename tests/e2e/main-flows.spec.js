@@ -89,7 +89,7 @@ test('write, finalize and get paid for an invoice', async ({ page }) => {
 	await expect(payment).toBeVisible()
 
 	// The app asks before the payment is deleted; Escape keeps it
-	const question = page.getByRole('dialog', { name: 'Zahlung löschen' })
+	const question = page.getByRole('dialog', { name: 'Zahlung löschen?' })
 	await page.getByRole('button', { name: 'Zahlung löschen' }).click()
 	await expect(question).toBeVisible()
 	await page.keyboard.press('Escape')

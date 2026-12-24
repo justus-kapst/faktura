@@ -35,7 +35,7 @@
 					<td>{{ frequencyLabel(row.frequency) }}</td>
 					<td>{{ row.nextDate ? formatDate(row.nextDate) : '–' }}</td>
 					<td class="num">
-						{{ row.template ? formatDecimal(centsToDecimal(row.template.grossTotal)) + ' ' + row.template.currency : '' }}
+						{{ row.template ? formatMoney(row.template.grossTotal, row.template.currency) : '' }}
 					</td>
 					<td>
 						<span v-if="!row.active" class="badge">{{ t('faktura', 'Paused') }}</span>
@@ -49,7 +49,7 @@
 						</div>
 					</td>
 					<td class="recurring-list__actions">
-						<NcActions>
+						<NcActions forceMenu>
 							<NcActionButton v-if="row.template" @click="$emit('open', row.template.id)">
 								{{ t('faktura', 'Edit items and texts') }}
 							</NcActionButton>
@@ -81,6 +81,7 @@
 </template>
 
 <script setup>
+import { mdiTrashCanOutline } from '@mdi/js'
 import { showError } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { onMounted, ref } from 'vue'
@@ -93,8 +94,7 @@ import RecurringDialog from './RecurringDialog.vue'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
-import { formatDecimal } from '../format.js'
-import { centsToDecimal } from '../money.js'
+import { formatMoney } from '../dunning.js'
 import { frequencyLabel, modeLabel } from '../recurring.js'
 import { isViewer } from '../store.js'
 
@@ -147,7 +147,18 @@ async function toggle(row) {
 
 /** @param {object} row schedule */
 async function remove(row) {
-	if (!await confirmAction(t('faktura', 'Delete this schedule? Invoices already created are kept.'), t('faktura', 'Delete'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete recurring invoice?'),
+		subject: {
+			name: customerName(row) || t('faktura', 'Recurring invoices'),
+			details: [row.template?.title, frequencyLabel(row.frequency)].filter(Boolean).join(' · '),
+			amount: row.template ? formatMoney(row.template.grossTotal, row.template.currency) : '',
+		},
+		lines: [t('faktura', 'No more invoices are created from it. Invoices already created are kept.')],
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	try {
