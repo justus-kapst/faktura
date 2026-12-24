@@ -32,8 +32,8 @@ class BankTools implements ToolProvider {
 			'archived' => Schema::bool('Archived'),
 		];
 		$file = [
-			'filename' => Schema::string('File name; the extension helps to detect the format (.csv, .xml for CAMT.053, .sta/.mt940)'),
-			'content' => Schema::string('Content of the bank statement file (CSV, CAMT.053 XML or MT940 text)'),
+			'filename' => Schema::string('File name; the extension helps to detect the format (.csv, .xml for CAMT)'),
+			'content' => Schema::string('Content of the bank statement file (CSV or CAMT.052/053/054 XML; MT940 is not supported)'),
 			'bankAccountId' => Schema::int('Bank account of the statement'),
 			'mapping' => ['type' => 'object', 'description' => 'CSV only, when the import asks for it: column mapping {columns: {bookingDate: 0, amount: 3, remittance: 5, counterpartyName: 2, …} (0-based column index or header name), delimiter, hasHeader, dateFormat (PHP, e.g. d.m.Y), decimalSeparator, thousandsSeparator}. The error of a first try contains the first rows and bank presets.'],
 			'saveMapping' => Schema::bool('Remember the mapping for the bank account'),
@@ -59,7 +59,7 @@ class BankTools implements ToolProvider {
 					return $this->accounts->update($u, $companyId, $a->int('id'), array_merge($current, $a->input()));
 				}, idempotent: true),
 			new Tool('list_bank_transactions', 'bank', 'List bank transactions',
-				'Imported bank transactions. Open ones come with suggested matching invoices.',
+				'Imported bank transactions. Open ones come with suggested matching invoices; "returnOf" names the invoices of a return debit (book_bank_return_debit).',
 				Schema::company(['status' => Schema::string('Status, default open', ['open', 'booked', 'ignored'])]),
 				fn (Args $a, string $u) => $this->bank->entries($u, $a->companyId(), $a->optString('status') ?? 'open'),
 				readOnly: true, idempotent: true),
@@ -72,9 +72,9 @@ class BankTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->bank->preview($u, $a->companyId(), $a->string('content'), $this->mapping($a), $a->optInt('bankAccountId')),
 				readOnly: true, idempotent: true),
 			new Tool('import_bank_statement', 'bank', 'Import bank statement',
-				'Imports a bank statement (CSV, CAMT.053, MT940). Duplicates are skipped. Clearly matching payments are suggested, not booked.',
-				Schema::company($file, ['filename', 'content']),
-				fn (Args $a, string $u) => $this->bank->import($u, $a->companyId(), $a->string('filename'), $a->string('content'), $this->mapping($a), $a->bool('saveMapping'), $a->optInt('bankAccountId'))),
+				'Imports a bank statement (CSV, CAMT). Clearly matching payments, return debits and fixed costs are booked right away; the rest stays open with suggestions (list_bank_transactions). Transactions imported before are skipped; possible duplicates are left out and listed in "possibleDuplicates".',
+				Schema::company($file + ['skip' => Schema::array(Schema::int('index from preview_bank_import'), 'Transactions not to import. When given, possible duplicates that are not in the list are imported; [] imports all of them.')], ['filename', 'content']),
+				fn (Args $a, string $u) => $this->bank->import($u, $a->companyId(), $a->string('filename'), $a->string('content'), $this->mapping($a), $a->bool('saveMapping'), $a->optInt('bankAccountId'), $a->has('skip') ? array_map('intval', array_values($a->array('skip'))) : null)),
 			new Tool('book_bank_transaction', 'bank', 'Book bank transaction',
 				'Books a bank transaction as payment on one or more invoices (incoming money) or credit notes (outgoing money).',
 				Schema::company(['id' => Schema::int('ID of the bank transaction'), 'allocations' => Schema::array(Schema::object([
@@ -82,6 +82,9 @@ class BankTools implements ToolProvider {
 					'amount' => Schema::decimal('Amount booked on this document.'),
 				], ['documentId', 'amount']), 'Split of the transaction')], ['id', 'allocations']),
 				fn (Args $a, string $u) => $this->bank->confirm($u, $a->companyId(), $a->int('id'), array_values($a->array('allocations')))),
+			new Tool('book_bank_return_debit', 'bank', 'Book return debit',
+				'Books an open outgoing transaction as the return of the SEPA direct debit in its "returnOf": the invoices are open again, a fee becomes a draft expense.', $entry,
+				fn (Args $a, string $u) => $this->bank->bookReturnDebit($u, $a->companyId(), $a->int('id'))),
 			new Tool('ignore_bank_transaction', 'bank', 'Ignore bank transaction', 'Marks a transaction as not relevant for invoices.', $entry,
 				fn (Args $a, string $u) => $this->bank->ignore($u, $a->companyId(), $a->int('id')), idempotent: true),
 			new Tool('reopen_bank_transaction', 'bank', 'Reopen bank transaction', 'Undoes booking or ignoring a transaction (deletes the payments it created).', $entry,

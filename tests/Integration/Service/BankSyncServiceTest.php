@@ -24,6 +24,9 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Money\Money;
+use OCA\Faktura\Payment\Import\BankStatement;
+use OCA\Faktura\Payment\Import\BankTransaction;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BankAccountService;
 use OCA\Faktura\Service\BankImportService;
@@ -103,7 +106,7 @@ final class FakeBankProvider implements BankSyncProvider {
 final class BankSyncServiceTest extends TestCase {
 	public const IBAN = 'DE89370400440532013000';
 	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments', 'faktura_bank_connections',
-		'faktura_bank_entries', 'faktura_bank_imports', 'faktura_bank_accounts', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+		'faktura_sepa_run_items', 'faktura_sepa_runs', 'faktura_bank_entries', 'faktura_bank_imports', 'faktura_bank_accounts', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
 	private const USER = 'faktura-banksync-test';
 
 	private FakeBankProvider $fake;
@@ -319,5 +322,31 @@ final class BankSyncServiceTest extends TestCase {
 		self::assertFalse($view['hasKey']);
 		$this->expectException(ValidationException::class);
 		$this->sync->connect(self::USER, $this->companyId, 'N26', 'DE', 'business');
+	}
+
+	public function testAReturnDebitIsReportedForReview(): void {
+		require_once __DIR__ . '/../../Unit/BankSync/JwtTest.php';
+		$bank = Server::get(BankImportService::class);
+		$statement = new BankStatement([
+			new BankTransaction(gmdate('Y-m-d'), Money::ofMinor(-11900), remittanceInfo: 'Rechnung RE-7', source: 'enablebanking'),
+			new BankTransaction(gmdate('Y-m-d'), Money::ofMinor(-80000), remittanceInfo: 'Miete', source: 'enablebanking'),
+		]);
+		$a = $this->invoice('100');
+		$db = Server::get(IDBConnection::class);
+		$insert = static function (string $table, array $values) use ($db): int {
+			$qb = $db->getQueryBuilder();
+			$qb->insert($table)->values(array_map(static fn ($v) => $qb->createNamedParameter($v), $values))->executeStatement();
+			return $qb->getLastInsertId();
+		};
+		$day = gmdate('Y-m-d');
+		$run = $insert('faktura_sepa_runs', ['company_id' => $this->companyId, 'message_id' => 'T-' . bin2hex(random_bytes(6)), 'collection_date' => $day,
+			'pain_version' => 'pain.008.001.08', 'status' => 'created', 'item_count' => 1, 'total' => 11900, 'currency' => 'EUR', 'xml' => 'x',
+			'created_by' => self::USER, 'created_at' => 1, 'updated_at' => 1]);
+		$insert('faktura_sepa_run_items', ['company_id' => $this->companyId, 'run_id' => $run, 'document_id' => $a->getId(), 'mandate_id' => 1,
+			'amount' => 11900, 'end_to_end_id' => 'RE-7', 'sequence_type' => 'RCUR', 'prev_sequence_state' => 'recurring']);
+		$account = Server::get(BankAccountMapper::class)->findInCompany($this->companyId, $this->accountId);
+		$result = $bank->importSynced(self::USER, $this->companyId, 'Sync', $statement, $account, false);
+		self::assertSame(2, $result['open']);
+		self::assertSame(1, $result['openIncoming'], 'the return debit needs a decision, the rent does not');
 	}
 }

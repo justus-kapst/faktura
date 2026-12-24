@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use OCA\Faktura\Db\Customer;
 use OCA\Faktura\Db\CustomerMapper;
 use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\SepaMandateMapper;
 use OCA\Faktura\EInvoice\PeppolId;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Validation\Validator;
@@ -32,6 +33,7 @@ class CustomerService {
 		private IDBConnection $db,
 		private CustomerMapper $customers,
 		private DocumentMapper $documents,
+		private SepaMandateMapper $mandates,
 		private CompanyAccess $access,
 		private NumberRangeService $numbers,
 		private AuditLogService $audit,
@@ -111,7 +113,9 @@ class CustomerService {
 	}
 
 	/**
-	 * Deletes an unused customer; a customer with documents is archived.
+	 * Deletes an unused customer; one with documents or direct debit mandates
+	 * is archived. A mandate is evidence towards the bank and needs its debtor;
+	 * an unused one can be deleted first.
 	 *
 	 * @return bool true if deleted, false if archived
 	 */
@@ -119,7 +123,9 @@ class CustomerService {
 		$this->access->requireEditor($userId, $companyId);
 		$customer = $this->customers->findInCompany($companyId, $id);
 		return $this->atomic(function () use ($customer, $userId, $companyId): bool {
-			if ($this->documents->countByCustomer($companyId, $customer->getId()) > 0) {
+			$this->audit->lock($companyId);
+			if ($this->documents->countByCustomer($companyId, $customer->getId()) > 0
+				|| $this->mandates->findByCompany($companyId, $customer->getId()) !== []) {
 				$customer->setArchived(true);
 				$customer->setUpdatedAt($this->time->getTime());
 				$this->customers->update($customer);

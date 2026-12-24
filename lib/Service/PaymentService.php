@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
+use OCA\Faktura\Db\BankEntryMapper;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
@@ -40,6 +41,7 @@ class PaymentService {
 		private BankAccountService $bankAccounts,
 		private CashLedger $cash,
 		private CashEntryMapper $cashEntries,
+		private BankEntryMapper $bankEntries,
 	) {
 	}
 
@@ -86,6 +88,7 @@ class PaymentService {
 			$this->cash->prepare($companyId, $paidOn, $document->getType() === 'credit_note' ? -$amount : $amount);
 		}
 		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason): Payment {
+			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getStatus() !== 'final' || !in_array($document->getType(), ['invoice', 'credit_note'], true)) {
@@ -149,13 +152,25 @@ class PaymentService {
 		return $this->cashEntries->paymentIdsOfDocument($companyId, $documentId);
 	}
 
-	public function delete(string $userId, int $companyId, int $paymentId): void {
+	/** @param bool $undoBank called while the booking of the bank transaction is undone (BankImportService::reopen()) */
+	public function delete(string $userId, int $companyId, int $paymentId, bool $undoBank = false): void {
 		$this->access->requireEditor($userId, $companyId);
-		$this->atomic(function () use ($userId, $companyId, $paymentId): void {
+		$this->atomic(function () use ($userId, $companyId, $paymentId, $undoBank): void {
+			$this->audit->lock($companyId);
 			/** @var Payment $payment */
 			$payment = $this->payments->findInCompany($companyId, $paymentId);
 			if ($this->cashEntries->findByPayment($companyId, $paymentId) !== null) {
 				throw new FinalizationException('cash_book', 'This payment is in the cash book and cannot be deleted. Reverse it instead.');
+			}
+			$fingerprint = $payment->getTransactionFingerprint();
+			// The transaction goes back to "To assign", or the money would be nowhere.
+			// Returns and transactions split over several documents are undone as a whole.
+			if (!$undoBank && $fingerprint !== null && $this->bankEntries->isBooked($companyId, $fingerprint)) {
+				if ($payment->getAmount() > 0 && count($this->payments->findByFingerprint($companyId, $fingerprint)) === 1) {
+					$this->bankEntries->reopenBooked($companyId, $fingerprint);
+				} else {
+					throw new FinalizationException('bank_payment', 'This payment comes from a bank transaction. Undo it in the bank view: Booked, Undo booking.');
+				}
 			}
 			$this->payments->delete($payment);
 			$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [

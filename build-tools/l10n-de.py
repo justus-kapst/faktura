@@ -1613,7 +1613,7 @@ T = {
  "The payments booked from it are deleted: {numbers}.": "Die daraus erfassten Zahlungen werden gelöscht: {numbers}.",
  "The expense is kept, but no longer linked to it.": "Die Ausgabe bleibt erhalten, ist aber nicht mehr damit verknüpft.",
  "The draft expense for the return fee is deleted.": "Der Ausgabenentwurf für die Rücklastschriftgebühr wird gelöscht.",
- "The transaction is then under \"Open\" again.": "Die Bankbuchung steht danach wieder unter „Offen“.",
+ "The transaction is then under \"To assign\" again.": "Die Bankbuchung steht danach wieder unter „Zuzuordnen“.",
  "Revoke mandate?": "Mandat widerrufen?",
  "Revoke mandate": "Mandat widerrufen",
  "It can no longer be used for direct debits.": "Damit sind danach keine Lastschriften mehr möglich.",
@@ -1636,6 +1636,15 @@ T = {
  "The bank sync stops until a key is uploaded again.": "Der Bankabruf ruht, bis wieder ein Schlüssel hochgeladen wird.",
  "Disconnect the bank?": "Bankverbindung trennen?",
  "No new transactions arrive from it. Transactions and payments already imported are kept.": "Von dieser Bank kommen keine neuen Buchungen mehr. Bereits importierte Buchungen und Zahlungen bleiben erhalten.",
+ "No collected direct debit fits this transaction.": "Zu diesem Umsatz passt keine eingezogene Lastschrift.",
+ "This payment comes from a bank transaction. Undo it in the bank view: Booked, Undo booking.": "Diese Zahlung stammt aus einem Bankumsatz. Sie lässt sich in der Bankansicht unter „Gebucht“ mit „Buchung rückgängig machen“ zurücknehmen.",
+ "Book as return debit": "Als Rücklastschrift buchen",
+ "Book as return debit?": "Als Rücklastschrift buchen?",
+ "The direct debit for {numbers} counts as returned, and the invoice is open again.": "Die Lastschrift zu {numbers} gilt damit als zurückgegeben, und die Rechnung ist wieder offen.",
+ "The fee of {fee} becomes a draft expense.": "Die Gebühr von {fee} wird als Ausgabenentwurf angelegt.",
+ "Return debit booked": "Rücklastschrift gebucht",
+ "The direct debit of this invoice was returned on {date}. If this is the credit of that direct debit, ignore the transaction.": "Die Lastschrift zu dieser Rechnung wurde am {date} zurückgegeben. Falls dies die Gutschrift dieser Lastschrift ist, bitte den Umsatz ignorieren.",
+ "Still in use, archived instead": "Wird noch verwendet und wurde daher archiviert",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

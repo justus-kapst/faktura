@@ -114,6 +114,26 @@
 							</div>
 						</td>
 						<td>
+							<div v-if="entry.returnOf" class="bank__proposal">
+								{{ t('faktura', 'Return debit') }}
+								<a
+									v-for="d in entry.returnOf.documents"
+									:key="d.documentId"
+									href="#"
+									@click.prevent="$emit('openDocument', d.documentId)">{{ d.number }}</a>
+								<div>
+									<NcButton
+										v-if="!viewer"
+										variant="secondary"
+										:disabled="busy === entry.id"
+										@click="bookReturnDebit(entry)">
+										{{ t('faktura', 'Book as return debit') }}
+									</NcButton>
+								</div>
+							</div>
+							<div v-if="entry.returnedOn" class="bank__muted">
+								{{ t('faktura', 'The direct debit of this invoice was returned on {date}. If this is the credit of that direct debit, ignore the transaction.', { date: formatDate(entry.returnedOn) }) }}
+							</div>
 							<template v-if="status === 'open' && entry.proposals.length">
 								<div v-for="(p, i) in entry.proposals.slice(0, expanded === entry.id ? 5 : 1)" :key="i" class="bank__proposal">
 									<span class="badge" :class="'badge--' + level(p.score)" :title="t('faktura', 'Confidence')">{{ p.score }} %</span>
@@ -136,7 +156,7 @@
 									{{ n('faktura', '%n more suggestion', '%n more suggestions', entry.proposals.length - 1) }}
 								</a>
 							</template>
-							<span v-else-if="status === 'open'" class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
+							<span v-else-if="status === 'open' && !entry.returnOf" class="bank__muted">{{ t('faktura', 'No matching document') }}</span>
 							<template v-else-if="status === 'booked'">
 								<div v-if="entry.sepaReturn" class="bank__return">
 									{{ t('faktura', 'Return debit') }}<template v-if="entry.sepaReturn.reason">
@@ -159,6 +179,9 @@
 								<div v-for="p in entry.payments" :key="p.id">
 									<a href="#" @click.prevent="$emit('openDocument', p.documentId)">{{ p.documentNumber }}</a>
 									<span class="bank__muted"> {{ formatMoney(p.amount, entry.currency) }}</span>
+								</div>
+								<div v-if="entry.unassigned > 0">
+									{{ t('faktura', 'Not assigned: {amount}', { amount: formatMoney(entry.unassigned, entry.currency) }) }}
 								</div>
 								<div class="bank__muted">
 									{{ entry.resolvedBy ? t('faktura', 'by {user}', { user: entry.resolvedBy }) : t('faktura', 'automatically') }}
@@ -226,7 +249,7 @@
 </template>
 
 <script setup>
-import { mdiCancel, mdiUndo } from '@mdi/js'
+import { mdiCancel, mdiCheck, mdiUndo } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -463,6 +486,36 @@ async function confirm(entry, proposal) {
 	}
 }
 
+async function bookReturnDebit(entry) {
+	const numbers = entry.returnOf.documents.map((d) => d.number).join(', ')
+	if (!await confirmAction({
+		title: t('faktura', 'Book as return debit?'),
+		subject: {
+			name: entry.counterpartyName || t('faktura', 'Bank transaction'),
+			details: formatDate(entry.bookingDate),
+			amount: formatMoney(entry.amount, entry.currency),
+		},
+		lines: [
+			t('faktura', 'The direct debit for {numbers} counts as returned, and the invoice is open again.', { numbers }, undefined, { escape: false }),
+			entry.returnOf.fee > 0 && t('faktura', 'The fee of {fee} becomes a draft expense.', { fee: formatMoney(entry.returnOf.fee, entry.currency) }, undefined, { escape: false }),
+		].filter(Boolean),
+		action: t('faktura', 'Book as return debit'),
+		icon: mdiCheck,
+	})) {
+		return
+	}
+	busy.value = entry.id
+	try {
+		await api.bank.returnDebit(props.companyId, entry.id)
+		showSuccess(t('faktura', 'Return debit booked'))
+		await load()
+	} catch (e) {
+		showError(errorText(e))
+	} finally {
+		busy.value = null
+	}
+}
+
 async function ignore(entry) {
 	try {
 		await api.bank.ignore(props.companyId, entry.id)
@@ -484,7 +537,7 @@ function undoLines(entry) {
 		numbers && t('faktura', 'The payments booked from it are deleted: {numbers}.', { numbers }, undefined, { escape: false }),
 		entry.expense && t('faktura', 'The expense is kept, but no longer linked to it.'),
 		entry.feeExpenseId && t('faktura', 'The draft expense for the return fee is deleted.'),
-		t('faktura', 'The transaction is then under "Open" again.'),
+		t('faktura', 'The transaction is then under "To assign" again.'),
 	].filter(Boolean)
 }
 

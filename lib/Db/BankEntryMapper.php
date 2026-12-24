@@ -19,26 +19,55 @@ class BankEntryMapper extends CompanyScopedMapper {
 	}
 
 	/**
-	 * Which of the given fingerprints are already known for the company.
+	 * Which of the given fingerprints are already known for the company,
+	 * and the own bank account of the stored entry (0: unknown).
 	 *
 	 * @param list<string> $fingerprints
-	 * @return array<string, true>
+	 * @return array<string, int>
 	 */
 	public function existingFingerprints(int $companyId, array $fingerprints): array {
 		$known = [];
 		foreach (array_chunk($fingerprints, 500) as $chunk) {
 			$qb = $this->db->getQueryBuilder();
-			$qb->select('fingerprint')
+			$qb->select('fingerprint', 'bank_account_id')
 				->from($this->getTableName())
 				->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 				->andWhere($qb->expr()->in('fingerprint', $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_STR_ARRAY)));
 			$result = $qb->executeQuery();
 			while (($row = $result->fetch()) !== false) {
-				$known[(string)$row['fingerprint']] = true;
+				$known[(string)$row['fingerprint']] = (int)$row['bank_account_id'];
 			}
 			$result->closeCursor();
 		}
 		return $known;
+	}
+
+	/** Whether a booked entry has this fingerprint (its payments are undone there). */
+	public function isBooked(int $companyId, string $fingerprint): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('fingerprint', $qb->createNamedParameter($fingerprint)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter(BankEntry::STATUS_BOOKED)));
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+
+	/** Back to "To assign" */
+	public function reopenBooked(int $companyId, string $fingerprint): void {
+		$qb = $this->db->getQueryBuilder();
+		$null = $qb->createNamedParameter(null, IQueryBuilder::PARAM_NULL);
+		$qb->update($this->getTableName())
+			->set('status', $qb->createNamedParameter(BankEntry::STATUS_OPEN))
+			->set('customer_id', $null)
+			->set('resolved_by', $null)
+			->set('resolved_at', $null)
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('fingerprint', $qb->createNamedParameter($fingerprint)))
+			->executeStatement();
 	}
 
 	/**

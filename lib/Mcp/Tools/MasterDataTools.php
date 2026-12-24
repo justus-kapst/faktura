@@ -61,7 +61,7 @@ class MasterDataTools implements ToolProvider {
 					return $this->customers->update($u, $companyId, $a->int('id'), array_merge($current, $a->input()));
 				}, idempotent: true),
 			new Tool('delete_customer', 'master_data', 'Delete or archive customer',
-				'Deletes a customer without documents; customers with documents are archived instead.', $id('customer'),
+				'Deletes a customer without documents and direct debit mandates; others are archived instead.', $id('customer'),
 				fn (Args $a, string $u) => ['deleted' => $this->customers->delete($u, $a->companyId(), $a->int('id'))],
 				destructive: true, idempotent: true),
 			new Tool('check_customer_vat_id', 'master_data', 'Check VAT ID (VIES)',
