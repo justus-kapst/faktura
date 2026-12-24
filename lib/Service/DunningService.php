@@ -655,7 +655,7 @@ class DunningService {
 		}
 		$smallRest = array_key_exists('smallRest', $input) ? $v->decimalE6('smallRest', true) : ScaledDecimal::toInt($current['smallRest']);
 		if ($smallRest !== null && $smallRest > self::MAX_SMALL_REST_E6) {
-			$v->addError('smallRest', 'Out of range');
+			$v->addError('smallRest', 'Between 0 and 100');
 		} elseif ($smallRest !== null && $smallRest % 10000 !== 0) {
 			$v->addError('smallRest', 'At most 2 decimal places');
 		}
