@@ -35,6 +35,20 @@ final class MailTextsTest extends TestCase {
 		self::assertStringContainsString('€ 1,980.00', $en['body']);
 	}
 
+	public function testOwnTextReplacesTheGermanOneOnly(): void {
+		$own = "Hallo {customer},\n\nRechnung {number} vom {date} über {amount}, fällig {due}.\n{company}";
+		self::assertSame("Hallo Kunde GmbH,\n\nRechnung RE-2026-0001 vom 09.12.2026 über 1.980,00 €, fällig 23.12.2026.\nMuster IT e.U.", MailTexts::suggest(InvoiceFixtures::invoice(), false, $own)['body']);
+		self::assertStringContainsString('please find attached', MailTexts::suggest(InvoiceFixtures::invoice('invoice', ['language' => 'en']), false, $own)['body']);
+		$quote = InvoiceFixtures::invoice('quote', ['number' => '', 'dueDate' => null, 'validUntil' => new \DateTimeImmutable('2027-01-08')]);
+		self::assertSame('unser Angebot vom 09.12.2026, gültig bis 08.01.2027', MailTexts::suggest($quote, false, 'unser Angebot {number} vom {date}, gültig bis {valid}')['body']);
+		self::assertStringContainsString('Es ist gültig bis 08.01.2027.', MailTexts::suggest($quote)['body']);
+	}
+
+	public function testExampleHasNoEmptyPlaceholders(): void {
+		self::assertStringContainsString('unsere Rechnung {number} vom {date} über {amount}. Bitte überweisen Sie den Betrag bis {due}.', MailTexts::example('invoice'));
+		self::assertStringNotContainsString('%', MailTexts::example('invoice') . MailTexts::example('quote'));
+	}
+
 	public function testQuoteWithoutNumberYet(): void {
 		$texts = MailTexts::suggest(InvoiceFixtures::invoice('quote', ['number' => '', 'dueDate' => null]));
 		self::assertSame('Angebot von Muster IT e.U.', $texts['subject']);

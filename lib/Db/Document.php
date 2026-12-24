@@ -32,6 +32,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setServiceDateTo(?string $serviceDateTo)
  * @method ?string getDueDate() date "Y-m-d"
  * @method void setDueDate(?string $dueDate)
+ * @method ?string getValidUntil() date "Y-m-d", quotes only
+ * @method void setValidUntil(?string $validUntil)
  * @method string getCurrency()
  * @method void setCurrency(string $currency)
  * @method string getCountryCode()
@@ -100,6 +102,7 @@ class Document extends Entity implements \JsonSerializable {
 	protected ?string $serviceDateFrom = null;
 	protected ?string $serviceDateTo = null;
 	protected ?string $dueDate = null;
+	protected ?string $validUntil = null;
 	protected string $currency = '';
 	protected string $countryCode = '';
 	protected string $language = '';
@@ -140,6 +143,7 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('serviceDateFrom', 'string');
 		$this->addType('serviceDateTo', 'string');
 		$this->addType('dueDate', 'string');
+		$this->addType('validUntil', 'string');
 		$this->addType('currency', 'string');
 		$this->addType('countryCode', 'string');
 		$this->addType('language', 'string');

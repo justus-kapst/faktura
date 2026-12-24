@@ -78,6 +78,7 @@
 			<tr><td class="l">{{ t.issue_date }}</td><td>{{ issueDate }}</td></tr>
 			{% if serviceDate %}<tr><td class="l">{{ serviceDate.label }}</td><td>{{ serviceDate.value }}</td></tr>{% endif %}
 			{% if dueDate %}<tr><td class="l">{{ t.due_date }}</td><td>{{ dueDate }}</td></tr>{% endif %}
+			{% if validUntil %}<tr><td class="l">{{ t.valid_until }}</td><td>{{ validUntil }}</td></tr>{% endif %}
 			{% if buyer.customer_number|default(null) %}<tr><td class="l">{{ t.customer_number }}</td><td>{{ buyer.customer_number }}</td></tr>{% endif %}
 			{% if buyerReference %}<tr><td class="l">{{ t.buyer_reference }}</td><td>{{ buyerReference }}</td></tr>{% endif %}
 		</table>

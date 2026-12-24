@@ -82,6 +82,12 @@ use OCP\AppFramework\Db\Entity;
  * @method void setBankSyncSettings(?string $bankSyncSettings)
  * @method ?string getBankSyncSecret() private key of the bank sync application, encrypted with ICrypto
  * @method void setBankSyncSecret(?string $bankSyncSecret)
+ * @method ?int getPaymentTermsDays() for customers without their own
+ * @method void setPaymentTermsDays(?int $paymentTermsDays)
+ * @method ?int getQuoteValidDays() how long quotes are valid by default
+ * @method void setQuoteValidDays(?int $quoteValidDays)
+ * @method ?string getDocumentTexts() JSON, see DocumentTexts
+ * @method void setDocumentTexts(?string $documentTexts)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -123,6 +129,9 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $backupState = null;
 	protected ?string $bankSyncSettings = null;
 	protected ?string $bankSyncSecret = null;
+	protected ?int $paymentTermsDays = null;
+	protected ?int $quoteValidDays = null;
+	protected ?string $documentTexts = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
 
@@ -162,6 +171,9 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('backupState', 'string');
 		$this->addType('bankSyncSettings', 'string');
 		$this->addType('bankSyncSecret', 'string');
+		$this->addType('paymentTermsDays', 'integer');
+		$this->addType('quoteValidDays', 'integer');
+		$this->addType('documentTexts', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
 	}
@@ -170,7 +182,7 @@ class Company extends Entity implements \JsonSerializable {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
 			// these have their own endpoints; the mail password never leaves the server
-			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState', 'bankSyncSettings', 'bankSyncSecret'], true)) {
+			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState', 'bankSyncSettings', 'bankSyncSecret', 'documentTexts'], true)) {
 				$data[$field] = $this->$field;
 			}
 		}

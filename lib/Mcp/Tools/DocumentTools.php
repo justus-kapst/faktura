@@ -190,6 +190,7 @@ class DocumentTools implements ToolProvider {
 					$input = DocumentService::copyInput($doc, $current['lines']) + [
 						'issueDate' => $doc->getIssueDate() !== null ? substr($doc->getIssueDate(), 0, 10) : null,
 						'dueDate' => $doc->getDueDate() !== null ? substr($doc->getDueDate(), 0, 10) : null,
+						'validUntil' => $doc->getValidUntil() !== null ? substr($doc->getValidUntil(), 0, 10) : null,
 						'referencedDocumentId' => $doc->getReferencedDocumentId(),
 						// Do not write back old values over a change made meanwhile
 						'revision' => DocumentFinalizer::revision($doc, $current['lines']),
@@ -295,10 +296,11 @@ class DocumentTools implements ToolProvider {
 			'serviceDateFrom' => Schema::date('Service/delivery date or start of the service period'),
 			'serviceDateTo' => Schema::date('End of the service period'),
 			'dueDate' => Schema::date('Due date; empty = payment terms of the customer'),
+			'validUntil' => Schema::date('Quotes: valid until; empty = default of the company, if it has one'),
 			'language' => Schema::string('Document language', DocumentService::LANGUAGES),
 			'title' => Schema::string('Title / subject line'),
-			'introText' => Schema::string('Text above the lines'),
-			'outroText' => Schema::string('Text below the lines'),
+			'introText' => Schema::string($create ? 'Text above the lines; not given = default text of the company' : 'Text above the lines'),
+			'outroText' => Schema::string($create ? 'Text below the lines; not given = default text of the company' : 'Text below the lines'),
 			'buyerReference' => Schema::string('Buyer reference (Leitweg-ID for German public customers)'),
 			'paymentMeans' => Schema::string('Invoices: transfer or direct_debit; empty = direct debit if the customer has a mandate', DocumentService::PAYMENT_MEANS),
 			'lines' => Schema::array($line, $create ? 'Lines' : 'Lines; replaces all existing lines'),

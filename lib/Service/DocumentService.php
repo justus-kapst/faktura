@@ -120,6 +120,7 @@ class DocumentService {
 		$document->setCreatedBy($userId);
 		$document->setCreatedAt($now);
 		$document->setUpdatedAt($now);
+		$input = DocumentTexts::withDefaults($company, $type, $input);
 
 		return $this->atomic(function () use ($document, $company, $input, $userId, $companyId): Document {
 			$document = $this->documents->insert($document);
@@ -261,6 +262,10 @@ class DocumentService {
 					throw DocumentFinalizer::changed();
 				}
 				$document->setIssueDate($issueDate->format('Y-m-d'));
+				$validDays = $this->companies->find($companyId)->getQuoteValidDays();
+				if ($document->getValidUntil() === null && $validDays !== null) {
+					$document->setValidUntil($issueDate->modify('+' . $validDays . ' days')->format('Y-m-d'));
+				}
 				$document->setNumber($this->numbers->next($companyId, 'quote', $issueDate));
 			}
 			$old = $document->getStatus();
@@ -288,11 +293,29 @@ class DocumentService {
 		$input = ['type' => $targetType] + self::copyInput($from, $source['lines']);
 		$input['title'] = $targetType === 'credit_note' ? null : $from->getTitle();
 		$input['referencedDocumentId'] = $targetType === 'credit_note' ? $from->getId() : null;
+		if ($from->getType() === 'quote') {
+			$input = DocumentTexts::fromQuote($this->companies->find($companyId), $input);
+		}
 		$document = $this->create($userId, $companyId, $input);
 		if ($from->getType() === 'quote' && $from->getStatus() !== 'accepted') {
 			$this->setQuoteStatus($userId, $companyId, $sourceId, 'accepted');
 		}
 		return $document;
+	}
+
+	/**
+	 * New draft of the same type with customer, texts and lines. Dates belong
+	 * to the original and are left out.
+	 */
+	public function copy(string $userId, int $companyId, int $sourceId): Document {
+		$this->access->requireEditor($userId, $companyId);
+		$source = $this->get($userId, $companyId, $sourceId);
+		$from = $source['document'];
+		if (!in_array($from->getType(), ['invoice', 'quote'], true) || $from->getStatus() === 'template') {
+			throw new FinalizationException('copy', 'Only invoices and quotes can be copied.');
+		}
+		$input = ['serviceDateFrom' => null, 'serviceDateTo' => null] + self::copyInput($from, $source['lines']);
+		return $this->create($userId, $companyId, ['type' => $from->getType()] + $input);
 	}
 
 	/**
@@ -364,6 +387,10 @@ class DocumentService {
 			$v->addError('serviceDateTo', 'Must not be before the start date');
 		}
 		$d->setDueDate(self::date($v, 'dueDate'));
+		$d->setValidUntil($d->getType() === 'quote' ? self::date($v, 'validUntil') : null);
+		if ($d->getValidUntil() !== null && $d->getIssueDate() !== null && $d->getValidUntil() < $d->getIssueDate()) {
+			$v->addError('validUntil', 'Must not be before the issue date');
+		}
 		$d->setLanguage((string)$v->oneOf('language', self::LANGUAGES, 'de'));
 		$d->setTitle($v->string('title'));
 		$d->setIntroText($v->string('introText', false, 10000));

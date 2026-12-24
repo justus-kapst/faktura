@@ -77,7 +77,7 @@ class DocumentMailService {
 		$document = $this->sendable($companyId, $id);
 		$company = $this->companies->find($companyId);
 		$data = $this->invoiceData($document, $company);
-		$texts = MailTexts::suggest($data, $this->isXrechnung($document, $data));
+		$texts = MailTexts::suggest($data, $this->isXrechnung($document, $data), DocumentTexts::of($company)[$document->getType() . 'Mail'] ?? '');
 		return [
 			'to' => (string)($data->buyer['email'] ?? ''),
 			'cc' => '',

@@ -113,7 +113,7 @@ export function customerFields() {
 		{ key: 'peppolId', label: t('faktura', 'Peppol ID'), helper: t('faktura', 'Peppol participant ID as scheme:ID, e.g. 9915:ATU12345678. Empty: derived from the VAT ID where possible') },
 		{ key: 'supplierNumber', label: t('faktura', 'Our supplier number'), helper: t('faktura', 'Supplier number the customer assigned to you, required for e-invoices to the Austrian federal administration') },
 		{ key: 'section-payment', type: 'section', label: t('faktura', 'Payment') },
-		{ key: 'paymentTermsDays', label: t('faktura', 'Payment terms (days)'), type: 'number', helper: t('faktura', 'Empty: 14 days') },
+		{ key: 'paymentTermsDays', label: t('faktura', 'Payment terms (days)'), type: 'number', helper: t('faktura', 'Empty: as set under Company settings, Numbers and texts') },
 		{ key: 'debtorAccount', label: t('faktura', 'Debtor account'), helper: t('faktura', 'Only for personal debtor accounts in the accounting export; empty: assigned on the next export') },
 		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank accounts') },
 		{ key: 'bankAccounts', label: t('faktura', 'Bank accounts'), type: 'bankAccounts' },

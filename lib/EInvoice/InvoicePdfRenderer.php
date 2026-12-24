@@ -456,6 +456,7 @@ class InvoicePdfRenderer {
 			'issueDate' => $f->date($d->issueDate),
 			'serviceDate' => $serviceDate,
 			'dueDate' => $d->type === 'invoice' ? $f->date($d->dueDate) : '',
+			'validUntil' => $d->type === 'quote' ? $f->date($d->validUntil) : '',
 			'corrects' => $d->referencedNumber !== null
 				? sprintf($t['corrects'], $d->referencedNumber, $f->date($d->referencedIssueDate))
 				: '',

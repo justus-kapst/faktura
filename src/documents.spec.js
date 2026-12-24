@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { daysBetween, listStatus, openCents } from './documents.js'
+import { daysBetween, listStatus, numberPreview, openCents } from './documents.js'
 
 const invoice = (extra) => ({ type: 'invoice', status: 'final', paymentStatus: 'open', dueDate: '2026-12-24', grossTotal: 10000, paidTotal: 0, ...extra })
 
@@ -18,6 +18,12 @@ describe('listStatus', () => {
 	it('shows drafts and quote states as they are', () => {
 		expect(listStatus(invoice({ status: 'draft' }), '2026-12-10').key).toBe('draft')
 		expect(listStatus({ type: 'quote', status: 'accepted' }, '2026-12-10').key).toBe('accepted')
+	})
+	it('shows sent quotes as expired after their last day', () => {
+		const quote = { type: 'quote', status: 'sent', validUntil: '2026-12-10' }
+		expect(listStatus(quote, '2026-12-10').key).toBe('sent')
+		expect(listStatus(quote, '2026-12-11').key).toBe('expired')
+		expect(listStatus({ ...quote, status: 'accepted' }, '2026-12-11').key).toBe('accepted')
 	})
 	it('tells open invoices when they are due', () => {
 		const s = listStatus(invoice(), '2026-12-10')
@@ -35,6 +41,20 @@ describe('listStatus', () => {
 	})
 	it('treats credit notes as issued documents without payment state', () => {
 		expect(listStatus(invoice({ type: 'credit_note' }), '2027-02-01').key).toBe('final')
+	})
+})
+
+describe('numberPreview', () => {
+	it('fills in the date and the padded number', () => {
+		expect(numberPreview('RE-{YYYY}-{NNNN}', 7, '2026-12-10')).toBe('RE-2026-0007')
+		expect(numberPreview('{YY}{MM}/{N}', '123', '2026-03-10')).toBe('2603/123')
+	})
+	it('is empty for what the server refuses', () => {
+		expect(numberPreview('RE-{YYYY}', 1, '2026-12-10')).toBe('')
+		expect(numberPreview('{N}{N}', 1, '2026-12-10')).toBe('')
+		expect(numberPreview('{DD}{N}', 1, '2026-12-10')).toBe('')
+		expect(numberPreview('{N}', '', '2026-12-10')).toBe('')
+		expect(numberPreview('{N}', 0, '2026-12-10')).toBe('')
 	})
 })
 

@@ -93,9 +93,7 @@
 							<th>{{ t('faktura', 'No.') }}</th>
 							<th>{{ t('faktura', 'Customer') }}</th>
 							<th>{{ t('faktura', 'Date') }}</th>
-							<th v-if="kind === 'invoices'">
-								{{ t('faktura', 'Due') }}
-							</th>
+							<th>{{ kind === 'invoices' ? t('faktura', 'Due') : t('faktura', 'Valid until') }}</th>
 							<th class="num">
 								{{ t('faktura', 'Total') }}
 							</th>
@@ -116,8 +114,8 @@
 								{{ row.customerName ?? '' }}
 							</td>
 							<td>{{ formatDate(row.issueDate) }}</td>
-							<td v-if="kind === 'invoices'">
-								{{ row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
+							<td>
+								{{ kind === 'quotes' ? formatDate(row.validUntil) : row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
 							</td>
 							<td class="num">
 								{{ money(row.grossTotal, row.currency) }}
@@ -139,6 +137,9 @@
 									</NcActionLink>
 									<NcActionButton v-if="!isViewer && openCents(row) > 0" :disabled="busy" @click="markPaid(row)">
 										{{ t('faktura', 'Mark as paid today') }}
+									</NcActionButton>
+									<NcActionButton v-if="!isViewer && row.type !== 'credit_note'" :disabled="busy" @click="copy(row)">
+										{{ t('faktura', 'Copy to a new draft') }}
 									</NcActionButton>
 									<NcActionButton v-if="!isViewer && row.status === 'draft'" :disabled="busy" @click="removeDraft(row)">
 										{{ t('faktura', 'Delete draft') }}
@@ -236,6 +237,9 @@ function matches(row, key) {
 	}
 	if (key === 'open') {
 		return ['open', 'partial', 'overdue'].includes(row.listStatus.key)
+	}
+	if (key === 'sent') {
+		return ['sent', 'expired'].includes(row.listStatus.key)
 	}
 	return row.listStatus.key === key
 }
@@ -340,6 +344,18 @@ async function markPaid(row) {
 		})
 		showSuccess(t('faktura', '{number} is marked as paid.', { number: row.number }))
 		await load()
+	} catch (e) {
+		showError(errorText(e))
+	} finally {
+		busy.value = false
+	}
+}
+
+/** @param {object} row list row */
+async function copy(row) {
+	busy.value = true
+	try {
+		emit('open', (await api.documents.copy(props.companyId, row.id)).id)
 	} catch (e) {
 		showError(errorText(e))
 	} finally {
@@ -550,6 +566,7 @@ onMounted(() => {
 	color: var(--color-success-text, #fff);
 }
 
+.badge--expired,
 .badge--overdue,
 .badge--rejected {
 	background-color: var(--color-error);

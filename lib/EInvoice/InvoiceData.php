@@ -47,6 +47,7 @@ final class InvoiceData {
 		public readonly ?string $buyerReference = null,
 		public readonly ?string $referencedNumber = null,
 		public readonly ?DateTimeImmutable $referencedIssueDate = null,
+		public readonly ?DateTimeImmutable $validUntil = null,
 	) {
 	}
 

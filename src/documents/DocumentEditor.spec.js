@@ -14,8 +14,8 @@ vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() 
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		documents: { get: vi.fn(), update: vi.fn(), remove: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf' },
-		customers: { list: vi.fn(() => Promise.resolve([])) },
+		documents: { get: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf' },
+		customers: { list: vi.fn(() => Promise.resolve([])), create: vi.fn() },
 		articles: { list: vi.fn(() => Promise.resolve([])) },
 	},
 }))
@@ -55,6 +55,29 @@ describe('DocumentEditor', () => {
 		await type('Two')
 		await click('Save')
 		expect(api.documents.update.mock.calls.map((c) => c[2].revision)).toEqual(['r1', 'r1+'])
+	})
+
+	it('creates a customer without leaving the document and selects it', async () => {
+		await open()
+		await click('New customer')
+		const dialog = wrapper.findComponent({ name: 'EntityDialog' })
+		dialog.vm.$emit('update:modelValue', { ...dialog.props('modelValue'), name: 'Neu GmbH' })
+		await flushPromises()
+		api.customers.create.mockResolvedValue({ id: 9, name: 'Neu GmbH', customerNumber: 'K-1' })
+		await dialog.vm.$attrs.buttons[1].callback()
+		await flushPromises()
+		expect(api.customers.create.mock.lastCall[1]).toMatchObject({ kind: 'business', name: 'Neu GmbH' })
+		expect(wrapper.find('.custcard').text()).toContain('Neu GmbH')
+		await click('Save')
+		expect(api.documents.update.mock.lastCall[2]).toMatchObject({ customerId: 9 })
+	})
+
+	it('asks for the validity of quotes only', async () => {
+		await open()
+		expect(wrapper.text()).not.toContain('Valid until')
+		wrapper.unmount()
+		await open({ type: 'quote', validUntil: '2026-12-31' })
+		expect(wrapper.find('input[aria-label="Valid until"]').element.value).toBe('2026-12-31')
 	})
 
 	it('stops saving when the draft was changed elsewhere and loads it only on request', async () => {

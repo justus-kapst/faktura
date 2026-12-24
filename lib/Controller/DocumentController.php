@@ -159,6 +159,13 @@ class DocumentController extends Controller {
 		return $this->handle(fn () => $this->full($companyId, $this->documents->derive($this->userId(), $companyId, $id, $type)->getId()), Http::STATUS_CREATED);
 	}
 
+	/** New draft with the customer, texts and lines of an invoice or quote. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/copy')]
+	public function copy(int $companyId, int $id): Response {
+		return $this->handle(fn () => $this->full($companyId, $this->documents->copy($this->userId(), $companyId, $id)->getId()), Http::STATUS_CREATED);
+	}
+
 	/**
 	 * PDF for viewing or download. Finalized documents come from the archived
 	 * file, so the user sees exactly what was issued.

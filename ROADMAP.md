@@ -42,6 +42,8 @@
 - [x] Automatic dunning (docs/dunning.md): per company off / propose for approval / send automatically, up to a chosen level, daily from a chosen hour; never for direct debit, blocked invoices or customers without e-mail; held back without mail server or with stale bank sync
 - [x] Invoice design settings: 3 layouts, accent colour, logo, footer line, live preview
 - [x] New default layout "Klar" and option "Akzent": DIN 5008 letterhead with name or logo, payment box with EPC QR code, four footer columns, embedded Lato font, page numbers, draft watermark; settings for font, tagline, QR code, fold marks
+- [x] Settings "Numbers and texts": pattern and start of the number ranges, default payment terms, validity of quotes, default texts for documents and e-mails
+- [x] Copy invoices and quotes, new customers directly in the document, quotes with "Valid until"
 - [x] Custom Twig templates (sandboxed) for advanced users: extend the base template, checked on save and in the preview
 
 ## Phase 2 – Expenses, cash-basis accounting, travel expenses

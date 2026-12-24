@@ -42,6 +42,7 @@
 			:canEdit="canEdit"
 			:missingIban="!company.iban"
 			:currency="company.currency || 'EUR'" />
+		<DocumentSettings v-else-if="activeTab === 'documents'" :company="company" :canEdit="canEdit" />
 		<DunningSettings v-else-if="activeTab === 'dunning'" :companyId="company.id" :canEdit="canEdit" />
 		<MailAccountSettings v-else-if="activeTab === 'mail'" :companyId="company.id" :canEdit="canEdit" />
 		<InboxSettings v-else-if="activeTab === 'inbox'" :companyId="company.id" :canEdit="canEdit" />
@@ -68,6 +69,7 @@ import DunningSettings from '../dunning/DunningSettings.vue'
 import InboxSettings from '../inbox/InboxSettings.vue'
 import MailAccountSettings from '../mail/MailAccountSettings.vue'
 import DesignSettings from './DesignSettings.vue'
+import DocumentSettings from './DocumentSettings.vue'
 import MemberSettings from './MemberSettings.vue'
 import { api, errorText } from '../api.js'
 import { companyFields } from '../fields.js'
@@ -76,7 +78,7 @@ import { selectCompany, upsertCompany } from '../store.js'
 const props = defineProps({
 	/** null to create a new company */
 	company: { type: Object, default: null },
-	/** Section: company, design, dunning, mail, inbox, banksync, backup or members */
+	/** Section: company, design, documents, dunning, mail, inbox, banksync, backup or members */
 	tab: { type: String, default: 'company' },
 })
 
@@ -85,6 +87,7 @@ const emit = defineEmits(['saved'])
 const tabs = [
 	{ value: 'company', label: t('faktura', 'Company') },
 	{ value: 'design', label: t('faktura', 'Invoice design') },
+	{ value: 'documents', label: t('faktura', 'Numbers and texts') },
 	{ value: 'dunning', label: t('faktura', 'Payment reminders') },
 	{ value: 'mail', label: t('faktura', 'E-mail') },
 	{ value: 'inbox', label: t('faktura', 'Receipt inbox') },

@@ -49,6 +49,9 @@
 				<NcActionButton v-if="doc.type === 'invoice' && doc.status === 'final'" :disabled="busy" @click="derive('credit_note')">
 					{{ t('faktura', 'Create correction') }}
 				</NcActionButton>
+				<NcActionButton v-if="doc.type !== 'credit_note'" :disabled="busy" @click="copy">
+					{{ t('faktura', 'Copy to a new draft') }}
+				</NcActionButton>
 				<NcActionButton v-if="doc.type !== 'credit_note'" @click="repeat = true">
 					{{ t('faktura', 'Repeat (recurring invoice)') }}
 				</NcActionButton>
@@ -198,19 +201,35 @@
 									</span>
 								</div>
 							</div>
+							<!-- Above the field: its list opens downwards and would cover the button -->
+							<NcButton
+								v-if="editable && (!selectedCustomer || changingCustomer)"
+								class="doc__newcustomer"
+								variant="tertiary"
+								size="small"
+								@click="openCustomerCreate">
+								<template #icon>
+									<NcIconSvgWrapper :path="mdiAccountPlusOutline" />
+								</template>
+								{{ t('faktura', 'New customer') }}
+							</NcButton>
 							<NcSelect
-								v-else
+								v-if="!selectedCustomer || changingCustomer"
 								:inputLabel="t('faktura', 'Customer') + ' *'"
 								:placeholder="t('faktura', 'Search by name or number …')"
 								:disabled="!editable"
-								:options="customers"
+								:options="customerOptions"
 								:modelValue="selectedCustomer"
 								label="name"
-								:filterBy="(option, label, search) => (option.name + ' ' + option.customerNumber).toLowerCase().includes(search.toLowerCase())"
+								:filterBy="(option, label, search) => option.isNew || (option.name + ' ' + option.customerNumber).toLowerCase().includes(search.toLowerCase())"
+								@search="(text) => { if (text) customerSearch = text }"
 								@update:modelValue="selectCustomer"
 								@close="changingCustomer = false">
+								<template #option="option">
+									<span class="doc__option">{{ option.name }}</span>
+								</template>
 								<template #no-options>
-									{{ t('faktura', 'No customer found. New customers are created under Customers.') }}
+									{{ t('faktura', 'No customer found.') }}
 								</template>
 							</NcSelect>
 							<span v-if="errors.customerId" class="doc__error">{{ errText('customerId') }}</span>
@@ -274,6 +293,19 @@
 										:hint="dueHint"
 										:disabled="!editable"
 										:error="!!errors.dueDate" />
+								</dd>
+							</template>
+							<template v-if="doc.type === 'quote'">
+								<dt><label :for="'valid-' + doc.id">{{ t('faktura', 'Valid until') }}</label></dt>
+								<dd>
+									<DateField
+										:id="'valid-' + doc.id"
+										v-model="form.validUntil"
+										:ariaLabel="t('faktura', 'Valid until')"
+										:hint="validHint"
+										:disabled="!editable"
+										:error="!!errors.validUntil" />
+									<span v-if="errors.validUntil" class="doc__error">{{ errText('validUntil') }}</span>
 								</dd>
 							</template>
 						</dl>
@@ -472,7 +504,8 @@
 		<EntityDialog
 			v-if="customerEdit"
 			v-model="customerEdit"
-			:name="t('faktura', 'Edit customer')"
+			:name="customerEdit.id ? t('faktura', 'Edit customer') : t('faktura', 'New customer')"
+			:placeholder="t('faktura', 'New customer')"
 			:fields="customerFieldList"
 			:errors="customerEditErrors"
 			:error="customerEditError"
@@ -486,7 +519,7 @@
 </template>
 
 <script setup>
-import { mdiDownload, mdiEmailOutline, mdiFilePdfBox, mdiTrashCanOutline } from '@mdi/js'
+import { mdiAccountPlusOutline, mdiDownload, mdiEmailOutline, mdiFilePdfBox, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -514,7 +547,7 @@ import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, sendDecimal, totals, typedLineNet } from '../money.js'
 import { frequencyLabel, modeLabel } from '../recurring.js'
-import { isViewer, returnTo, setLeaveGuard } from '../store.js'
+import { currentCompany, isViewer, returnTo, setLeaveGuard } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -590,12 +623,20 @@ const barTitle = computed(() => {
 const saveState = computed(() => (saving.value ? 'saving' : saveFailed.value ? 'error' : dirty.value ? 'dirty' : 'saved'))
 /** Invoices and corrections are checked live; quotes and templates are never finalized */
 const checkable = computed(() => editable.value && !isTemplate.value && doc.value?.type !== 'quote')
-const paymentDays = computed(() => selectedCustomer.value?.paymentTermsDays ?? DEFAULT_PAYMENT_DAYS)
+const paymentDays = computed(() => selectedCustomer.value?.paymentTermsDays ?? currentCompany.value?.paymentTermsDays ?? DEFAULT_PAYMENT_DAYS)
 const dueDateText = computed(() => formatDate(form.value.dueDate || addDays(form.value.issueDate || localToday(), paymentDays.value)))
 /** Shown in the empty due date: what the finalization will fill in */
 const dueHint = computed(() => (isTemplate.value
 	? n('faktura', '+%n day', '+%n days', paymentDays.value)
 	: t('faktura', '+{days} days · {date}', { days: paymentDays.value, date: dueDateText.value })))
+
+/** Shown in the empty "valid until": what sending the quote will fill in */
+const validHint = computed(() => {
+	const days = currentCompany.value?.quoteValidDays ?? null
+	return days === null
+		? t('faktura', 'not limited')
+		: t('faktura', '+{days} days · {date}', { days, date: formatDate(addDays(form.value.issueDate || localToday(), days)) })
+})
 
 /** Finalized invoices and sent quotes are shown as the document, not as a form */
 const viewMode = computed(() => !!doc.value && !editable.value && !isTemplate.value && doc.value.status !== 'draft')
@@ -645,6 +686,7 @@ function toForm(d) {
 		serviceDateFrom: d.serviceDateFrom ?? '',
 		serviceDateTo: d.serviceDateTo ?? '',
 		dueDate: d.dueDate ?? '',
+		validUntil: d.validUntil ?? '',
 		buyerReference: d.buyerReference ?? '',
 		paymentMeans: d.paymentMeans ?? null,
 		language: d.language || 'de',
@@ -706,10 +748,10 @@ function customerLines(c) {
 	return [
 		c.contactName,
 		c.street,
-		[c.postalCode, c.city].filter(Boolean).join(' ') + (c.countryCode ? ', ' + c.countryCode : ''),
+		[[c.postalCode, c.city].filter(Boolean).join(' '), c.countryCode].filter(Boolean).join(', '),
 		c.vatId,
 		c.email,
-	].filter((l) => l && l.trim() && l.trim() !== ',')
+	].filter((l) => l?.trim())
 }
 
 /** Pauses or resumes the schedule of a template */
@@ -825,6 +867,10 @@ async function load() {
  */
 function selectCustomer(customer) {
 	changingCustomer.value = false
+	if (customer?.isNew) {
+		openCustomerCreate()
+		return
+	}
 	form.value.customerId = customer?.id ?? null
 	if (customer?.buyerReference && !form.value.buyerReference) {
 		form.value.buyerReference = customer.buyerReference
@@ -1166,6 +1212,21 @@ const customerEdit = ref(null)
 const customerEditErrors = ref({})
 const customerEditError = ref('')
 
+/** last text typed into the customer search: probably the name of the new one */
+const customerSearch = ref('')
+
+/** The customers, and at the end the way to a new one with the name just typed */
+const customerOptions = computed(() => (customerSearch.value.trim()
+	? [...customers.value, { id: 'new', isNew: true, name: t('faktura', 'Create customer "{name}"', { name: customerSearch.value.trim() }, undefined, { escape: false }) }]
+	: customers.value))
+
+/** Opens an empty customer in the dialog; saving selects it. */
+function openCustomerCreate() {
+	customerEdit.value = { kind: 'business', countryCode: currentCompany.value?.countryCode ?? 'AT', name: customerSearch.value.trim() }
+	customerEditErrors.value = {}
+	customerEditError.value = ''
+}
+
 /** Opens the selected customer in a dialog, without leaving the document. */
 function openCustomerEdit() {
 	const customer = customers.value.find((c) => c.id === form.value.customerId)
@@ -1181,8 +1242,17 @@ function openCustomerEdit() {
  */
 async function saveCustomer() {
 	try {
-		const saved = await api.customers.update(props.companyId, customerEdit.value.id, customerEdit.value)
-		customers.value = customers.value.map((c) => (c.id === saved.id ? saved : c))
+		const id = customerEdit.value.id
+		const saved = id
+			? await api.customers.update(props.companyId, id, customerEdit.value)
+			: await api.customers.create(props.companyId, customerEdit.value)
+		if (id) {
+			customers.value = customers.value.map((c) => (c.id === saved.id ? saved : c))
+		} else {
+			customers.value = [...customers.value, saved]
+			customerSearch.value = ''
+			selectCustomer(saved)
+		}
 		customerEdit.value = null
 		if (message.value?.fix) {
 			message.value = null
@@ -1211,6 +1281,21 @@ async function setStatus(status) {
 	} catch (e) {
 		showError(errorText(e))
 		return false
+	} finally {
+		busy.value = false
+	}
+}
+
+/** New draft with the same customer, texts and lines */
+async function copy() {
+	if (dirty.value && !(await save(true))) {
+		return
+	}
+	busy.value = true
+	try {
+		emit('open', (await api.documents.copy(props.companyId, props.id)).id)
+	} catch (e) {
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}
@@ -1505,6 +1590,7 @@ onBeforeUnmount(() => {
 	color: var(--color-success-text, #fff);
 }
 
+.badge--expired,
 .badge--overdue,
 .badge--rejected {
 	background-color: var(--color-error);
@@ -1609,6 +1695,7 @@ onBeforeUnmount(() => {
 
 .custcard__actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 4px;
 	margin: 6px 0 0 -10px;
 }
@@ -1667,6 +1754,15 @@ onBeforeUnmount(() => {
 .doc__error {
 	flex-basis: 100%;
 	color: var(--color-error-text, var(--color-error));
+}
+
+.doc__option {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.doc__newcustomer {
+	margin-inline-start: auto;
 }
 
 .doc__title {

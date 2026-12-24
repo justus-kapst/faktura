@@ -109,7 +109,7 @@ class DocumentFinalizer {
 			$now = $this->time->getTime();
 			$document->setIssueDate($issueDate->format('Y-m-d'));
 			if ($document->getType() === 'invoice' && $document->getDueDate() === null) {
-				$days = $customer->getPaymentTermsDays() ?? self::DEFAULT_PAYMENT_DAYS;
+				$days = self::paymentDays($company, $customer);
 				$document->setDueDate($issueDate->modify('+' . $days . ' days')->format('Y-m-d'));
 			}
 			$document->setCompanySnapshot(CanonicalJson::encode(self::companySnapshot($company)));
@@ -140,6 +140,11 @@ class DocumentFinalizer {
 			// A correction settles (part of) the corrected invoice
 			return $document->getType() === 'credit_note' ? $this->payments->recalculate($companyId, $documentId) : $document;
 		}, $this->db);
+	}
+
+	/** Payment terms of the customer, else of the company, else 14 days */
+	public static function paymentDays(Company $company, ?Customer $customer): int {
+		return $customer?->getPaymentTermsDays() ?? $company->getPaymentTermsDays() ?? self::DEFAULT_PAYMENT_DAYS;
 	}
 
 	/**

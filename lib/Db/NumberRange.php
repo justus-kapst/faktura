@@ -22,6 +22,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setPattern(string $pattern)
  * @method int getNextValue()
  * @method void setNextValue(int $nextValue)
+ * @method int getFirstValue() number the counter started with
+ * @method void setFirstValue(int $firstValue)
  */
 class NumberRange extends Entity implements \JsonSerializable {
 	protected int $companyId = 0;
@@ -29,6 +31,7 @@ class NumberRange extends Entity implements \JsonSerializable {
 	protected int $year = 0;
 	protected string $pattern = '';
 	protected int $nextValue = 0;
+	protected int $firstValue = 1;
 
 	public function __construct() {
 		$this->addType('companyId', 'integer');
@@ -36,6 +39,7 @@ class NumberRange extends Entity implements \JsonSerializable {
 		$this->addType('year', 'integer');
 		$this->addType('pattern', 'string');
 		$this->addType('nextValue', 'integer');
+		$this->addType('firstValue', 'integer');
 	}
 
 	public function jsonSerialize(): array {

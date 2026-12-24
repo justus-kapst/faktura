@@ -134,6 +134,8 @@ export const api = {
 		 */
 		storeDesignPreview: (id, data) => request('post', `/companies/${id}/design/preview`, data),
 		designPreviewUrl: (id, data) => url(`/companies/${id}/design/preview`) + '?' + new URLSearchParams(data),
+		documentSettings: (id) => request('get', `/companies/${id}/document-settings`),
+		updateDocumentSettings: (id, data) => request('put', `/companies/${id}/document-settings`, data),
 		smallBusiness: (id) => request('get', `/companies/${id}/small-business`),
 		options: (id, language) => request('get', `/companies/${id}/options`, undefined, { language }),
 	},
@@ -154,6 +156,7 @@ export const api = {
 		finalize: (companyId, id, revision) => request('post', `/companies/${companyId}/documents/${id}/finalize`, { revision }),
 		check: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/check`),
 		setStatus: (companyId, id, status) => request('post', `/companies/${companyId}/documents/${id}/status`, { status }),
+		copy: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/copy`),
 		derive: (companyId, id, type) => request('post', `/companies/${companyId}/documents/${id}/derive`, { type }),
 		pdfUrl: (companyId, id, download = false) => url(`/companies/${companyId}/documents/${id}/pdf`) + (download ? '?download=1' : ''),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/mail`),

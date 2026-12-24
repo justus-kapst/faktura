@@ -65,10 +65,13 @@ class InvoiceDataFactory {
 		// today, so the preview has the payment box and QR code of the real invoice
 		$dueDate = null;
 		if ($d->getType() === 'invoice' && $d->getDueDate() === null) {
-			$days = $customer?->getPaymentTermsDays() ?? DocumentFinalizer::DEFAULT_PAYMENT_DAYS;
-			$dueDate = (self::date($d->getIssueDate()) ?? new DateTimeImmutable('today'))->modify('+' . $days . ' days');
+			$dueDate = self::daysAfterIssue($d, DocumentFinalizer::paymentDays($company, $customer));
 		}
-		return $this->build($d, $d->getNumber() ?? $placeholderNumber, DocumentFinalizer::companySnapshot($company), $buyer, $notes, $dueDate);
+		$validUntil = null;
+		if ($d->getType() === 'quote' && $d->getStatus() === 'draft' && $company->getQuoteValidDays() !== null) {
+			$validUntil = self::daysAfterIssue($d, $company->getQuoteValidDays());
+		}
+		return $this->build($d, $d->getNumber() ?? $placeholderNumber, DocumentFinalizer::companySnapshot($company), $buyer, $notes, $dueDate, $validUntil);
 	}
 
 	/**
@@ -76,7 +79,7 @@ class InvoiceDataFactory {
 	 * @param array<string, mixed> $buyer
 	 */
 	/** @param (callable(string): ?string)|null $draftNotes exemption notes for drafts, by category */
-	private function build(Document $d, string $number, array $seller, array $buyer, ?callable $draftNotes, ?DateTimeImmutable $dueDate = null): InvoiceData {
+	private function build(Document $d, string $number, array $seller, array $buyer, ?callable $draftNotes, ?DateTimeImmutable $dueDate = null, ?DateTimeImmutable $validUntil = null): InvoiceData {
 		$companyId = $d->getCompanyId();
 		$currency = $d->getCurrency();
 		$money = static fn (int $minor): Money => Money::ofMinor($minor, $currency);
@@ -148,7 +151,12 @@ class InvoiceDataFactory {
 			buyerReference: $d->getBuyerReference() ?? ($buyer['buyer_reference'] ?? null),
 			referencedNumber: $referenced?->getNumber(),
 			referencedIssueDate: self::date($referenced?->getIssueDate()),
+			validUntil: self::date($d->getValidUntil()) ?? $validUntil,
 		);
+	}
+
+	private static function daysAfterIssue(Document $d, int $days): DateTimeImmutable {
+		return (self::date($d->getIssueDate()) ?? new DateTimeImmutable('today'))->modify('+' . $days . ' days');
 	}
 
 	private static function date(?string $value): ?DateTimeImmutable {

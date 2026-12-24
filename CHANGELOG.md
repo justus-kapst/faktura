@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Reminders: before a reminder is created, Faktura asks and offers a preview of the letter. A reminder cannot be deleted; before, a click on "Create reminder" already issued it, even if the e-mail was cancelled.
+- Company settings, "Numbers and texts": pattern and next number of invoices, corrections, quotes, expenses and customers, for example when switching from another program. Numbers of invoices, corrections and expenses can only be set until the first one was assigned, so they stay gapless.
+- Default payment terms, default validity of quotes, and default texts for invoices, quotes and their e-mails. New documents start with them; an invoice made from a quote gets the texts of invoices.
+- Quotes have a date "Valid until", in the PDF, the list and the e-mail. Sent quotes past that date are shown as expired.
+- "Copy to a new draft" for invoices and quotes, in the lists and in the document. Dates are not copied.
+- New customers can be created directly in an invoice or quote.
 
 ### Changed
 - Austrian companies: input tax on vehicle costs is no longer preselected as deductible, with a hint on the exceptions (§ 12 Abs. 2 Z 2 lit. b UStG). This applies to expenses, fixed costs and purchases in the cash book, and in the API and MCP tools when `deductible` is not given. Please check vehicle costs that are already recorded.
