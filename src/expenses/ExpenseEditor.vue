@@ -49,7 +49,7 @@
 				:text="!expense.fileId
 					? t('faktura', 'Fixed cost: the receipt is missing. It is attached here when it arrives through the receipt inbox or an upload, and then booked.')
 					: (expense.fixedCostState === 'review'
-						? t('faktura', 'Fixed cost: the receipt does not fit the fixed cost (amount or date). Please check and book it.')
+						? t('faktura', 'Fixed cost: something about the receipt is unclear (for example amount, date, number or VAT; the notification says what). Please check and book it.')
 						: t('faktura', 'Fixed cost: the receipt is in. The expense is booked automatically on its due date.'))" />
 			<NcNoteCard
 				v-if="booked"

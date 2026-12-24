@@ -226,7 +226,7 @@ import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { amountErrors, emptyExpenseLine, isForeignRate, noInputTaxLaw, noInputTaxText, setCategory, splitLine } from '../expenses.js'
 import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
 import { parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
-import { frequencyOptions } from '../recurring.js'
+import { frequencyOptions, warnSkipped } from '../recurring.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
@@ -329,7 +329,7 @@ async function save() {
 		const saved = props.fixedCost?.id
 			? await api.fixedCosts.update(props.companyId, props.fixedCost.id, data)
 			: await api.fixedCosts.create(props.companyId, data)
-		emit('saved', saved)
+		emit('saved', warnSkipped(saved))
 	} catch (e) {
 		fields.value = e.fields ?? {}
 		error.value = Object.keys(fields.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)

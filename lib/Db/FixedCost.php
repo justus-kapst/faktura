@@ -35,7 +35,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setFrequency(string $frequency)
  * @method string getStartDate() "Y-m-d"
  * @method void setStartDate(string $startDate)
- * @method ?string getNextDate() "Y-m-d" of the next period without a draft, null when ended
+ * @method ?string getNextDate() first day nothing was created for yet, also when it is after the end, see upcoming()
  * @method void setNextDate(?string $nextDate)
  * @method ?string getEndDate()
  * @method void setEndDate(?string $endDate)
@@ -132,6 +132,12 @@ class FixedCost extends Entity implements \JsonSerializable {
 		return array_values(array_filter(array_map('trim', preg_split('/\R/u', (string)$this->matchText) ?: []), static fn (string $t) => $t !== ''));
 	}
 
+	/** Next date, or null when it is after the end. The stored date stays: a later end goes on from there. */
+	public function upcoming(): ?string {
+		$next = $this->nextDate !== null ? substr($this->nextDate, 0, 10) : null;
+		return $next === null || ($this->endDate !== null && $next > substr($this->endDate, 0, 10)) ? null : $next;
+	}
+
 	public function jsonSerialize(): array {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
@@ -144,6 +150,7 @@ class FixedCost extends Entity implements \JsonSerializable {
 				$data[$date] = substr($data[$date], 0, 10);
 			}
 		}
+		$data['nextDate'] = $this->upcoming();
 		$data['lines'] = $this->lines();
 		return $data;
 	}

@@ -9,11 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Added
 - API and MCP: recording a payment takes an optional `requestId`. A request that is sent again after a timeout returns the first payment instead of recording it twice.
 - MCP: the payments of a document show which ones are in the cash book (to be reversed, not deleted) and whether more was paid than due.
+- Notifications when a recurring invoice could not be created, finalized or sent (for example because the customer's address is missing), when a fixed cost could not be processed, and when a receipt could not be imported.
 
 ### Changed
 - MCP: missing or unknown fields, values that are not allowed and invalid dates are refused with a message that names the field and lists what is allowed. Before, a misspelled field was ignored, so an invoice could get the wrong VAT rate, and a misspelled filter returned all documents or none.
 - MCP: `list_documents` returns `{total, documents}` instead of a plain list and can be read in parts with `offset`. Automations that read the list need to be adapted. Before, the list ended after 100 documents without saying so.
 - MCP: `update_expense` keeps the lines when none are given.
+- Fixed costs: a receipt is booked automatically only if nothing about it is unclear. A foreign currency, another VAT rate, reverse charge, contradicting totals or an unreadable receipt number now leave a draft to check.
+- Fixed costs: a credit note and a second copy of a receipt become ordinary drafts and no longer take the place of the next period's invoice.
+- Fixed costs: a receipt whose own period already has one, e.g. a corrected invoice, is not booked for the next period without a check.
+- Fixed costs: a receipt is attached to a period only if its date is within 25 days of the due date. Before, an invoice from March could be booked for December.
+- Recurring invoices and fixed costs: after a pause or a later end, they go on with the first due date from today on; before, the whole pause was billed afterwards. After a change of the frequency or start, they go on with the first day that is not billed yet; before, past periods could be billed twice or left out. If the new frequency would leave a gap, the start date moves to that day. Whenever days are left out, a message says which ones.
+- Recurring invoices and fixed costs that were paused because their user had left the company make up for the due periods when somebody else resumes them.
+- Recurring invoices: an error stays visible until the invoice is finalized and sent. Before, the next successful period removed it. An invoice that was not completed because the server stopped in between is reported, too.
 
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
@@ -21,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - API and MCP: a payment can only be deleted through the invoice it belongs to. Before, the payment of another invoice was deleted when the numbers did not match.
 - MCP: `correct_cash_entry` takes the `requestId` that the documentation already described.
 - MCP: changing the service date of a draft no longer turns a single day into a period.
+- Dates that Faktura sets itself (invoice date, year of a number, reminders, fixed costs and recurring invoices) use the local day. Between midnight and 1 or 2 a.m. the day before was used, on New Year's Day the year before.
+- One broken recurring invoice, fixed cost or reminder no longer stops all others.
+- Recurring invoices and fixed costs: a later end date continues a schedule that has already ended. Before, nothing happened.
+- Two people or programs acting at the same moment no longer create two reminders, invoices or drafts for the same case.
+- Fixed costs: the end of a renewed contract no longer moves from the 31st to the 28th, and changing the renewal keeps the end shown.
 
 ## [0.11.0] - 2026-12-24
 

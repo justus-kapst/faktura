@@ -33,9 +33,11 @@ use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningService;
+use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\SmallBusinessMonitor;
 use OCA\Faktura\Service\VatReturnService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 
 /** Companies, quotes, invoices, credit notes and the reports built on them. */
@@ -57,6 +59,7 @@ class DocumentTools implements ToolProvider {
 		private CashBookService $cashBook,
 		private VatReturnService $vatReturns,
 		private SmallBusinessMonitor $smallBusiness,
+		private ITimeFactory $time,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -115,7 +118,7 @@ class DocumentTools implements ToolProvider {
 				Schema::company(),
 				function (Args $a, string $u): array {
 					$items = $this->bank->openDocuments($u, $a->companyId());
-					$today = date('Y-m-d');
+					$today = LocalDate::today($this->time);
 					return [
 						'totalOpen' => array_sum(array_map(static fn (array $i): int => $i['type'] === 'credit_note' ? -$i['openAmount'] : $i['openAmount'], $items)),
 						'items' => array_map(static fn (array $i): array => $i + ['overdue' => $i['dueDate'] !== null && $i['dueDate'] < $today], $items),
@@ -142,7 +145,7 @@ class DocumentTools implements ToolProvider {
 			new Tool('get_revenue', 'read', 'Get revenue',
 				'Revenue of a year: invoiced (finalized invoices minus credit notes, by issue date) per month, cashIncome (sales in the cash book without an invoice; add it to invoiced for the whole turnover) per month, received payments (cash basis, includes cash income) and currently open amount. Amounts in cents.',
 				Schema::company(['year' => Schema::int('Year, default the current year')]),
-				fn (Args $a, string $u) => $this->revenue($u, $a->companyId(), $a->optInt('year') ?? (int)date('Y')),
+				fn (Args $a, string $u) => $this->revenue($u, $a->companyId(), $a->optInt('year') ?? (int)substr(LocalDate::today($this->time), 0, 4)),
 				readOnly: true, idempotent: true),
 			new Tool('get_cash_basis_report', 'read', 'Get income/expense report',
 				'Cash-basis income and expense report (Einnahmen-Ausgaben-Rechnung) of a year with profit and form fields. Amounts in cents.',

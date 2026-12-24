@@ -45,13 +45,14 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
+import { localToday } from '../documents.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
 })
 const emit = defineEmits(['close', 'add'])
 
-const today = new Date().toISOString().slice(0, 10)
+const today = localToday()
 const form = ref({ start: today + 'T08:00', end: today + 'T17:00', route: '', purpose: '', km: '0' })
 const errors = ref({})
 const error = ref('')

@@ -35,7 +35,7 @@ class AssetController extends Controller {
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/assets')]
 	public function index(int $companyId, ?int $year = null): Response {
-		return $this->handle(fn () => $this->assets->register($this->userId(), $companyId, $year ?? (int)date('Y')));
+		return $this->handle(fn () => $this->assets->register($this->userId(), $companyId, $year));
 	}
 
 	#[NoAdminRequired]

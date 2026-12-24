@@ -14,6 +14,7 @@ use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\FixedCostMapper;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Recurring\Schedule;
 use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
@@ -23,6 +24,7 @@ use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class FixedCostServiceTest extends TestCase {
@@ -254,7 +256,11 @@ final class FixedCostServiceTest extends TestCase {
 		self::assertSame($nextMonth, $fc['contractEnd']);
 		$this->fixedCosts->runDue(null, $this->companyId);
 		$stored = Server::get(FixedCostMapper::class)->findInCompany($this->companyId, $fc['id']);
-		self::assertSame($nextMonth, substr((string)$stored->getContractEnd(), 0, 10));
+		// The agreed day stays stored: counting on from a shortened 28th would lose the 31st
+		self::assertSame($lastMonth, substr((string)$stored->getContractEnd(), 0, 10));
+		$this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], $fc);
+		$stored = Server::get(FixedCostMapper::class)->findInCompany($this->companyId, $fc['id']);
+		self::assertSame($lastMonth, substr((string)$stored->getContractEnd(), 0, 10), 'saving the shown date changes nothing');
 		// The last day to cancel (a month before) has passed: no reminder
 		self::assertNull($stored->getNoticeReminded());
 
@@ -310,5 +316,156 @@ final class FixedCostServiceTest extends TestCase {
 		};
 		$home = Server::get(IRootFolder::class)->getUserFolder(self::USER);
 		return $home->nodeExists('Faktura') ? $list($home->get('Faktura')) : [];
+	}
+
+	/** @return array<string, array{array<string, mixed>, string}> receipt data, expected reason */
+	public static function doubtfulReceipts(): array {
+		$out = [];
+		foreach (['currency', 'reverse_charge', 'total_mismatch', 'several_rates', 'ambiguous_total', 'duplicate', 'own_invoice'] as $warning) {
+			$out[$warning] = [['warnings' => ['guessed', $warning, 'learned']], $warning];
+		}
+		return $out + [
+			'other VAT rate' => [['warnings' => [], 'lines' => [['amount' => '29.90', 'vatRate' => '10']]], 'vat_differs'],
+			'no VAT on an e-invoice' => [['warnings' => [], 'lines' => [['amount' => '29.90', 'vatRate' => '0']]], 'vat_differs'],
+			'no receipt number' => [['warnings' => ['guessed'], 'invoiceNumber' => null], 'number_unknown'],
+		];
+	}
+
+	/** @param array<string, mixed> $receipt */
+	#[DataProvider('doubtfulReceipts')]
+	public function testADoubtfulReceiptIsNeverBookedByItself(array $receipt, string $reason): void {
+		$this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), $receipt + [
+			'supplierVatId' => 'ATU62895905', 'invoiceNumber' => 'A1-9', 'issueDate' => self::second(), 'total' => '29.90',
+		]);
+		self::assertNotNull($result);
+		self::assertFalse($result['booked']);
+		self::assertSame(FixedCostService::STATE_REVIEW, $result['state']);
+		self::assertSame([$reason], $result['reasons']);
+	}
+
+	public function testACreditNoteOrASecondCopyDoesNotTakeAPeriod(): void {
+		$fc = $this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$receipt = ['supplierVatId' => 'ATU62895905', 'invoiceNumber' => 'A1-9', 'issueDate' => self::second(), 'total' => '29.90', 'warnings' => ['guessed']];
+		self::assertNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), ['warnings' => ['credit_note']] + $receipt));
+		self::assertNotNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), $receipt));
+		$before = $this->fixedCosts->get(self::USER, $this->companyId, $fc['id'])['nextDate'];
+		self::assertNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file('fc-receipt-2.pdf'), ['warnings' => ['guessed', 'duplicate']] + $receipt));
+		self::assertSame($before, $this->fixedCosts->get(self::USER, $this->companyId, $fc['id'])['nextDate'], 'the coming period is not opened');
+	}
+
+	/** @return array<string, mixed> */
+	private function receipt(string $number, string $issued): array {
+		return ['supplierVatId' => 'ATU62895905', 'invoiceNumber' => $number, 'issueDate' => $issued, 'total' => '29.90', 'warnings' => ['guessed']];
+	}
+
+	public function testACorrectedInvoiceIsNotBookedForTheNextPeriod(): void {
+		$this->phone(['startDate' => self::day('-8 days')]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		self::assertTrue($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), $this->receipt('A1-9', self::day('-8 days')))['booked']);
+		$corrected = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file('fc-receipt-2.pdf'), $this->receipt('A1-9b', self::day('now')));
+		self::assertNotNull($corrected);
+		self::assertSame([FixedCostService::STATE_REVIEW, ['period_taken']], [$corrected['state'], $corrected['reasons']]);
+		self::assertSame('draft', $corrected['expense']->getStatus());
+	}
+
+	/** Some suppliers always write the invoice weeks before it is due. */
+	public function testInvoicesThatAlwaysComeEarlyNeedNoCheck(): void {
+		$this->phone(['startDate' => self::day('-8 days')]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), $this->receipt('A1-9', self::day('-30 days')));
+		$early = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file('fc-receipt-2.pdf'), $this->receipt('A1-10', self::day('now')));
+		self::assertNotNull($early);
+		self::assertSame([], $early['reasons']);
+	}
+
+	public function testAPeriodOpenedEarlyIsNotCreatedAgain(): void {
+		$start = self::day('-8 days');
+		$fc = $this->phone(['startDate' => $start]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$next = substr((string)$this->fixedCosts->get(self::USER, $this->companyId, $fc['id'])['nextDate'], 0, 10);
+		$this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), $this->receipt('A1-9', $start));
+		$this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file('fc-receipt-2.pdf'), $this->receipt('A1-10', self::day('+15 days')));
+		$ended = $this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], ['endDate' => (new DateTimeImmutable($next))->modify('-1 day')->format('Y-m-d')] + $fc);
+		self::assertNull($ended['nextDate']);
+		$again = $this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], ['endDate' => null] + $fc);
+		self::assertGreaterThan($next, substr((string)$again['nextDate'], 0, 10));
+	}
+
+	public function testChangingTheRenewalKeepsTheEndThatIsShown(): void {
+		$fc = $this->phone(['contractEnd' => self::day('-30 days'), 'renewalMonths' => 12]);
+		$shown = (new DateTimeImmutable(self::day('-30 days')))->modify('+12 months')->format('Y-m-d');
+		$fc = $this->fixedCosts->get(self::USER, $this->companyId, $fc['id']);
+		$end = substr((string)($fc['currentEnd'] ?? $fc['contractEnd']), 0, 10);
+		foreach ([12, 1, null] as $renewal) {
+			$fc = $this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], array_merge($fc, ['contractEnd' => $end, 'renewalMonths' => $renewal]));
+			self::assertSame($end, substr((string)($fc['currentEnd'] ?? $fc['contractEnd']), 0, 10));
+		}
+		self::assertSame(substr($shown, 0, 7), substr($end, 0, 7));
+	}
+
+	public function testAReceiptWithTheTemplatesVatRateIsBooked(): void {
+		$this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$result = $this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierVatId' => 'ATU62895905', 'invoiceNumber' => 'A1-9', 'issueDate' => self::second(), 'total' => '29.90',
+			'warnings' => ['guessed', 'learned'], 'lines' => [['amount' => '29.90', 'vatRate' => '20']],
+		]);
+		self::assertTrue($result['booked']);
+	}
+
+	public function testAReceiptOfAnotherPeriodIsNotTaken(): void {
+		$fc = $this->phone();
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$receipt = ['supplierVatId' => 'ATU62895905', 'invoiceNumber' => 'A1-old', 'issueDate' => self::day('-270 days'), 'total' => '29.90'];
+		self::assertNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), $receipt));
+		// Neither does it open the coming period
+		$this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], array_merge($fc, ['startDate' => self::day('+10 days')]));
+		self::assertNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file('fc-receipt-2.pdf'), $receipt));
+		self::assertCount(2, $this->drafts($fc['id']));
+	}
+
+	/** The first due day of a monthly schedule from today on */
+	private static function upcoming(string $start): string {
+		return Schedule::next(new DateTimeImmutable($start), 'monthly', new DateTimeImmutable(self::day('-1 day')))->format('Y-m-d');
+	}
+
+	public function testAPauseIsNotCaughtUp(): void {
+		$fc = $this->phone(['startDate' => self::day('-200 days'), 'active' => false]);
+		$fc = $this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], array_merge($fc, ['active' => true]));
+		self::assertSame(self::upcoming(self::day('-200 days')), substr((string)$fc['nextDate'], 0, 10));
+		self::assertLessThanOrEqual(1, $this->fixedCosts->runDue(null, $this->companyId)['created']);
+	}
+
+	public function testANewFrequencyDoesNotRepeatPastPeriods(): void {
+		$fc = $this->phone();
+		self::assertSame(2, $this->fixedCosts->runDue(null, $this->companyId)['created']);
+		$fc = $this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], array_merge($fc, ['frequency' => 'quarterly']));
+		self::assertGreaterThanOrEqual(self::day('now'), substr((string)$fc['nextDate'], 0, 10));
+		self::assertSame(0, $this->fixedCosts->runDue(null, $this->companyId)['created']);
+	}
+
+	public function testALaterEndContinuesAnEndedFixedCost(): void {
+		$fc = $this->phone(['endDate' => self::day('-1 day')]);
+		$this->fixedCosts->runDue(null, $this->companyId);
+		$fc = $this->fixedCosts->get(self::USER, $this->companyId, $fc['id']);
+		self::assertNull($fc['nextDate']);
+		$fc = $this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], array_merge($fc, ['endDate' => self::day('+90 days')]));
+		self::assertSame(self::upcoming(self::first()), substr((string)$fc['nextDate'], 0, 10));
+	}
+
+	public function testOneBrokenFixedCostDoesNotStopTheOthers(): void {
+		$broken = $this->phone(['startDate' => self::day('-12 days')]);
+		$good = $this->phone(['name' => 'Internet']);
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('faktura_fixed_costs')->set('frequency', $qb->createNamedParameter('daily'))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($broken['id'])))->executeStatement();
+		self::assertSame(2, $this->fixedCosts->runDue(null, $this->companyId)['created']);
+		self::assertCount(2, $this->drafts($good['id']));
+		$stored = Server::get(FixedCostMapper::class)->findInCompany($this->companyId, $broken['id']);
+		self::assertStringContainsString('could not be created', (string)$stored->getLastError());
+		self::assertTrue((bool)$stored->getActive(), 'tried again at the next run');
 	}
 }

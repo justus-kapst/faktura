@@ -20,7 +20,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setFrequency(string $frequency)
  * @method string getStartDate() date "Y-m-d"
  * @method void setStartDate(string $startDate)
- * @method ?string getNextDate() date "Y-m-d", null when finished
+ * @method ?string getNextDate() first day nothing was created for yet, also when it is after the end, see upcoming()
  * @method void setNextDate(?string $nextDate)
  * @method ?string getEndDate()
  * @method void setEndDate(?string $endDate)
@@ -74,6 +74,12 @@ class Recurring extends Entity implements \JsonSerializable {
 		$this->addType('updatedAt', 'integer');
 	}
 
+	/** Next date, or null when it is after the end. The stored date stays: a later end goes on from there. */
+	public function upcoming(): ?string {
+		$next = $this->nextDate !== null ? substr($this->nextDate, 0, 10) : null;
+		return $next === null || ($this->endDate !== null && $next > substr($this->endDate, 0, 10)) ? null : $next;
+	}
+
 	public function jsonSerialize(): array {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
@@ -85,6 +91,7 @@ class Recurring extends Entity implements \JsonSerializable {
 		foreach (['startDate', 'nextDate', 'endDate'] as $field) {
 			$data[$field] = $data[$field] === null ? null : substr($data[$field], 0, 10);
 		}
+		$data['nextDate'] = $this->upcoming();
 		return $data;
 	}
 }

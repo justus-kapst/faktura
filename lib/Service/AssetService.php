@@ -58,8 +58,9 @@ class AssetService {
 	 *
 	 * @return array{year: int, rules: array<string, mixed>, assets: list<array<string, mixed>>, totals: array{cost: int, opening: int, amount: int, deductible: int, closing: int}}
 	 */
-	public function register(string $userId, int $companyId, int $year): array {
+	public function register(string $userId, int $companyId, ?int $year = null): array {
 		$this->access->requireMember($userId, $companyId);
+		$year ??= $this->currentYear();
 		$rules = $this->rules($companyId);
 		$out = [];
 		$totals = ['cost' => 0, 'opening' => 0, 'amount' => 0, 'deductible' => 0, 'closing' => 0];
@@ -105,7 +106,7 @@ class AssetService {
 		$this->access->requireMember($userId, $companyId);
 		$asset = $this->assets->findInCompany($companyId, $id);
 		$rules = $this->rules($companyId);
-		$year = (int)date('Y', $this->time->getTime());
+		$year = $this->currentYear();
 		return $this->view($asset, $rules, $year) + ['schedule' => $this->schedule($asset, $rules)];
 	}
 
@@ -332,6 +333,10 @@ class AssetService {
 		if ($method === Depreciation::IMMEDIATE && self::lowValueBasis($a) !== $before && $this->lowValueCost($a, $rules) > $rules->lowValueLimit) {
 			throw new ValidationException(['method' => 'Only for low-value assets']);
 		}
+	}
+
+	private function currentYear(): int {
+		return (int)substr(LocalDate::today($this->time), 0, 4);
 	}
 
 	private function rules(int $companyId): DepreciationRules {

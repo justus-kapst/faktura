@@ -31,8 +31,27 @@ class RecurringMapper extends CompanyScopedMapper {
 			->where($qb->expr()->eq('active', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
 			->andWhere($qb->expr()->isNotNull('next_date'))
 			->andWhere($qb->expr()->lte('next_date', $qb->createNamedParameter($today)))
+			->andWhere($qb->expr()->orX($qb->expr()->isNull('end_date'), $qb->expr()->lte('next_date', 'end_date')))
 			->orderBy('next_date', 'ASC')
 			->setMaxResults($limit);
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
+		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Schedules with an invoice that was created before the given time and is
+	 * still not completed (marked with "?", see RecurringService::errors()).
+	 *
+	 * @return list<Recurring>
+	 */
+	public function findUncompleted(int $before, ?int $companyId = null): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->like('last_error', $qb->createNamedParameter('[%?%] %')))
+			->andWhere($qb->expr()->lt('last_run_at', $qb->createNamedParameter($before, IQueryBuilder::PARAM_INT)));
 		if ($companyId !== null) {
 			$qb->andWhere($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
 		}

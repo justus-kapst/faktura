@@ -19,7 +19,11 @@ final class LocalDate {
 	public const TIMEZONE = 'Europe/Vienna';
 
 	public static function today(ITimeFactory $time): string {
-		return (new DateTimeImmutable('@' . $time->getTime()))->setTimezone(new DateTimeZone(self::TIMEZONE))->format('Y-m-d');
+		return self::ofTimestamp($time->getTime());
+	}
+
+	public static function ofTimestamp(int $timestamp): string {
+		return (new DateTimeImmutable('@' . $timestamp))->setTimezone(new DateTimeZone(self::TIMEZONE))->format('Y-m-d');
 	}
 
 	public static function dayAfter(string $date): string {
