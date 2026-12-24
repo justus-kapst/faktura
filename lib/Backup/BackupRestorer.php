@@ -510,7 +510,7 @@ class BackupRestorer {
 				$created[] = $next;
 			}
 			if (!$next instanceof Folder) {
-				throw new ValidationException(['file' => sprintf('"%s" exists but is not a folder', $segment)]);
+				throw new ValidationException(['file' => sprintf('"%s" exists but is not a folder.', $segment)]);
 			}
 			$folder = $next;
 		}

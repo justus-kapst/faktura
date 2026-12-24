@@ -48,7 +48,7 @@
 				v-for="warning in check.warnings"
 				:key="warning"
 				type="warning"
-				:text="t('faktura', warning)" />
+				:text="t('faktura', withValues(warning))" />
 		</ConfirmDialog>
 	</div>
 </template>
@@ -60,7 +60,7 @@ import { ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { loadCompanies, selectCompany } from '../store.js'
 
 const emit = defineEmits(['restored'])
@@ -119,7 +119,7 @@ async function restore() {
 		await selectCompany(result.companyId)
 		showSuccess(t('faktura', 'Company "{name}" restored', { name: result.name }))
 		for (const warning of result.warnings) {
-			showWarning(t('faktura', warning))
+			showWarning(t('faktura', withValues(warning)))
 		}
 		emit('restored', result)
 	} catch (e) {

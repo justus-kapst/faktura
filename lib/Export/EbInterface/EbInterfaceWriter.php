@@ -284,7 +284,9 @@ class EbInterfaceWriter {
 		$town = self::str($party['city'] ?? null);
 		$country = self::str($party['country_code'] ?? null);
 		if ($name === null || $zip === null || $town === null || $country === null) {
-			throw new EInvoiceException($field, sprintf('The %s address needs name, postal code, city and country.', $field));
+			throw new EInvoiceException($field, $field === 'company'
+				? 'The address of the company needs name, postal code, city and country.'
+				: 'The address of the customer needs name, postal code, city and country.');
 		}
 		$address = $this->el($parent, 'Address');
 		$this->el($address, 'Name', $name);
@@ -524,7 +526,9 @@ class EbInterfaceWriter {
 	private static function snapshot(?string $json, string $field): array {
 		$data = $json === null ? null : json_decode($json, true);
 		if (!is_array($data)) {
-			throw new EInvoiceException($field, sprintf('The %s snapshot of the document is missing.', $field));
+			throw new EInvoiceException($field, $field === 'company'
+				? 'The document contains no company data.'
+				: 'The document contains no customer data.');
 		}
 		return $data;
 	}

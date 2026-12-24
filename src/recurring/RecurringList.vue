@@ -45,7 +45,7 @@
 							{{ modeLabel(row.mode) }}
 						</div>
 						<div v-for="error in row.errors" :key="error" class="recurring-list__error">
-							{{ t('faktura', error) }}
+							{{ errorMessage(error) }}
 						</div>
 					</td>
 					<td class="recurring-list__actions">
@@ -91,9 +91,9 @@ import NcEmptyContent from '@nextcloud/vue/components/NcEmptyContent'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import RecurringDialog from './RecurringDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { formatDate } from '../documents.js'
+import { formatDate, missingDataText } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { frequencyLabel, modeLabel, warnSkipped } from '../recurring.js'
 import { isViewer } from '../store.js'
@@ -112,6 +112,12 @@ const editing = ref(null)
 /** @param {object} row schedule */
 function customerName(row) {
 	return customers.value[row.template?.customerId] ?? ''
+}
+
+/** @param {string} error stored message; missing data as "Missing data: buyer.street, buyer.city" */
+function errorMessage(error) {
+	const missing = error.match(/^Missing data: ([a-z_.]+(?:, [a-z_.]+)*)$/)
+	return missing ? missingDataText(missing[1].split(', ')) : t('faktura', withValues(error))
 }
 
 let requestId = 0

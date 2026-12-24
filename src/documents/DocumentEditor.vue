@@ -624,7 +624,7 @@ import RecurringDialog from '../recurring/RecurringDialog.vue'
 import LineGrid from './LineGrid.vue'
 import PaymentPanel from './PaymentPanel.vue'
 import SendMailDialog from './SendMailDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { dateNoteText, isPaper, listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
@@ -1279,7 +1279,7 @@ async function finalize(next = '') {
 		const result = await api.documents.finalize(props.companyId, props.id, doc.value.revision)
 		apply(result)
 		message.value = result.warning
-			? { type: 'warning', text: result.warning }
+			? { type: 'warning', text: t('faktura', withValues(result.warning)) }
 			: { type: 'success', text: t('faktura', 'Finalized as {number}. PDF and e-invoice are stored in your files.', { number: result.number }) }
 		if (next === 'mail' && !result.warning) {
 			sendMail.value = true

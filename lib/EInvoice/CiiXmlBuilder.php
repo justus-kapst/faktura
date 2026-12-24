@@ -105,7 +105,7 @@ final class CiiXmlBuilder {
 			if ($tax['category'] !== 'S') {
 				// BR-E-10 and friends: every exemption needs a reason (BT-120)
 				$exemption = self::str($tax['exemption'] ?? null) ?? self::str($d->smallBusinessNote)
-					?? throw new EInvoiceException('missing_data', 'Missing VAT exemption reason for category ' . $tax['category']);
+					?? throw new EInvoiceException('missing_data', sprintf('Missing VAT exemption reason for category "%s".', $tax['category']));
 			}
 			$doc->addDocumentTax($tax['category'], 'VAT', self::amount($tax['base']), self::amount($tax['tax']), (float)$tax['rate'], $exemption, self::EXEMPTION_CODES[$tax['category']] ?? null);
 		}

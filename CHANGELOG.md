@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Vehicles, customers and articles: if all entries are archived, the list says so instead of "No vehicles yet". The same applies to choosing a vehicle for an expense.
 - Fixed costs: the reminder for receipts on paper asks to scan and add the receipt. Before, it said that an invoice was ready to be fetched.
 - Fixed costs: the help text for the private share is no longer squeezed into a narrow column.
+- German interface: messages of the server with a number, a name or details in them, such as "At most 35 characters" or "The e-mail could not be delivered to: …", are translated when input or an action is refused, in the backup check and in the notes at reminders, recurring invoices and fixed costs. Before, they appeared in English. Technical details of a bank or mailbox connection stay in English.
 
 ## [0.12.0] - 2026-12-25
 
