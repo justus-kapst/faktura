@@ -50,14 +50,10 @@
 				</div>
 				<NcNoteCard v-if="fields.variableAmount" type="error" :text="t('faktura', fields.variableAmount)" />
 				<div v-for="(line, i) in form.lines" :key="i" class="fc-line">
-					<NcSelect
+					<CategorySelect
 						:modelValue="line.category"
 						class="fc-line__category"
-						:inputLabel="t('faktura', 'Category')"
 						:options="categories"
-						:reduce="(o) => o.key"
-						:clearable="false"
-						label="text"
 						@update:modelValue="(key) => setCategory(line, key, categories)" />
 					<NcTextField
 						v-model="line.description"
@@ -219,6 +215,7 @@ import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
+import CategorySelect from '../components/CategorySelect.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
@@ -277,8 +274,7 @@ const cancelBy = computed(() => cancelByDate(form.value.contractEnd, form.value.
 
 onMounted(async () => {
 	try {
-		const list = await api.expenses.categories(props.companyId)
-		categories.value = list.map((c) => ({ ...c, text: c.formField ? `${c.label} (${c.formField.split(' ')[0]})` : c.label }))
+		categories.value = await api.expenses.categories(props.companyId)
 	} catch (e) {
 		error.value = errorText(e)
 	}

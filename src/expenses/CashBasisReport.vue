@@ -14,7 +14,7 @@
 				:options="years"
 				:clearable="false"
 				@update:modelValue="load" />
-			<NcButton variant="secondary" :href="api.cashBasis.pdfUrl(companyId, year)">
+			<NcButton variant="secondary" :href="api.cashBasis.pdfUrl(companyId, year)" target="_blank">
 				{{ t('faktura', 'Year-end report (PDF)') }}
 			</NcButton>
 			<NcButton variant="secondary" :href="api.cashBasis.csvUrl(companyId, year)">
@@ -190,15 +190,26 @@ function money(cents) {
 	return formatMoney(cents, report.value?.currency ?? 'EUR')
 }
 
+let requestId = 0
+
 async function load() {
+	const id = ++requestId
 	loading.value = true
 	error.value = ''
 	try {
-		report.value = await api.cashBasis.year(props.companyId, year.value)
+		const data = await api.cashBasis.year(props.companyId, year.value)
+		if (id === requestId) {
+			report.value = data
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			report.value = null
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 

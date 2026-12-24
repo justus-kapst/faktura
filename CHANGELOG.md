@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Recurring invoices and fixed costs: after a pause or a later end, they go on with the first due date from today on; before, the whole pause was billed afterwards. After a change of the frequency or start, they go on with the first day that is not billed yet; before, past periods could be billed twice or left out. If the new frequency would leave a gap, the start date moves to that day. Whenever days are left out, a message says which ones.
 - Recurring invoices and fixed costs that were paused because their user had left the company make up for the due periods when somebody else resumes them.
 - Recurring invoices: an error stays visible until the invoice is finalized and sent. Before, the next successful period removed it. An invoice that was not completed because the server stopped in between is reported, too.
+- Expenses and fixed costs: the list of categories shows every name in full, with the field of the tax form below; before, long names were cut off.
+- The year-end report (PDF) opens in a new tab, like the other PDFs, instead of being downloaded.
+- Company settings: switching "Small business" or cash-basis VAT shows that this also changes the reports and exports of earlier periods.
 
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
@@ -38,6 +41,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - An archived PDF, e-invoice or reminder letter that was changed afterwards is no longer sent by e-mail; a message says what to do. Automatic and approved reminders check this before the reminder is issued.
 - After the archive was handed to another owner, opening an older invoice created a new PDF instead of showing the archived one, and backups lacked the older files. The original files are found now, also receipts that are still in the files of another member, and the audit log anchors stored before the handover are checked too.
 - Two companies using the same invoice folder no longer report each other's audit log anchors as manipulated.
+- Invoice editor: on medium-wide screens, the buttons of the customer card were cut off.
+- Lists, VAT return, cash-basis summary, accounting export and direct debits: a late answer no longer shows the figures of another year, period or filter, and old error messages disappear.
+- Many messages that appeared in English are now in German.
 
 ## [0.11.0] - 2026-12-24
 

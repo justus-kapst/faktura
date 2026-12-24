@@ -114,19 +114,29 @@ function customerName(row) {
 	return customers.value[row.template?.customerId] ?? ''
 }
 
+let requestId = 0
+
 async function load() {
+	const id = ++requestId
 	loading.value = true
+	error.value = ''
 	try {
 		const [list, customerList] = await Promise.all([
 			api.recurring.list(props.companyId),
 			api.customers.list(props.companyId, '', true),
 		])
-		rows.value = list
-		customers.value = Object.fromEntries(customerList.map((c) => [c.id, c.name]))
+		if (id === requestId) {
+			rows.value = list
+			customers.value = Object.fromEntries(customerList.map((c) => [c.id, c.name]))
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 

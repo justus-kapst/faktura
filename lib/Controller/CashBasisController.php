@@ -59,7 +59,9 @@ class CashBasisController extends Controller {
 	public function pdf(int $companyId, int $year): Response {
 		return $this->handle(function () use ($companyId, $year): Response {
 			$pdf = $this->annualReport->pdf($this->userId(), $companyId, $year);
-			return new DataDownloadResponse($pdf['content'], $pdf['filename'], 'application/pdf');
+			$response = new DataDownloadResponse($pdf['content'], $pdf['filename'], 'application/pdf');
+			$response->addHeader('Content-Disposition', 'inline; filename="' . rawurlencode($pdf['filename']) . '"');
+			return $response;
 		});
 	}
 }

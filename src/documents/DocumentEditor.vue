@@ -1797,7 +1797,8 @@ onBeforeUnmount(() => {
 
 .doc__head {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(300px, 380px);
+	/* below each other when there is no room for both, also with the navigation open */
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
 	gap: 16px 24px;
 	align-items: start;
 }
@@ -2091,10 +2092,6 @@ onBeforeUnmount(() => {
 
 	.doc__side {
 		position: static;
-	}
-
-	.doc__head {
-		grid-template-columns: minmax(0, 1fr);
 	}
 }
 

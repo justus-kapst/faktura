@@ -144,15 +144,11 @@
 							:key="i"
 							class="eline"
 							:class="{ scanned: scannedLines }">
-							<NcSelect
+							<CategorySelect
 								:modelValue="line.category"
 								class="eline__category"
-								:inputLabel="t('faktura', 'Category')"
 								:options="categories"
-								:reduce="(o) => o.key"
-								:clearable="false"
 								:disabled="readonly"
-								label="text"
 								@update:modelValue="(key) => setCategory(line, key, categories)" />
 							<NcTextField
 								v-model="line.description"
@@ -319,6 +315,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
+import CategorySelect from '../components/CategorySelect.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
@@ -711,8 +708,7 @@ watch(() => usualVatRate(props.options), (rate) => {
 
 onMounted(async () => {
 	try {
-		const list = await api.expenses.categories(props.companyId)
-		categories.value = list.map((c) => ({ ...c, text: c.formField ? `${c.label} (${c.formField.split(' ')[0]})` : c.label }))
+		categories.value = await api.expenses.categories(props.companyId)
 		if (!isNew.value) {
 			fill(await api.expenses.get(props.companyId, props.id))
 			if (bookAfterOpen !== null && String(bookAfterOpen) === String(props.id)) {
