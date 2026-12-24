@@ -101,6 +101,16 @@
 				</template>
 			</div>
 
+			<details class="dunning-settings__more" :open="!!errors.smallRest">
+				<summary>{{ t('faktura', 'More settings') }}</summary>
+				<NcTextField
+					v-model="form.smallRest"
+					class="dunning-settings__rate"
+					:label="t('faktura', 'No automatic reminder below an open amount of')"
+					:error="!!errors.smallRest"
+					:helperText="errors.smallRest ? t('faktura', errors.smallRest) : t('faktura', 'Only for invoices that are mostly paid, for example when cents are missing. Reminders by hand stay possible. 0: every rest is reminded.')" />
+			</details>
+
 			<NcButton
 				v-if="canEdit"
 				variant="primary"
@@ -168,6 +178,7 @@ const lastRunText = computed(() => {
 function toForm(settings) {
 	return {
 		interestRate: inputDecimal(settings.interestRate),
+		smallRest: inputDecimal(settings.smallRest),
 		levels: settings.levels.map((l) => ({ ...l, fee: inputDecimal(l.fee), days: String(l.days), deadlineDays: String(l.deadlineDays), text: l.text ?? '' })),
 		auto: {
 			mode: settings.auto?.mode ?? 'off',
@@ -189,6 +200,7 @@ async function save() {
 	try {
 		const data = {
 			interestRate: form.value.interestRate === '' ? null : sendDecimal(form.value.interestRate),
+			smallRest: sendDecimal(form.value.smallRest),
 			levels: form.value.levels.map((l) => ({ ...l, fee: sendDecimal(l.fee), text: l.text === '' ? null : l.text })),
 			auto: { ...form.value.auto, maxLevel: form.value.auto.maxLevel >= form.value.levels.length ? 0 : form.value.auto.maxLevel },
 		}
@@ -268,6 +280,11 @@ onMounted(async () => {
 	gap: 8px;
 	padding-top: 12px;
 	border-top: 1px solid var(--color-border);
+}
+
+.dunning-settings__more summary {
+	cursor: pointer;
+	margin-bottom: 12px;
 }
 
 .dunning-settings__auto h4 {

@@ -51,6 +51,8 @@ class DunningService {
 	use TTransactional;
 
 	public const MAX_LEVELS = 5;
+	/** Highest limit for small rests: 100.00 */
+	private const MAX_SMALL_REST_E6 = 100_000_000;
 	public const FAILED = 'The reminder could not be completed. Please check the invoice; details are in the Nextcloud log.';
 
 	public function __construct(
@@ -72,20 +74,20 @@ class DunningService {
 	) {
 	}
 
-	/** @return array{levels: list<array<string, mixed>>, interestRate: ?string, auto: array<string, mixed>} */
+	/** @return array{levels: list<array<string, mixed>>, interestRate: ?string, smallRest: string, auto: array<string, mixed>} */
 	public function settings(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
 		return self::settingsOf($this->companies->find($companyId));
 	}
 
 	/**
-	 * @param array<string, mixed> $input levels, interestRate, auto (mode, maxLevel, hour);
-	 *                                    without auto the automatic settings stay as they are
+	 * @param array<string, mixed> $input levels, interestRate, smallRest, auto (mode, maxLevel, hour);
+	 *                                    without smallRest or auto these settings stay as they are
 	 */
 	public function updateSettings(string $userId, int $companyId, array $input): array {
 		$this->access->requireOwner($userId, $companyId);
 		$current = self::settingsOf($this->companies->find($companyId));
-		$settings = self::validateSettings($input, $current['auto']);
+		$settings = self::validateSettings($input, $current);
 		if ($settings['auto']['mode'] !== 'off' && ($current['auto']['mode'] === 'off' || $settings['auto']['runAs'] === null || array_key_exists('auto', $input))) {
 			// The automatic run acts in the name of the owner who switched it on or last changed it
 			$settings['auto']['runAs'] = $userId;
@@ -119,6 +121,7 @@ class DunningService {
 		$today = $this->today();
 		$settings = self::settingsOf($this->companies->find($companyId));
 		$maxLevel = self::autoMaxLevel($settings);
+		$smallRestBelow = intdiv(ScaledDecimal::toInt($settings['smallRest']), 10_000);
 		$rows = [];
 		$ready = [];
 		foreach ($this->documents->findOverdue($companyId, $today->format('Y-m-d')) as $document) {
@@ -132,7 +135,7 @@ class DunningService {
 			$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
 			$open = PaymentService::openAmount($document);
 			// A down payment has to be paid in full to be deducted from the final invoice
-			$smallRest = !$document->getPrepayment() && $open < AutoPolicy::SMALL_REST_BELOW && $this->paidByCustomer($document) > $open;
+			$smallRest = !$document->getPrepayment() && $open < $smallRestBelow && $this->paidByCustomer($document) > $open;
 			$reminderDue = !$smallRest && $dueOn <= $today && ($last === null || $last->getLevel() < count($settings['levels']));
 			$blocked = (bool)$document->getDunningBlocked();
 			$directDebit = is_array($snapshot['sepa_direct_debit'] ?? null);
@@ -581,15 +584,19 @@ class DunningService {
 
 	/**
 	 * @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string,
-	 *               auto: array{mode: string, maxLevel: int, hour: int, runAs: ?string}}
+	 *               smallRest: string, auto: array{mode: string, maxLevel: int, hour: int, runAs: ?string}}
 	 */
 	public static function settingsOf(Company $company): array {
 		$stored = json_decode((string)$company->getDunningSettings(), true);
 		$auto = self::autoOf(is_array($stored) && is_array($stored['auto'] ?? null) ? $stored['auto'] : []);
 		if (!is_array($stored) || !is_array($stored['levels'] ?? null) || $stored['levels'] === []) {
-			return ['levels' => DunningTexts::defaultLevels(), 'interestRate' => null, 'auto' => $auto];
+			return ['levels' => DunningTexts::defaultLevels(), 'interestRate' => null, 'smallRest' => AutoPolicy::SMALL_REST_BELOW, 'auto' => $auto];
 		}
-		return ['levels' => $stored['levels'], 'interestRate' => $stored['interestRate'] ?? null, 'auto' => $auto];
+		return [
+			'levels' => $stored['levels'], 'interestRate' => $stored['interestRate'] ?? null,
+			// Settings saved earlier do not have it
+			'smallRest' => (string)($stored['smallRest'] ?? AutoPolicy::SMALL_REST_BELOW), 'auto' => $auto,
+		];
 	}
 
 	/** Highest level the automatic run issues: the configured one, at most the number of levels. */
@@ -612,11 +619,11 @@ class DunningService {
 	}
 
 	/**
-	 * @param array{mode: string, maxLevel: int, hour: int, runAs: ?string} $currentAuto
+	 * @param array{smallRest: string, auto: array{mode: string, maxLevel: int, hour: int, runAs: ?string}} $current
 	 * @return array{levels: list<array{name: string, days: int, fee: string, deadlineDays: int, text: ?string}>, interestRate: ?string,
-	 *               auto: array{mode: string, maxLevel: int, hour: int, runAs: ?string}}
+	 *               smallRest: string, auto: array{mode: string, maxLevel: int, hour: int, runAs: ?string}}
 	 */
-	private static function validateSettings(array $input, array $currentAuto): array {
+	private static function validateSettings(array $input, array $current): array {
 		$errors = [];
 		$levels = [];
 		$rawLevels = is_array($input['levels'] ?? null) ? array_values($input['levels']) : [];
@@ -646,9 +653,15 @@ class DunningService {
 		if ($rate !== null && ($rate < 0 || $rate > 30_000_000)) {
 			$v->addError('interestRate', 'Out of range');
 		}
+		$smallRest = array_key_exists('smallRest', $input) ? $v->decimalE6('smallRest', true) : ScaledDecimal::toInt($current['smallRest']);
+		if ($smallRest !== null && $smallRest > self::MAX_SMALL_REST_E6) {
+			$v->addError('smallRest', 'Out of range');
+		} elseif ($smallRest !== null && $smallRest % 10000 !== 0) {
+			$v->addError('smallRest', 'At most 2 decimal places');
+		}
 		$errors += $v->errors();
 
-		$auto = $currentAuto;
+		$auto = $current['auto'];
 		if (is_array($input['auto'] ?? null)) {
 			$a = new Validator($input['auto']);
 			$mode = $a->string('mode', true, 16);
@@ -660,7 +673,7 @@ class DunningService {
 			foreach ($a->errors() as $field => $message) {
 				$errors['auto.' . $field] = $message;
 			}
-			$auto = self::autoOf(['mode' => $mode, 'maxLevel' => $maxLevel ?? 0, 'hour' => $hour ?? 9, 'runAs' => $currentAuto['runAs']]);
+			$auto = self::autoOf(['mode' => $mode, 'maxLevel' => $maxLevel ?? 0, 'hour' => $hour ?? 9, 'runAs' => $current['auto']['runAs']]);
 		}
 		if ($errors !== []) {
 			throw new ValidationException($errors);
@@ -668,7 +681,10 @@ class DunningService {
 		if ($auto['mode'] === 'off') {
 			$auto['runAs'] = null;
 		}
-		return ['levels' => $levels, 'interestRate' => $rate === null || $rate === 0 ? null : ScaledDecimal::toString($rate), 'auto' => $auto];
+		return [
+			'levels' => $levels, 'interestRate' => $rate === null || $rate === 0 ? null : ScaledDecimal::toString($rate),
+			'smallRest' => ScaledDecimal::toString($smallRest ?? 0), 'auto' => $auto,
+		];
 	}
 
 	private function today(): DateTimeImmutable {

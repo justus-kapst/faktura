@@ -484,6 +484,31 @@ final class DunningAutoServiceTest extends TestCase {
 		self::assertSame([null, false, true], [$rows[$unpaid->getId()]['autoReason'], $rows[$unpaid->getId()]['smallRest'], $rows[$unpaid->getId()]['reminderDue']]);
 	}
 
+	/** The limit is a setting of the company; 0 reminds every rest. */
+	public function testTheLimitForSmallRestsCanBeChanged(): void {
+		$this->mode('send');
+		$rest = $this->invoice(40);
+		Server::get(PaymentService::class)->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 700, date('Y-m-d'), 'transfer', null, null, self::USER);
+		$settings = $this->dunning->settings(self::USER, $this->companyId);
+		self::assertSame('5', $settings['smallRest']);
+		$smallRest = fn (): bool => $this->dunning->overdue(self::USER, $this->companyId)[0]['smallRest'];
+		self::assertFalse($smallRest());
+		foreach (['7' => false, '7,01' => true, '0' => false, '10.50' => true] as $limit => $expected) {
+			$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels'], 'smallRest' => (string)$limit]);
+			self::assertSame($expected, $smallRest(), (string)$limit);
+		}
+		// Without the field the limit stays as it is
+		self::assertSame('10.5', $this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels']])['smallRest']);
+		foreach (['', '-1', '100.01', '1.005', 'x'] as $wrong) {
+			try {
+				$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels'], 'smallRest' => $wrong]);
+				self::fail('Accepted ' . $wrong);
+			} catch (ValidationException $e) {
+				self::assertSame(['smallRest'], array_keys($e->errors));
+			}
+		}
+	}
+
 	/** Its rest matters: only a paid down payment is deducted from the final invoice. */
 	public function testASmallRestOfADownPaymentIsReminded(): void {
 		$this->mode('send');

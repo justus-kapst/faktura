@@ -40,8 +40,8 @@ final class AutoPolicy {
 	public const PAYMENT_TO_ASSIGN = 'payment_to_assign';
 	public const NO_EMAIL = 'no_email';
 
-	/** A rest below this amount (cents) is not worth a reminder if the customer has paid more than that. */
-	public const SMALL_REST_BELOW = 500;
+	/** Default of the setting: a rest below this amount is not worth a reminder if the customer has paid more than that. */
+	public const SMALL_REST_BELOW = '5';
 
 	/** At most this many reminders are sent per company and run; the rest follow the next day. */
 	public const MAX_PER_RUN = 20;

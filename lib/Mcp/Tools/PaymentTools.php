@@ -77,7 +77,7 @@ class PaymentTools implements ToolProvider {
 					return ToolResult::file('faktura://companies/' . $companyId . '/dunnings/' . $a->int('dunningId') . '/' . rawurlencode($pdf['filename']),
 						'application/pdf', $pdf['pdf'], ['filename' => $pdf['filename']]);
 				}, readOnly: true, idempotent: true),
-			new Tool('get_dunning_settings', 'payments', 'Get dunning settings', 'Reminder levels, days, fees and interest settings.',
+			new Tool('get_dunning_settings', 'payments', 'Get dunning settings', 'Reminder levels, days, fees, interest and "smallRest": invoices that are mostly paid are not reminded automatically below this open amount (0: every rest is reminded).',
 				Schema::company(),
 				fn (Args $a, string $u) => $this->dunning->settings($u, $a->companyId()),
 				readOnly: true, idempotent: true),

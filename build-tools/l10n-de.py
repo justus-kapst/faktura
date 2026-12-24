@@ -331,7 +331,7 @@ T = {
  "Bank statements as CAMT.053 (XML, also several in a ZIP archive) or CSV, and PayPal activity exports (CSV). Payments that clearly belong to an invoice are booked automatically; everything else waits here for you.": "Kontoauszüge als CAMT.053 (XML, auch mehrere in einem ZIP-Archiv) oder CSV sowie PayPal-Aktivitätsexporte (CSV). Zahlungen, die eindeutig zu einer Rechnung gehören, werden automatisch gebucht; alles andere wartet hier auf eine Entscheidung.",
  "{file}: {new} new transactions, {booked} booked automatically, {open} to assign, {duplicates} already imported.": "{file}: {new} neue Buchungen, {booked} automatisch gebucht, {open} zuzuordnen, {duplicates} bereits importiert.",
  "To assign": "Zuzuordnen",
- "This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).": "Das gilt für alle Jahre, auch in Auswertungen und Exporten früherer Zeiträume. Bitte vorher alles nachtragen, was noch nach den alten Regeln zu erfassen ist, und die Auswertungen der früheren Zeiträume sichern (Einnahmen-Ausgaben-Übersicht, UStVA, Buchungsexport).",
+ "This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).": "Das gilt für alle Jahre, auch in Auswertungen und Exporten früherer Zeiträume. Bitte vorher alles nachtragen, was noch nach den alten Regeln zu erfassen ist, und die Auswertungen der früheren Zeiträume sichern (Einnahmen-Ausgaben-Übersicht, UVA / UStVA, Buchungsexport).",
  "Not a ZIP file": "Keine ZIP-Datei",
  "Unknown profile": "Unbekanntes Format",
  "The document was finalized, but its files could not be stored. Please try again.": "Der Beleg wurde festgeschrieben, aber die Dateien konnten nicht abgelegt werden. Bitte erneut versuchen.",
@@ -1951,6 +1951,10 @@ T = {
  "The payment date {date} is in the future. Is that right?": "Das Zahlungsdatum {date} liegt in der Zukunft. Ist das richtig?",
  "changed since, the cash book now shows {amount} for this day": "seitdem geändert, das Kassenbuch zeigt für diesen Tag jetzt {amount}",
  "The cash book was changed after the last count: {counted} were counted on {date}, now it shows {balance} for this day. That is right if the money moved after the count. Otherwise please check the entries.": "Das Kassenbuch wurde nach dem letzten Zählen geändert: Am {date} wurden {counted} gezählt, jetzt zeigt es für diesen Tag {balance}. Das stimmt, wenn das Geld erst nach dem Zählen bewegt wurde. Prüfen Sie sonst bitte die Einträge.",
+ # Reminder settings: small rests
+ "More settings": "Weitere Einstellungen",
+ "No automatic reminder below an open amount of": "Keine automatische Mahnung unter einem offenen Betrag von",
+ "Only for invoices that are mostly paid, for example when cents are missing. Reminders by hand stay possible. 0: every rest is reminded.": "Nur für Rechnungen, die großteils bezahlt sind, zum Beispiel wenn ein paar Cent fehlen. Von Hand mahnen geht weiterhin. 0: jeder Rest wird gemahnt.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

@@ -212,7 +212,8 @@ scoped libraries and validating it with Mustang.
   confirmations, delivery notes and quotes are "papers": no tax, no archive
   duty of their own, status draft/sent instead of finalized.
 - Dunning settings live in `companies.dunning_settings` (JSON: up to five
-  levels and an optional interest rate). Level 1 is due a number of days after
+  levels, an optional interest rate, the limit for small rests and the
+  automatic run). Level 1 is due a number of days after
   the due date, later levels a number of days after the previous reminder; the
   last level can be repeated.
 - A reminder (`faktura_dunnings`) stores level, open amount, fee, interest and

@@ -40,7 +40,8 @@ All of these must hold (`lib/Dunning/AutoPolicy.php`):
    reminders stay possible.
 2. The customer does not pay by **SEPA direct debit** (the invoice is
    collected; after a returned debit the reminder is sent by hand).
-3. The open amount is not just a small rest: less than 5.00, and less than
+3. The open amount is not just a small rest: less than 5.00 (**More settings** in the
+   reminder settings, 0 reminds every rest), and less than
    the customer has paid already (cash discount taken too late, rounding, bank fees). Such a
    rest is not worth a reminder; it stays in the overdue list and can be
    reminded by hand.
