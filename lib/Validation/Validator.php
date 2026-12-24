@@ -75,7 +75,8 @@ final class Validator {
 		if ($value === null) {
 			return null;
 		}
-		$value = strtoupper((string)preg_replace('/[\s.\-]/', '', $value));
+		// Numbers pasted from a PDF or website often bring invisible characters
+		$value = strtoupper((string)preg_replace('/[\s\p{Z}\p{C}\p{Pd}.]/u', '', $value));
 		$patterns = [
 			'AT' => '/^ATU\d{8}$/',
 			'DE' => '/^DE\d{9}$/',
@@ -83,7 +84,15 @@ final class Validator {
 		];
 		$prefix = substr($value, 0, 2);
 		$pattern = $patterns[$prefix] ?? '/^[A-Z]{2}[0-9A-Z+*]{2,13}$/';
-		return preg_match($pattern, $value) === 1 ? $value : $this->fail($field, 'Invalid VAT ID');
+		if (preg_match($pattern, $value) === 1) {
+			return $value;
+		}
+		return $this->fail($field, match (true) {
+			$prefix === 'DE' => 'A German VAT ID has 9 digits after DE, e.g. DE123456788',
+			$prefix === 'AT' => 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345675',
+			preg_match('/^\d/', $value) === 1 => 'The VAT ID starts with the country code, e.g. DE123456788 or ATU12345675',
+			default => 'Invalid VAT ID',
+		});
 	}
 
 	/** IBAN with ISO 13616 checksum, stored without spaces. */

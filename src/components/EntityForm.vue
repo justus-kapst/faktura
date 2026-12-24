@@ -6,7 +6,8 @@
 <!--
   Renders a form from a field list, so the master data forms share layout,
   error display and input handling.
-  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'bankAccounts'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper, description (always shown below a switch) }
+  Field: { key, label, type: 'text'|'email'|'textarea'|'select'|'switch'|'number'|'bankAccounts'|'section', options, required, wide, span (1-6 in steps of 0.5, sectioned layout), helper, description (always shown below a switch),
+    hint (text fields: function of the value, returns a warning that does not block saving, or '') }
 -->
 <template>
 	<div class="entity-form" :class="{ 'entity-form--sectioned': sectioned }">
@@ -93,7 +94,7 @@
 						<NcTextField
 							v-else
 							class="entity-form__field"
-							:class="spanClass(field)"
+							:class="[spanClass(field), { 'entity-form__field--hint': !errors[field.key] && hintText(field) }]"
 							:data-key="field.key"
 							:type="field.type ?? 'text'"
 							:label="label(field)"
@@ -262,13 +263,25 @@ function errorText(field) {
 	if (props.errors[field.key]) {
 		return t('faktura', props.errors[field.key])
 	}
-	return focused.value === field.key ? (field.helper ?? '') : ''
+	return hintText(field) || (focused.value === field.key ? (field.helper ?? '') : '')
+}
+
+/**
+ *
+ * @param {object} field field definition
+ */
+function hintText(field) {
+	return field.hint?.(props.modelValue[field.key]) ?? ''
 }
 </script>
 
 <style scoped>
 .entity-form__switch {
 	margin: 0 !important;
+}
+
+.entity-form__field--hint :deep(.input-field__helper-text-message) {
+	color: var(--color-text-warning, var(--color-main-text));
 }
 
 .entity-form__description {

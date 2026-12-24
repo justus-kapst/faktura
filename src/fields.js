@@ -3,6 +3,7 @@
 
 import { getCanonicalLocale, t } from '@nextcloud/l10n'
 import { parseDecimal } from './money.js'
+import { vatIdHint } from './vatId.js'
 
 /** Countries offered in forms; the server accepts any ISO code. */
 export function countryOptions() {
@@ -48,7 +49,7 @@ export function companyFields() {
 		{ key: 'phone', label: t('faktura', 'Phone'), type: 'tel' },
 		{ key: 'website', label: t('faktura', 'Website'), type: 'url' },
 		{ key: 'section-tax', type: 'section', label: t('faktura', 'Tax') },
-		{ key: 'vatId', label: t('faktura', 'VAT ID') },
+		{ key: 'vatId', label: t('faktura', 'VAT ID'), hint: vatIdHint },
 		{ key: 'taxNumber', label: t('faktura', 'Tax number') },
 		{ key: 'peppolId', label: t('faktura', 'Peppol ID'), helper: t('faktura', 'Peppol participant ID as scheme:ID, e.g. 9915:ATU12345678. Empty: derived from the VAT ID where possible') },
 		{ key: 'registerNumber', label: t('faktura', 'Company register number') },
@@ -108,7 +109,7 @@ export function customerFields() {
 		{ key: 'phone', label: t('faktura', 'Phone'), type: 'tel' },
 		{ key: 'notes', label: t('faktura', 'Notes'), type: 'textarea' },
 		{ key: 'section-tax', type: 'section', label: t('faktura', 'Tax and e-invoice') },
-		{ key: 'vatId', label: t('faktura', 'VAT ID') },
+		{ key: 'vatId', label: t('faktura', 'VAT ID'), hint: vatIdHint },
 		{ key: 'buyerReference', label: t('faktura', 'Buyer reference / Leitweg-ID'), helper: t('faktura', 'Leitweg-ID for German authorities, order reference (Auftragsreferenz) for Austrian ones') },
 		{ key: 'peppolId', label: t('faktura', 'Peppol ID'), helper: t('faktura', 'Peppol participant ID as scheme:ID, e.g. 9915:ATU12345678. Empty: derived from the VAT ID where possible') },
 		{ key: 'supplierNumber', label: t('faktura', 'Our supplier number'), helper: t('faktura', 'Supplier number the customer assigned to you, required for e-invoices to the Austrian federal administration') },

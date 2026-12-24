@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoice lines: more room for the description.
 
 ### Fixed
+- VAT ID of the company and of customers: the error message names the expected format, for example 9 digits after DE, instead of only "Invalid VAT ID". Numbers pasted with invisible characters, such as no-break spaces from a PDF, are accepted. German and Austrian numbers with a wrong check digit show a hint, but can be saved (#105).
 - Prices and amounts are read as they are typed. "1.250" as unit price of an invoice line or article became EUR 1.25 without a warning, and "1.200,50" was refused. Amounts that may mean two things are asked for.
 - Invoices to public authorities outside of Germany could only be finalized with a Leitweg-ID and a phone number of the company. Only German authorities need the XRechnung.
 - Quotes no longer show a service date if none was entered.

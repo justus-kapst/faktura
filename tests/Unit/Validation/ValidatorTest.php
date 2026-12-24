@@ -34,9 +34,14 @@ final class ValidatorTest extends TestCase {
 		yield ['DE 123 456 789', 'DE123456789'];
 		yield ['CHE-123.456.789 MWST', 'CHE123456789MWST'];
 		yield ['FR12345678901', 'FR12345678901'];
+		// Pasted from a PDF or website: no-break, narrow and zero-width spaces, direction marks, other hyphens
+		yield ["DE\u{a0}123\u{202f}456\u{a0}789", 'DE123456789'];
+		yield ["\u{200b}DE123456789\u{200e}", 'DE123456789'];
+		yield ["ATU\u{a0}1234\u{2011}5678", 'ATU12345678'];
 		yield ['ATU1234567', null];
 		yield ['DE12345678', null];
 		yield ['12345678', null];
+		yield ["DE123456789\xff", null];
 	}
 
 	#[DataProvider('vatIds')]
@@ -44,6 +49,23 @@ final class ValidatorTest extends TestCase {
 		$v = new Validator(['vat' => $input]);
 		$this->assertSame($expected, $v->vatId('vat'));
 		$this->assertSame($expected === null, $v->errors() !== []);
+	}
+
+	public static function vatIdErrors(): iterable {
+		yield ['DE12345678', 'A German VAT ID has 9 digits after DE, e.g. DE123456788'];
+		yield ['DE1234567890', 'A German VAT ID has 9 digits after DE, e.g. DE123456788'];
+		yield ['ATU1234567', 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345675'];
+		yield ['AT12345678', 'An Austrian VAT ID has 8 digits after ATU, e.g. ATU12345675'];
+		yield ['123456789', 'The VAT ID starts with the country code, e.g. DE123456788 or ATU12345675'];
+		yield ['12/345/67890', 'The VAT ID starts with the country code, e.g. DE123456788 or ATU12345675'];
+		yield ['CHE1', 'Invalid VAT ID'];
+	}
+
+	#[DataProvider('vatIdErrors')]
+	public function testVatIdErrorNamesTheExpectedFormat(string $input, string $message): void {
+		$v = new Validator(['vat' => $input]);
+		$this->assertNull($v->vatId('vat'));
+		$this->assertSame(['vat' => $message], $v->errors());
 	}
 
 	public static function ibans(): iterable {

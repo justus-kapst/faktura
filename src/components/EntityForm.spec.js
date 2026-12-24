@@ -26,6 +26,24 @@ describe('EntityForm', () => {
 	})
 })
 
+describe('EntityForm hints', () => {
+	const hinted = [{ key: 'vatId', label: 'VAT ID', hint: (value) => (value === 'odd' ? 'Please check' : '') }]
+
+	it('shows the hint for the value without marking an error', async () => {
+		const wrapper = mount(EntityForm, { props: { fields: hinted, modelValue: { vatId: 'fine' } } })
+		expect(wrapper.text()).not.toContain('Please check')
+		await wrapper.setProps({ modelValue: { vatId: 'odd' } })
+		expect(wrapper.text()).toContain('Please check')
+		expect(wrapper.find('.entity-form__field--hint').exists()).toBe(true)
+	})
+
+	it('shows an error of the server instead of the hint', () => {
+		const wrapper = mount(EntityForm, { props: { fields: hinted, modelValue: { vatId: 'odd' }, errors: { vatId: 'Invalid VAT ID' } } })
+		expect(wrapper.text()).toContain('Invalid VAT ID')
+		expect(wrapper.text()).not.toContain('Please check')
+	})
+})
+
 describe('EntityForm sections', () => {
 	const sectioned = [
 		{ key: 'a', type: 'section', label: 'Address' },
