@@ -59,6 +59,18 @@ class AuditLogEntryMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<AuditLogEntry> entries of one action recorded after $since (Unix time) */
+	public function findByAction(int $companyId, string $action, int $since): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('action', $qb->createNamedParameter($action)))
+			->andWhere($qb->expr()->gt('created_at', $qb->createNamedParameter($since, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	public function findLatest(int $companyId): ?AuditLogEntry {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

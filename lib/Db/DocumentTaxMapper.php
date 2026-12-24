@@ -92,7 +92,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 		foreach (array_chunk(array_values($roots), 500) as $chunk) {
 			$qb = $this->db->getQueryBuilder();
 			$ids = $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$qb->select('d.id', 'd.type', 'd.number', 'd.issue_date', 'd.gross_total', 'd.customer_snapshot', 'd.prepayment', 'd.referenced_document_id', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
+			$qb->select('d.id', 'd.type', 'd.number', 'd.issue_date', 'd.gross_total', 'd.customer_id', 'd.customer_snapshot', 'd.prepayment', 'd.referenced_document_id', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
 				->from('faktura_documents', 'd')
 				->innerJoin('d', $this->getTableName(), 't', $qb->expr()->andX($qb->expr()->eq('t.document_id', 'd.id'), $qb->expr()->eq('t.company_id', 'd.company_id')))
 				->where($qb->expr()->eq('d.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
@@ -110,7 +110,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 				$snapshot = json_decode((string)$row['customer_snapshot'], true);
 				$rootOf[$id] = $row['type'] === 'credit_note' ? (int)$row['referenced_document_id'] : $id;
 				$documents[$id] ??= ['id' => $id, 'number' => (string)$row['number'], 'date' => substr((string)$row['issue_date'], 0, 10), 'gross' => (int)$row['gross_total'],
-					'buyer_country' => is_array($snapshot) ? (string)($snapshot['country_code'] ?? '') : '', 'customer' => is_array($snapshot) ? $snapshot : [],
+					'buyer_country' => is_array($snapshot) ? (string)($snapshot['country_code'] ?? '') : '', 'customer_id' => $row['customer_id'] !== null ? (int)$row['customer_id'] : null, 'customer' => is_array($snapshot) ? $snapshot : [],
 					'prepayment' => (bool)$row['prepayment'], 'taxes' => []];
 				$documents[$id]['taxes'][] = ['category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'], 'base' => (int)$row['base_amount'], 'tax' => (int)$row['tax_amount']];
 			}
@@ -143,11 +143,11 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	 * Cash discounts granted (or taken back: negative) in [from, to) with the
 	 * tax lines of their invoice.
 	 *
-	 * @return list<array{document_id: int, number: string, date: string, amount: int, customer: array<string, mixed>, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>}>
+	 * @return list<array{document_id: int, number: string, date: string, amount: int, customer_id: ?int, customer: array<string, mixed>, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>}>
 	 */
 	public function findDiscounts(int $companyId, string $from, string $to): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('p.id', 'p.document_id', 'p.amount', 'p.paid_on', 'd.number', 'd.customer_snapshot', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
+		$qb->select('p.id', 'p.document_id', 'p.amount', 'p.paid_on', 'd.number', 'd.customer_id', 'd.customer_snapshot', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
 			->from('faktura_payments', 'p')
 			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX($qb->expr()->eq('d.id', 'p.document_id'), $qb->expr()->eq('d.company_id', 'p.company_id')))
 			->innerJoin('d', $this->getTableName(), 't', $qb->expr()->andX($qb->expr()->eq('t.document_id', 'd.id'), $qb->expr()->eq('t.company_id', 'd.company_id')))
@@ -161,7 +161,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 		while ($row = $result->fetch()) {
 			$snapshot = json_decode((string)$row['customer_snapshot'], true);
 			$rows[(int)$row['id']] ??= ['document_id' => (int)$row['document_id'], 'number' => (string)$row['number'], 'date' => substr((string)$row['paid_on'], 0, 10),
-				'amount' => (int)$row['amount'], 'customer' => is_array($snapshot) ? $snapshot : [], 'taxes' => []];
+				'amount' => (int)$row['amount'], 'customer_id' => $row['customer_id'] !== null ? (int)$row['customer_id'] : null, 'customer' => is_array($snapshot) ? $snapshot : [], 'taxes' => []];
 			$rows[(int)$row['id']]['taxes'][] = ['category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'], 'base' => (int)$row['base_amount'], 'tax' => (int)$row['tax_amount']];
 		}
 		$result->closeCursor();
@@ -172,11 +172,11 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	 * Tax lines of final invoices and credit notes issued in [from, to) with
 	 * the buyer snapshot, for the booking export.
 	 *
-	 * @return list<array{document_id: int, type: string, number: string, date: string, due_date: ?string, customer: array<string, mixed>, category: string, rate_e6: int, base: int, tax: int}>
+	 * @return list<array{document_id: int, type: string, number: string, date: string, due_date: ?string, customer_id: ?int, customer: array<string, mixed>, category: string, rate_e6: int, base: int, tax: int}>
 	 */
 	public function findIssuedForExport(int $companyId, string $from, string $to): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('t.document_id', 'd.type', 'd.number', 'd.issue_date', 'd.due_date', 'd.customer_snapshot', 'd.prepayment', 'd.referenced_document_id', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
+		$qb->select('t.document_id', 'd.type', 'd.number', 'd.issue_date', 'd.due_date', 'd.customer_id', 'd.customer_snapshot', 'd.prepayment', 'd.referenced_document_id', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
 			->from($this->getTableName(), 't')
 			->innerJoin('t', 'faktura_documents', 'd', $qb->expr()->andX(
 				$qb->expr()->eq('d.id', 't.document_id'),
@@ -197,6 +197,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 				'document_id' => (int)$row['document_id'], 'type' => (string)$row['type'], 'number' => (string)$row['number'],
 				'date' => substr((string)$row['issue_date'], 0, 10),
 				'due_date' => $row['due_date'] !== null ? substr((string)$row['due_date'], 0, 10) : null,
+				'customer_id' => $row['customer_id'] !== null ? (int)$row['customer_id'] : null,
 				'customer' => is_array($snapshot) ? $snapshot : [],
 				'prepayment' => (bool)$row['prepayment'] || isset($prepayments[(int)$row['referenced_document_id']]),
 				'category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'],

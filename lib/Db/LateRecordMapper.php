@@ -14,6 +14,7 @@ use OCP\IDBConnection;
 /**
  * Records dated in a period that were booked after the period went to the tax
  * advisor: they are missing there, unless the period is exported again.
+ * And payments deleted since, which are still booked there.
  */
 class LateRecordMapper {
 	/** kind => table, number, date, time of booking, amount, conditions */
@@ -35,10 +36,11 @@ class LateRecordMapper {
 	/**
 	 * @param string $from first day, Y-m-d
 	 * @param string $until last day, Y-m-d
-	 * @param list<string> $kinds see SOURCES
+	 * @param list<string> $kinds see SOURCES; 'payment' includes the deleted ones ('payment_deleted')
+	 * @param bool $allPayments false: only those that change the VAT with accrual taxation, i.e. of down payment invoices and cash discounts
 	 * @return ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>} null without an export of the whole period
 	 */
-	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'reversal', 'payment', 'cash']): ?array {
+	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'reversal', 'payment', 'cash'], bool $allPayments = true): ?array {
 		$since = null;
 		foreach ($this->log->findByEntity($companyId, 'company', $companyId) as $entry) {
 			$p = $entry->getAction() === 'accounting_export' ? json_decode((string)$entry->getPayload(), true) : null;
@@ -70,12 +72,42 @@ class LateRecordMapper {
 			$result = $qb->executeQuery();
 			while ($row = $result->fetch()) {
 				$document = $kind === 'payment' ? $this->documents->findInCompany($companyId, (int)$row['document_id']) : null;
+				if (!$allPayments && $document !== null && !$this->changesAccrualVat($companyId, $document, $row['method'])) {
+					continue;
+				}
 				$sign = ($document?->getType() ?? $row['type'] ?? '') === 'credit_note' ? -1 : 1;
 				$records[] = ['kind' => $kind, 'number' => (string)($document?->getNumber() ?? $row[$number]), 'date' => substr((string)$row[$date], 0, 10), 'amount' => $sign * (int)$row[$amount]];
 			}
 			$result->closeCursor();
 		}
+		if (in_array('payment', $kinds, true)) {
+			$records = [...$records, ...$this->deletedPayments($companyId, $from, $until, $since, $allPayments)];
+		}
 		usort($records, static fn (array $a, array $b): int => [$a['date'], $a['number']] <=> [$b['date'], $b['number']]);
 		return ['since' => $since, 'records' => $records];
+	}
+
+	/** @return list<array{kind: string, number: string, date: string, amount: int}> payments of the period that were exported and deleted afterwards */
+	private function deletedPayments(int $companyId, string $from, string $until, int $since, bool $all): array {
+		$records = [];
+		foreach ($this->log->findByAction($companyId, 'payment_delete', $since) as $entry) {
+			$deleted = json_decode((string)$entry->getPayload(), true);
+			// Recorded after the export as well: it was never in the file. Older log entries do not say when.
+			if ($deleted['paid_on'] < $from || $deleted['paid_on'] > $until || ($deleted['created_at'] ?? 0) > $since) {
+				continue;
+			}
+			$document = $this->documents->findInCompany($companyId, (int)$entry->getEntityId());
+			if (!$all && !$this->changesAccrualVat($companyId, $document, $deleted['method'] ?? null)) {
+				continue;
+			}
+			$sign = $document->getType() === 'credit_note' ? 1 : -1;
+			$records[] = ['kind' => 'payment_deleted', 'number' => (string)$document->getNumber(), 'date' => $deleted['paid_on'], 'amount' => $sign * (int)$deleted['amount']];
+		}
+		return $records;
+	}
+
+	private function changesAccrualVat(int $companyId, Document $document, ?string $method): bool {
+		return $method === Payment::DISCOUNT || $document->getPrepayment()
+			|| ($document->getReferencedDocumentId() !== null && $this->documents->findInCompany($companyId, $document->getReferencedDocumentId())->getPrepayment());
 	}
 }
