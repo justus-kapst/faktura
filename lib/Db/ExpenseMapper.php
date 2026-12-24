@@ -83,7 +83,7 @@ class ExpenseMapper extends CompanyScopedMapper {
 
 	/**
 	 * Booked expenses whose input tax falls into [from, to): originals by
-	 * receipt date, reversals by their date. Used by the VAT return and the
+	 * receipt date, reversals by their date, see Expense::taxDate(). Used by the VAT return and the
 	 * booking export, so both contain the same.
 	 *
 	 * @return list<Expense>
@@ -97,15 +97,20 @@ class ExpenseMapper extends CompanyScopedMapper {
 			->andWhere($e->eq('status', $qb->createNamedParameter('booked')))
 			->andWhere($e->orX(
 				$e->andX($e->isNull('reverses_id'), $e->gte('receipt_date', $qb->createNamedParameter($from)), $e->lt('receipt_date', $qb->createNamedParameter($to))),
-				$e->andX($e->isNotNull('reverses_id'), $e->gte('paid_on', $qb->createNamedParameter($from)), $e->lt('paid_on', $qb->createNamedParameter($to))),
+				$e->andX(
+					$e->isNotNull('reverses_id'),
+					$e->orX($e->gte('paid_on', $qb->createNamedParameter($from)), $e->gte('receipt_date', $qb->createNamedParameter($from))),
+					$e->lt('paid_on', $qb->createNamedParameter($to)),
+					$e->orX($e->isNull('receipt_date'), $e->lt('receipt_date', $qb->createNamedParameter($to))),
+				),
 			))
 			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
 	}
 
 	/**
-	 * Booked original expenses paid in the period, for the payment bookings
-	 * against personal creditor accounts.
+	 * Booked expenses and reversals paid in the period, for the bookings of
+	 * the money.
 	 *
 	 * @return list<Expense>
 	 */
@@ -116,7 +121,6 @@ class ExpenseMapper extends CompanyScopedMapper {
 			->from($this->getTableName())
 			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($e->eq('status', $qb->createNamedParameter('booked')))
-			->andWhere($e->isNull('reverses_id'))
 			->andWhere($e->gte('paid_on', $qb->createNamedParameter($from)))
 			->andWhere($e->lt('paid_on', $qb->createNamedParameter($to)))
 			->orderBy('id', 'ASC');
@@ -284,8 +288,9 @@ class ExpenseMapper extends CompanyScopedMapper {
 		if ($status !== null) {
 			$qb->andWhere($qb->expr()->eq('status', $qb->createNamedParameter($status)));
 		}
-		$qb->orderBy('fixed_cost_due', 'ASC')->addOrderBy('id', 'ASC')->setMaxResults($limit);
-		return $this->findEntities($qb);
+		// The newest ones, oldest first
+		$qb->orderBy('fixed_cost_due', 'DESC')->addOrderBy('id', 'DESC')->setMaxResults($limit);
+		return array_reverse($this->findEntities($qb));
 	}
 
 	/**

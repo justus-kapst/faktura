@@ -27,7 +27,7 @@ class SepaTools implements ToolProvider {
 	public function tools(): array {
 		$mandate = [
 			'customerId' => Schema::int('Customer'),
-			'debtorName' => Schema::string('Account holder'),
+			'debtorName' => Schema::string('Account holder; empty = name of the customer'),
 			'debtorIban' => Schema::string('IBAN of the debtor'),
 			'debtorBic' => Schema::string('BIC (optional)'),
 			'mandateReference' => Schema::string('Mandate reference; empty = generated'),
@@ -43,7 +43,7 @@ class SepaTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->mandates->list($u, $a->companyId(), $a->optInt('customerId')),
 				readOnly: true, idempotent: true),
 			new Tool('create_sepa_mandate', 'sepa', 'Create SEPA mandate', 'Records a signed SEPA mandate of a customer.',
-				Schema::company($mandate, ['customerId', 'debtorName', 'debtorIban', 'signedOn']),
+				Schema::company($mandate, ['customerId', 'debtorIban', 'signedOn']),
 				fn (Args $a, string $u) => $this->mandates->toJson($this->mandates->create($u, $a->companyId(), $a->input()))),
 			new Tool('update_sepa_mandate', 'sepa', 'Update SEPA mandate',
 				'Changes a mandate; only the given fields change. IBAN/reference changes are sent to the bank with the next collection.',
@@ -71,7 +71,7 @@ class SepaTools implements ToolProvider {
 				Schema::company(['collectionDate' => Schema::date('Planned collection date')]),
 				fn (Args $a, string $u) => $this->directDebits->candidates($u, $a->companyId(), $a->optString('collectionDate')),
 				readOnly: true, idempotent: true),
-			new Tool('list_direct_debit_runs', 'sepa', 'List direct debit runs', 'Created direct debit files.', Schema::company(),
+			new Tool('list_direct_debit_runs', 'sepa', 'List direct debit runs', 'The latest 50 direct debit files.', Schema::company(),
 				fn (Args $a, string $u) => $this->directDebits->runs($u, $a->companyId()),
 				readOnly: true, idempotent: true),
 			new Tool('create_direct_debit_run', 'sepa', 'Create direct debit run',
@@ -94,8 +94,8 @@ class SepaTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->directDebits->cancel($u, $a->companyId(), $a->int('id')),
 				destructive: true, idempotent: true),
 			new Tool('mark_direct_debit_run_paid', 'sepa', 'Book direct debit run as paid',
-				'Books the collected amounts of a run as payments.',
-				Schema::company(['id' => Schema::int('ID of the direct debit run'), 'paidOn' => Schema::date('Payment date, default the collection date')], ['id']),
+				'Books the collected amounts of a run as payments: all invoices whose collection date has come. If some are collected later, call it again then.',
+				Schema::company(['id' => Schema::int('ID of the direct debit run'), 'paidOn' => Schema::date('Payment date, not in the future; default the collection date of each invoice')], ['id']),
 				fn (Args $a, string $u) => $this->directDebits->markPaid($u, $a->companyId(), $a->int('id'), $a->input())),
 		];
 	}

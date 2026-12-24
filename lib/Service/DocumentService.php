@@ -30,6 +30,7 @@ use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Money\VatBreakdown;
 use OCA\Faktura\Validation\Validator;
+use OCA\Faktura\Vendor\Brick\Math\Exception\MathException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -146,7 +147,7 @@ class DocumentService {
 	}
 
 	/**
-	 * Replaces header fields and all lines of a draft.
+	 * Replaces header fields and all lines of a draft. Without "lines" the lines stay.
 	 *
 	 * @param array<string, mixed> $input with "revision", only if the draft is still in that state
 	 * @throws ValidationException
@@ -157,6 +158,7 @@ class DocumentService {
 		$company = $this->companies->find($companyId);
 		return $this->atomic(function () use ($company, $input, $companyId, $id): Document {
 			$document = $this->lockedDraft($companyId, $id, (new Validator($input))->string('revision'));
+			$input['lines'] ??= self::copyInput($document, $this->lines->findByDocument($companyId, $id))['lines'];
 			$document->setUpdatedAt($this->time->getTime());
 			// Drafts follow the current company settings until they are finalized
 			$document->setSmallBusiness((bool)$company->getSmallBusiness());
@@ -197,11 +199,41 @@ class DocumentService {
 	 * Runs the finalization checks without finalizing, so the UI can show
 	 * missing data before asking for confirmation.
 	 *
+	 * @return list<array{kind: string, date: string, number?: ?string, issued?: string}> see dateNotes()
 	 * @throws FinalizationException like finalize()
 	 */
-	public function check(string $userId, int $companyId, int $id): void {
+	public function check(string $userId, int $companyId, int $id): array {
 		$this->access->requireEditor($userId, $companyId);
 		$this->preflight($companyId, $id);
+		return $this->dateNotes($companyId, $this->documents->findInCompany($companyId, $id));
+	}
+
+	/**
+	 * What is unusual about the date of a draft. It can be right, so the user
+	 * is only asked: "future", "year" (not the current one), "before" (an
+	 * issued document of the same number range has a later date).
+	 *
+	 * @return list<array{kind: string, date: string, number?: ?string, issued?: string}>
+	 */
+	private function dateNotes(int $companyId, Document $document): array {
+		if ($document->getStatus() !== 'draft' || !in_array($document->getType(), ['invoice', 'credit_note'], true)) {
+			return [];
+		}
+		$today = LocalDate::today($this->time);
+		$date = substr($document->getIssueDate() ?? $today, 0, 10);
+		$notes = [];
+		if ($date > $today) {
+			$notes[] = ['kind' => 'future', 'date' => $date];
+		} elseif (substr($date, 0, 4) !== substr($today, 0, 4)) {
+			$notes[] = ['kind' => 'year', 'date' => $date];
+		}
+		$latest = $this->documents->findLatestIssued($companyId, $document->getType(),
+			$this->numbers->restartsYearly($companyId, $document->getType()) ? (int)substr($date, 0, 4) : null);
+		$issued = substr((string)$latest?->getIssueDate(), 0, 10);
+		if ($date < $issued) {
+			$notes[] = ['kind' => 'before', 'date' => $date, 'number' => $latest?->getNumber(), 'issued' => $issued];
+		}
+		return $notes;
 	}
 
 	/**
@@ -551,12 +583,21 @@ class DocumentService {
 			$line->setVatCategory($rate?->category ?? 'S');
 			$line->setVatRateE6($rate === null ? 0 : ScaledDecimal::toInt($rate->rate));
 		}
-		$line->setNetAmount(LineAmount::net(
-			ScaledDecimal::toString($line->getQuantityE6()),
-			ScaledDecimal::toString($line->getUnitPriceE6()),
-			ScaledDecimal::toString($line->getDiscountPercentE6()),
-			$d->getCurrency(),
-		)->getMinor());
+		try {
+			$net = LineAmount::net(
+				ScaledDecimal::toString($line->getQuantityE6()),
+				ScaledDecimal::toString($line->getUnitPriceE6()),
+				ScaledDecimal::toString($line->getDiscountPercentE6()),
+				$d->getCurrency(),
+			)->getMinor();
+		} catch (MathException) {
+			$net = PHP_INT_MAX;
+		}
+		// The sum of 500 such lines with VAT must fit as well
+		if (abs($net) > intdiv(PHP_INT_MAX, 1000)) {
+			$v->addError('unitPrice', 'Out of range');
+		}
+		$line->setNetAmount($net);
 
 		foreach ($v->errors() as $field => $message) {
 			$outer->addError(sprintf('lines.%d.%s', $index, $field), $message);

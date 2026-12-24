@@ -177,6 +177,9 @@ function autoText(row) {
 	if (row.blocked) {
 		return t('faktura', 'Not reminded automatically')
 	}
+	if (row.smallRest) {
+		return t('faktura', 'Only a small rest is open: not reminded automatically')
+	}
 	if (mode.value === 'off') {
 		return ''
 	}
@@ -200,15 +203,25 @@ function autoText(row) {
 	}
 }
 
+let requestId = 0
+
 async function load() {
+	const id = ++requestId
+	error.value = ''
 	try {
 		const [overdue, settings] = await Promise.all([api.dunning.overdue(props.companyId), api.dunning.settings(props.companyId)])
-		rows.value = overdue
-		mode.value = settings.auto?.mode ?? 'off'
+		if (id === requestId) {
+			rows.value = overdue
+			mode.value = settings.auto?.mode ?? 'off'
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 
@@ -222,7 +235,8 @@ async function remind(row) {
 			amount: formatMoney(row.openAmount, row.currency),
 		},
 		lines: [
-			...(row.reminderDue
+			...(row.smallRest ? [t('faktura', 'Most of this invoice is paid, only a small rest is open.')] : []),
+			...(row.reminderDue || row.smallRest
 				? []
 				: [t('faktura', 'The waiting period has not passed yet: "{level}" is planned from {date}.', {
 						level: row.nextLevelName,

@@ -64,7 +64,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText } from '../api.js'
-import { frequencyOptions, modeOptions } from '../recurring.js'
+import { frequencyOptions, modeOptions, warnSkipped } from '../recurring.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -129,7 +129,7 @@ async function save() {
 		const saved = props.profile
 			? await api.recurring.update(props.companyId, props.profile.id, data)
 			: await api.recurring.create(props.companyId, { ...data, documentId: props.documentId })
-		emit('saved', saved)
+		emit('saved', warnSkipped(saved))
 	} catch (e) {
 		fields.value = e.fields ?? {}
 		error.value = Object.keys(fields.value).length ? '' : errorText(e)

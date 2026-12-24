@@ -245,7 +245,7 @@ final class DirectDebitServiceTest extends TestCase {
 			self::assertSame('sepa_run_later', $e->reason);
 		}
 
-		$this->debits->markPaid(self::USER, $this->companyId, $first['id'], []);
+		$this->bookCollected($first['id']);
 		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
 		self::assertSame('open', $this->reload($b)->getPaymentStatus());
 		$runs = $this->debits->runs(self::USER, $this->companyId);
@@ -486,7 +486,7 @@ final class DirectDebitServiceTest extends TestCase {
 		$xml = $this->debits->xml(self::USER, $this->companyId, $run['id'])['xml'];
 		self::assertMatchesRegularExpression('#<CdtrAcct>\s*<Id>\s*<IBAN>AT341904300234573299</IBAN>#', $xml);
 
-		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$this->bookCollected($run['id']);
 		$payments = Server::get(\OCA\Faktura\Db\PaymentMapper::class)->findByDocument($this->companyId, $run['items'][0]['documentId']);
 		self::assertSame([$second->getId()], array_map(static fn ($p) => $p->getBankAccountId(), $payments));
 
@@ -568,7 +568,7 @@ final class DirectDebitServiceTest extends TestCase {
 	public function testBookAsPaidLeavesReturnedInvoicesOpen(): void {
 		$this->mandate();
 		$first = $this->invoice('10');
-		$this->debits->markPaid(self::USER, $this->companyId, $this->collect($first)['id'], []);
+		$this->bookCollected($this->collect($first)['id']);
 		$a = $this->invoice('100');
 		$b = $this->invoice('50');
 		$run = $this->collect($a, $b);
@@ -584,7 +584,7 @@ final class DirectDebitServiceTest extends TestCase {
 			self::assertSame('sepa_run_returned', $e->reason);
 		}
 
-		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$this->bookCollected($run['id']);
 		self::assertSame('open', $this->reload($a)->getPaymentStatus());
 		self::assertSame('paid', $this->reload($b)->getPaymentStatus());
 	}
@@ -593,7 +593,7 @@ final class DirectDebitServiceTest extends TestCase {
 		$this->mandate();
 		$a = $this->invoice('100');
 		$run = $this->collect($a);
-		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$this->bookCollected($run['id']);
 		$bank = Server::get(BankImportService::class);
 		$number = $a->getNumber();
 		$result = $bank->import(self::USER, $this->companyId, 'a.xml', self::statement(
@@ -615,7 +615,7 @@ final class DirectDebitServiceTest extends TestCase {
 		$a = $this->invoice('100');
 		$b = $this->invoice('50');
 		$run = $this->collect($a, $b); // one collection for both, EndToEndId "<number>+1"
-		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$this->bookCollected($run['id']);
 		$bank = Server::get(BankImportService::class);
 		$bank->import(self::USER, $this->companyId, 'a.xml', self::statement(
 			['2026-12-14', '183.50', 'DBIT', 'NOTPROVIDED', 'Rechnungen ' . $a->getNumber() . ', ' . $b->getNumber()],
@@ -679,7 +679,7 @@ final class DirectDebitServiceTest extends TestCase {
 		$part = $this->correct($b, '20');
 		self::assertSame([0, 0], [$this->openAmount($full), $this->openAmount($part)], 'nothing was collected yet');
 
-		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$this->bookCollected($run['id']);
 		self::assertSame([12000, 6000], [$this->received($a), $this->received($b)]);
 		self::assertSame([12000, 2400], [$this->openAmount($full), $this->openAmount($part)], 'to be paid back');
 
@@ -695,7 +695,7 @@ final class DirectDebitServiceTest extends TestCase {
 		$a = $this->invoice('100');
 		$run = $this->collect($a);
 		$credit = $this->correct($a, '40');
-		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$this->bookCollected($run['id']);
 		self::assertSame(4800, $this->openAmount($credit));
 		$bank = Server::get(BankImportService::class);
 		$bank->import(self::USER, $this->companyId, 'a.xml', self::statement(['2026-12-14', '120.00', 'DBIT', $run['e2e'], 'RUECKLASTSCHRIFT']));
@@ -711,7 +711,7 @@ final class DirectDebitServiceTest extends TestCase {
 		$part = $this->correct($b, '20');
 		$bank = Server::get(BankImportService::class);
 		foreach ([$first, $second] as $run) {
-			$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+			$this->bookCollected($run['id']);
 		}
 		$this->pay($full, '120');
 		$this->pay($part, '24');
@@ -732,7 +732,7 @@ final class DirectDebitServiceTest extends TestCase {
 		$run = $this->collect($a);
 		$credit = $this->correct($a);
 		Server::get(BankImportService::class)->import(self::USER, $this->companyId, 'a.xml', self::statement(['2026-12-14', '120.00', 'DBIT', $run['e2e'], 'RUECKLASTSCHRIFT']));
-		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$this->bookCollected($run['id']);
 		self::assertSame([0, 0, 0], [$this->received($a), $this->openAmount($a), $this->openAmount($credit)]);
 	}
 
@@ -747,7 +747,7 @@ final class DirectDebitServiceTest extends TestCase {
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
 		$first = $this->collect($a);
 		$this->pay($a, '72');
-		$this->debits->markPaid(self::USER, $this->companyId, $first['id'], []);
+		$this->bookCollected($first['id']);
 		self::assertSame(7200, $this->received($a));
 
 		// Corrected after the file, and the bank import was faster
@@ -755,7 +755,69 @@ final class DirectDebitServiceTest extends TestCase {
 		$second = $this->collect($b);
 		$this->pay($b, '60');
 		$credit = $this->correct($b);
-		$this->debits->markPaid(self::USER, $this->companyId, $second['id'], []);
+		$this->bookCollected($second['id']);
 		self::assertSame([6000, 6000], [$this->received($b), $this->openAmount($credit)]);
+	}
+
+	/** As if the collection day of the run (or of one invoice in it) had come. */
+	private function collectedToday(int $runId, ?int $documentId = null): void {
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('faktura_sepa_run_items')->set('collection_date', $qb->createNamedParameter($this->mandates->today()))
+			->where($qb->expr()->eq('run_id', $qb->createNamedParameter($runId)));
+		if ($documentId !== null) {
+			$qb->andWhere($qb->expr()->eq('document_id', $qb->createNamedParameter($documentId)));
+		}
+		$qb->executeStatement();
+	}
+
+	private function bookCollected(int $runId): void {
+		$this->collectedToday($runId);
+		$this->debits->markPaid(self::USER, $this->companyId, $runId, []);
+	}
+
+	/** Before, invoices were booked before the bank collected them, even with a date in the future. */
+	public function testOnlyWhatTheBankHasCollectedIsBookedAsPaid(): void {
+		$this->mandate();
+		$this->bookCollected($this->collect($this->invoice('10'))['id']);
+		$a = $this->invoice('100');
+		$b = $this->invoice('50');
+		$run = $this->collect($a, $b);
+		foreach ([[], ['paidOn' => $this->mandates->today()], ['paidOn' => self::date('+30 days')]] as $input) {
+			try {
+				$this->debits->markPaid(self::USER, $this->companyId, $run['id'], $input);
+				self::fail('Booked before the collection');
+			} catch (FinalizationException $e) {
+				self::assertSame('sepa_run_status', $e->reason);
+			} catch (ValidationException $e) {
+				self::assertSame(['paidOn' => 'Must not be in the future'], $e->errors);
+			}
+		}
+		self::assertSame([0, 0], [$this->received($a), $this->received($b)]);
+
+		$this->collectedToday($run['id'], $a->getId());
+		self::assertSame('created', $this->debits->markPaid(self::USER, $this->companyId, $run['id'], [])['status']);
+		self::assertSame([12000, 0], [$this->received($a), $this->received($b)]);
+		try {
+			$this->debits->cancel(self::USER, $this->companyId, $run['id']);
+			self::fail('Cancelled a file that was collected');
+		} catch (FinalizationException $e) {
+			self::assertSame('sepa_run_status', $e->reason);
+		}
+		// Deleted because the bank gave the money back: the second step must not book it again
+		$payments = Server::get(PaymentService::class);
+		$payments->delete(self::USER, $this->companyId, (int)$payments->list(self::USER, $this->companyId, (int)$a->getId())[0]->getId());
+		$this->collectedToday($run['id'], $b->getId());
+		self::assertSame('paid', $this->debits->markPaid(self::USER, $this->companyId, $run['id'], [])['status']);
+		self::assertSame([0, 6000], [$this->received($a), $this->received($b)]);
+	}
+
+	/** The suggestion names the day that will be in the file. */
+	public function testCandidatesShowTheDayAnnouncedOnTheInvoice(): void {
+		$this->mandate();
+		$invoice = $this->invoice('100');
+		$item = $this->debits->candidates(self::USER, $this->companyId, null)['items'][0];
+		$run = $this->debits->create(self::USER, $this->companyId, ['documentIds' => [$invoice->getId()], 'collectionDate' => $this->debits->candidates(self::USER, $this->companyId, null)['collectionDate']]);
+		self::assertSame($run['items'][0]['collectionDate'], $item['collectionDate']);
+		self::assertGreaterThanOrEqual($item['dueDate'], $item['collectionDate']);
 	}
 }

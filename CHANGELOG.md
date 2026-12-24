@@ -6,8 +6,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- API and MCP: recording a payment takes an optional `requestId`. A request that is sent again after a timeout returns the first payment instead of recording it twice.
+- MCP: the payments of a document show which ones are in the cash book (to be reversed, not deleted) and whether more was paid than due.
+- Notifications when a recurring invoice could not be created, finalized or sent (for example because the customer's address is missing), when a fixed cost could not be processed, and when a receipt could not be imported.
+- Bank: if a payment names an invoice that is already paid or corrected, the bank view says so: the payment is recorded already, or the customer has paid twice. This also works for short numbers like "Rechnung 12" of the same customer.
+- Payments: a question appears before more than the open amount is recorded, and an invoice shows how much was paid too much. Before, 1,190.00 instead of 119.00 simply counted as paid.
+- Direct debits: the day the bank collects each invoice is shown before the file is created and in the list of files. It is later than the chosen day if the invoice announced a later one. Before, only the chosen day was shown.
+- Finalizing an invoice or credit note asks if its date is in the future, in another year, or before the date of a document already issued in the same number range. Booking an expense in the app asks if the receipt or payment date is in the future. Nothing is refused, and recurring invoices are not affected.
+
+### Changed
+- MCP: missing or unknown fields, values that are not allowed and invalid dates are refused with a message that names the field and lists what is allowed. Before, a misspelled field was ignored, so an invoice could get the wrong VAT rate, and a misspelled filter returned all documents or none.
+- MCP: `list_documents` returns `{total, documents}` instead of a plain list and can be read in parts with `offset`. Automations that read the list need to be adapted. Before, the list ended after 100 documents without saying so.
+- MCP: `update_expense` keeps the lines when none are given.
+- Fixed costs: a receipt is booked automatically only if nothing about it is unclear. A foreign currency, another VAT rate, reverse charge, contradicting totals or an unreadable receipt number now leave a draft to check.
+- Fixed costs: a credit note and a second copy of a receipt become ordinary drafts and no longer take the place of the next period's invoice.
+- Fixed costs: a receipt whose own period already has one, e.g. a corrected invoice, is not booked for the next period without a check.
+- Fixed costs: a receipt is attached to a period only if its date is within 25 days of the due date. Before, an invoice from March could be booked for December.
+- Recurring invoices and fixed costs: after a pause or a later end, they go on with the first due date from today on; before, the whole pause was billed afterwards. After a change of the frequency or start, they go on with the first day that is not billed yet; before, past periods could be billed twice or left out. If the new frequency would leave a gap, the start date moves to that day. Whenever days are left out, a message says which ones.
+- Recurring invoices and fixed costs that were paused because their user had left the company make up for the due periods when somebody else resumes them.
+- Recurring invoices: an error stays visible until the invoice is finalized and sent. Before, the next successful period removed it. An invoice that was not completed because the server stopped in between is reported, too.
+- Expenses and fixed costs: the list of categories shows every name in full, with the field of the tax form below; before, long names were cut off.
+- The year-end report (PDF) opens in a new tab, like the other PDFs, instead of being downloaded.
+- Company settings: switching "Small business" or cash-basis VAT shows that this also changes the reports and exports of earlier periods.
+- Accounting export: purchases without VAT from abroad or from subcontractors are listed as a warning, because the company may owe the VAT itself (reverse charge). "From abroad" means the country or the VAT ID entered for the supplier; without either Faktura cannot tell. Neither the file nor the VAT return shows this VAT. Before, nothing pointed it out.
+- Accounting export and VAT return: a payment that was deleted after the last export of the period is listed. Before, the tax advisor kept a payment that no longer existed in Faktura, and nobody was told.
+- Automatic reminders: a rest below 5.00 (cash discount taken too late, rounding, bank fees) is no longer reminded if the customer has paid more than that, except for down payment invoices, which have to be paid in full to be deducted. Before, reminders were sent even for 0.01. The limit can be changed under **More settings** in the reminder settings; 0 reminds every rest.
+- Direct debits: "Book as paid" books the invoices the bank has collected by then. Those collected later stay open until the file is booked again. Before, all were booked at once, also with a date in the future. A file that is partly booked this way can no longer be cancelled.
+- Reversals dated before the receipt date of the expense count on the receipt date now, in the VAT return and in the accounting export. **If you have such a reversal**, both months show other figures than before: please compare them with the returns you filed and tell your tax advisor.
+- A reversed expense says "Reversed" when it is opened, with a link to its reversal, and no longer offers "Reverse". The reversal links back.
+
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- API: changing a draft invoice or a draft expense without sending its lines no longer deletes the lines. An empty list still does.
+- API and MCP: a payment can only be deleted through the invoice it belongs to. Before, the payment of another invoice was deleted when the numbers did not match.
+- MCP: `correct_cash_entry` takes the `requestId` that the documentation already described.
+- MCP: changing the service date of a draft no longer turns a single day into a period.
+- Dates that Faktura sets itself (invoice date, year of a number, reminders, fixed costs and recurring invoices) use the local day. Between midnight and 1 or 2 a.m. the day before was used, on New Year's Day the year before.
+- One broken recurring invoice, fixed cost or reminder no longer stops all others.
+- Recurring invoices and fixed costs: a later end date continues a schedule that has already ended. Before, nothing happened.
+- Two people or programs acting at the same moment no longer create two reminders, invoices or drafts for the same case.
+- Fixed costs: the end of a renewed contract no longer moves from the 31st to the 28th, and changing the renewal keeps the end shown.
+- If only the PDF or only the e-invoice was deleted from the archive, both were created again. Now only the missing file is.
+- An archived PDF, e-invoice or reminder letter that was changed afterwards is no longer sent by e-mail; a message says what to do. Automatic and approved reminders check this before the reminder is issued.
+- After the archive was handed to another owner, opening an older invoice created a new PDF instead of showing the archived one, and backups lacked the older files. The original files are found now, also receipts that are still in the files of another member, and the audit log anchors stored before the handover are checked too.
+- Two companies using the same invoice folder no longer report each other's audit log anchors as manipulated.
+- Invoice editor: on medium-wide screens, the buttons of the customer card were cut off.
+- Lists, VAT return, cash-basis summary, accounting export and direct debits: a late answer no longer shows the figures of another year, period or filter, and old error messages disappear.
+- Many messages that appeared in English are now in German.
+- Accounting export with personal debtor accounts: after restoring a backup, older invoices and payments were booked on the collective account or on the account of another customer. If you have restored a backup, please export the periods since then again and compare them.
+- Accounting export: the download buttons led to an error page while the consultant or client number was missing. Now they are disabled and it says that the numbers have to be saved. The backup download is disabled as well while a backup is running.
+- Accounting export: the text says whether customers have debtor accounts of their own.
+- Bank: a second payment of an invoice that was already paid could be booked automatically on another invoice of the same customer with the same amount. Now it waits for review. The same goes for "Rechnung 12" if only invoice 13 has the amount.
+- Bank: importing a statement without anything new is no longer offered as "Import 0 transactions".
+- Return debits in the list of payments and the message for settings only owners may change are in German.
+- An expense could be reversed on a day before its receipt or payment date, or in the future, which changed the VAT return of a month without that expense. Such dates are refused now, and the dialog only offers possible days.
+- An expense with a mistyped receipt date in the future can be reversed today; its reversal counts on that receipt date, too. Before, the input tax of the current month was reduced although it had never been claimed there.
+- Cash book: a cash count kept saying "matches the cash book" after a later entry had changed the balance of that day. Now the list shows the current balance next to the result of the count, and closing the month points it out.
+- Invoice PDF: the payment box ends at the right margin. Before, it stuck out almost to the edge of the page. As with all changes to the PDF, files that are already archived stay as they are.
+- Invoice PDF: the totals always stay in one piece, together with the last item unless that one is very long itself. Before, the total could stand alone on the next page.
+- Invoice PDF: the IBAN in the footer is never split over two lines, and a very long word in an item wraps instead of pushing the prices off the page.
+- Invoice PDF, reminders and yearly report of German companies say "USt-IdNr." instead of "UID". Austrian ones keep "UID".
+- Invoice PDF, layouts "Modern" and "Accent": from the second page on, the table header is no longer hidden under the coloured band or at the edge of the page. In "Accent" long web and e-mail addresses and tax numbers stay inside the header and the margins, and so do long titles such as "Auftragsbestätigung" in the font DejaVu Sans; the page number on the first page is visible, and the phone number is now also shown beside a logo on the right.
+- Invoice PDF: a footer text, a long company name or long contact data no longer run into the text above the footer or off the page.
+- Drafts: the word "ENTWURF" lies below the text of the preview and no longer covers amounts.
+- Reminders: the standard German letters go on in lower case after "Sehr geehrte Damen und Herren,".
 
 ## [0.11.0] - 2026-12-24
 

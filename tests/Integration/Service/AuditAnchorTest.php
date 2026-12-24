@@ -60,6 +60,17 @@ final class AuditAnchorTest extends TestCase {
 		self::assertNotNull($anchors->anchor($this->companyId));
 		self::assertSame(['brokenEntry' => null, 'anchors' => 2, 'mismatches' => [], 'archiveError' => null], $anchors->verify($this->companyId));
 
+		// Anchors of another company in the same folder, one of them newer, are none of ours
+		$year = $file->getParent();
+		$other = json_encode(['company_id' => $this->companyId + 100000, 'entry_id' => 999999999, 'hash' => str_repeat('a', 64)]);
+		$foreign = $year->newFile('audit-2026-12-31-999999999.json', $other);
+		self::assertSame(['brokenEntry' => null, 'anchors' => 2, 'mismatches' => [], 'archiveError' => null], $anchors->verify($this->companyId));
+		Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Zweite GmbH', 'countryCode' => 'AT']);
+		$third = $anchors->anchor($this->companyId);
+		self::assertNotNull($third);
+		$third->delete();
+		$foreign->delete();
+
 		// Rewrite the anchored entry's hash, as someone with database access could
 		$db = Server::get(IDBConnection::class);
 		$qb = $db->getQueryBuilder();

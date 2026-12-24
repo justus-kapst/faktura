@@ -53,7 +53,7 @@ class SettingsTools implements ToolProvider {
 			new Tool('update_design', 'settings', 'Update design', 'Changes the PDF design.', $settings('Design settings'),
 				fn (Args $a, string $u) => $this->design->update($u, $a->companyId(), $a->array('settings')),
 				idempotent: true),
-			new Tool('update_dunning_settings', 'settings', 'Update dunning settings', 'Changes reminder levels, fees and interest.',
+			new Tool('update_dunning_settings', 'settings', 'Update dunning settings', 'Changes reminder levels, fees, interest and the limit for small rests.',
 				$settings('Dunning settings (see get_dunning_settings)'),
 				// Automatic sending is switched on in the app only, never by an assistant
 				fn (Args $a, string $u) => $this->dunning->updateSettings($u, $a->companyId(), array_diff_key($a->array('settings'), ['auto' => true])),

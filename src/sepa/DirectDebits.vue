@@ -48,7 +48,7 @@
 					:label="t('faktura', 'Collection date')"
 					:error="!!fieldErrors.collectionDate"
 					:helperText="fieldErrors.collectionDate ? t('faktura', fieldErrors.collectionDate) : ''"
-					@update:modelValue="loadCandidates" />
+					@update:modelValue="changeDate" />
 				<NcSelect
 					v-model="painVersion"
 					class="sepa__version"
@@ -78,6 +78,7 @@
 								<th>{{ t('faktura', 'Invoice') }}</th>
 								<th>{{ t('faktura', 'Customer') }}</th>
 								<th>{{ t('faktura', 'Due') }}</th>
+								<th>{{ t('faktura', 'Collection') }}</th>
 								<th class="num">
 									{{ t('faktura', 'Open') }}
 								</th>
@@ -99,6 +100,14 @@
 								</td>
 								<td>{{ item.customerName }}</td>
 								<td>{{ formatDate(item.dueDate) }}</td>
+								<td>
+									<template v-if="!item.blockedReason">
+										{{ formatDate(collectionDay(item, candidates, selected)) }}
+										<div v-if="collectionDay(item, candidates, selected) !== collectionDate" class="sepa__muted">
+											{{ collectionDay(item, candidates, selected) === item.collectionDate ? t('faktura', 'announced or due on this day') : t('faktura', 'together with the other invoices of this mandate') }}
+										</div>
+									</template>
+								</td>
 								<td class="num">
 									{{ formatMoney(item.openAmount, item.currency) }}
 								</td>
@@ -155,10 +164,10 @@
 									</template>
 								</div>
 							</td>
-							<td>{{ formatDate(run.collectionDate) }}</td>
+							<td>{{ collectionText(run) }}</td>
 							<td class="sepa__text">
 								<template v-for="(item, i) in run.items" :key="item.id">
-									<a href="#" @click.prevent="$emit('openDocument', item.documentId)">{{ item.documentNumber }}</a><span v-if="item.returnedOn" class="sepa__returned" :title="returnReasonLabel(item.returnReason)"> ({{ item.returnReason ? t('faktura', 'returned: {reason}', { reason: item.returnReason }) : t('faktura', 'returned') }})</span><span v-if="i < run.items.length - 1">, </span>
+									<a href="#" @click.prevent="$emit('openDocument', item.documentId)">{{ item.documentNumber }}</a><span v-if="item.returnedOn" class="sepa__returned" :title="returnReasonLabel(item.returnReason)"> ({{ item.returnReason ? t('faktura', 'returned: {reason}', { reason: item.returnReason }) : t('faktura', 'returned') }})</span><span v-else-if="item.bookedOn && run.status === 'created'" class="sepa__muted"> ({{ t('faktura', 'booked') }})</span><span v-if="i < run.items.length - 1">, </span>
 								</template>
 							</td>
 							<td class="num">
@@ -171,8 +180,8 @@
 										{{ t('faktura', 'Download') }}
 									</NcButton>
 									<NcActions v-if="!viewer && run.status === 'created'">
-										<NcActionButton closeAfterClick @click="markPaid(run)">
-											{{ t('faktura', 'Book as paid') }}
+										<NcActionButton closeAfterClick :disabled="nextBooking(run).from > localToday()" @click="markPaid(run)">
+											{{ nextBooking(run).from > localToday() ? t('faktura', 'Book as paid (from {date})', { date: formatDate(nextBooking(run).from) }) : t('faktura', 'Book as paid') }}
 										</NcActionButton>
 										<NcActionButton closeAfterClick @click="cancelRun(run)">
 											{{ t('faktura', 'Cancel (not sent to the bank)') }}
@@ -280,9 +289,9 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import MandateDialog from './MandateDialog.vue'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { formatDate } from '../documents.js'
+import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'
-import { blockedReasonLabel, defaultSelection, formatIban, returnReasonLabel, runStatusLabel, selectedTotal, sequenceTypeLabel } from '../sepa.js'
+import { blockedReasonLabel, collectionDay, collectionDays, defaultSelection, formatIban, nextBooking, returnReasonLabel, runStatusLabel, selectedTotal, sequenceTypeLabel } from '../sepa.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -334,11 +343,34 @@ function formatTimestamp(ts) {
 	return new Date(ts * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
+/** @param {object} run direct debit file */
+function collectionText(run) {
+	const { first, last } = collectionDays(run)
+	return first === last ? formatDate(first) : formatDate(first) + ' – ' + formatDate(last)
+}
+
+let candidatesId = 0
+
 async function loadCandidates() {
+	// Also while a date is being typed: a late answer must not overwrite it
+	const id = ++candidatesId
 	if (collectionDate.value && !/^\d{4}-\d{2}-\d{2}$/.test(collectionDate.value)) {
 		return
 	}
-	const data = await api.sepa.candidates(props.companyId, collectionDate.value || undefined)
+	let data
+	try {
+		data = await api.sepa.candidates(props.companyId, collectionDate.value || undefined)
+	} catch (e) {
+		if (id === candidatesId) {
+			// Not the invoices of another date
+			candidates.value = []
+			selected.value = []
+			throw e
+		}
+	}
+	if (id !== candidatesId) {
+		return
+	}
 	collectionDate.value = data.collectionDate
 	candidates.value = data.items
 	creditorMissing.value = data.creditorMissing
@@ -348,7 +380,20 @@ async function loadCandidates() {
 	selected.value = defaultSelection(data.items, collectionDate.value)
 }
 
+/** Another collection date: other invoices can be collected */
+async function changeDate() {
+	error.value = ''
+	try {
+		await loadCandidates()
+	} catch (e) {
+		error.value = errorText(e)
+	}
+}
+
+let requestId = 0
+
 async function load() {
+	const id = ++requestId
 	loading.value = true
 	error.value = ''
 	try {
@@ -359,14 +404,24 @@ async function load() {
 			if (accounts.value.length === 0) {
 				accounts.value = await api.bank.accounts(props.companyId).catch(() => [])
 			}
-			runs.value = await api.sepa.runs(props.companyId)
+			const data = await api.sepa.runs(props.companyId)
+			if (id === requestId) {
+				runs.value = data
+			}
 		} else {
-			mandates.value = await api.sepa.mandates(props.companyId)
+			const data = await api.sepa.mandates(props.companyId)
+			if (id === requestId) {
+				mandates.value = data
+			}
 		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 watch(tab, load)
@@ -405,14 +460,18 @@ async function createRun() {
 }
 
 async function markPaid(run) {
+	const { items, later } = nextBooking(run, localToday())
 	if (!await confirmAction({
 		title: t('faktura', 'Book the file as paid?'),
 		subject: {
-			name: n('faktura', '%n invoice', '%n invoices', run.items.length),
-			details: t('faktura', 'Collection on {date}', { date: formatDate(run.collectionDate) }),
-			amount: formatMoney(run.total, run.currency),
+			name: n('faktura', '%n invoice', '%n invoices', items.length),
+			details: t('faktura', 'Collection on {date}', { date: collectionText({ ...run, items }) }),
+			amount: formatMoney(items.reduce((sum, i) => sum + i.amount, 0), run.currency),
 		},
-		lines: [t('faktura', 'Every invoice of this file is booked as paid on its collection date. Returned direct debits are left out.')],
+		lines: [
+			t('faktura', 'Each of these invoices is booked as paid on its collection date. Returned direct debits are left out.'),
+			...(later ? [t('faktura', 'Some invoices are collected later, until {date}. They stay open for now: please book the file again then.', { date: formatDate(collectionDays(run).last) })] : []),
+		],
 		action: t('faktura', 'Book as paid'),
 		icon: mdiCheck,
 	})) {
@@ -432,7 +491,7 @@ async function cancelRun(run) {
 		title: t('faktura', 'Cancel the direct debit file?'),
 		subject: {
 			name: n('faktura', '%n invoice', '%n invoices', run.items.length),
-			details: t('faktura', 'Collection on {date}', { date: formatDate(run.collectionDate) }),
+			details: t('faktura', 'Collection on {date}', { date: collectionText(run) }),
 			amount: formatMoney(run.total, run.currency),
 		},
 		lines: [

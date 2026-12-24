@@ -47,6 +47,12 @@ lookups together with a `company_id`.
 
 ## Finalization, numbering and audit log
 
+Before finalizing, the editor asks `GET …/documents/{id}/check`. It reports missing
+data as an error, and in `dateNotes` what is unusual about the date: in the
+future, in another year, or before an issued document of the same number range.
+The dialog asks about it; finalizing itself does not refuse such dates, so
+recurring invoices and automations are not held up.
+
 `DocumentFinalizer::finalize()` runs in a single transaction:
 
 1. lock the company row, then re-read and re-validate (customer, lines, VAT
@@ -151,6 +157,10 @@ scoped libraries and validating it with Mustang.
   layout only. Design values are validated twice (DesignService on input,
   InvoicePdfRenderer before rendering): colours must be `#rrggbb`, the logo
   a PNG/JPEG data URI, unknown layouts fall back to `classic`.
+- The name of the VAT ID ("UID", "USt-IdNr.") comes from the country module of
+  the company (`getVatIdLabel()`, `InvoicePdfRenderer::texts()`).
+- `tests/Unit/EInvoice/PdfLayoutTest.php` reads the finished PDF of every
+  layout back: margins, page breaks, wrapping. Run it after layout changes.
 - Settings are stored as JSON in `faktura_companies.pdf_design`; the logo is
   copied into the app data folder (`IAppData`, `logos/company-<id>`) so all
   members can render with it. Changing the design never touches issued
@@ -173,7 +183,9 @@ scoped libraries and validating it with Mustang.
   title, texts and items are filled in.
 - Mode `finalize`/`send` finalizes, archives and e-mails as the user who last
   saved the schedule. Errors leave the invoice as it is and are shown on the
-  schedule; if that user is no longer a member, the schedule is paused.
+  schedule until the invoice is issued and sent. The draft is stored together
+  with a mark, so an invoice that was cut off (server restart) is reported by
+  the next run instead of being sent a second time. If that user is no longer a member, the schedule is paused.
 
 ## Payments and dunning
 
@@ -200,7 +212,8 @@ scoped libraries and validating it with Mustang.
   confirmations, delivery notes and quotes are "papers": no tax, no archive
   duty of their own, status draft/sent instead of finalized.
 - Dunning settings live in `companies.dunning_settings` (JSON: up to five
-  levels and an optional interest rate). Level 1 is due a number of days after
+  levels, an optional interest rate, the limit for small rests and the
+  automatic run). Level 1 is due a number of days after
   the due date, later levels a number of days after the previous reminder; the
   last level can be repeated.
 - A reminder (`faktura_dunnings`) stores level, open amount, fee, interest and
@@ -229,7 +242,9 @@ scoped libraries and validating it with Mustang.
 - When a Nextcloud user is deleted (`UserDeletedEvent`), their memberships are
   removed. Nextcloud deletes their files too, so before deleting the archive
   user, hand the archive over and move the files
-  (`occ files:transfer-ownership`).
+  (`occ files:transfer-ownership`). Nextcloud puts them into a folder
+  "Transferred from …": move the invoice folder out of it to its usual place,
+  otherwise `occ faktura:audit:verify` does not find the older anchor files.
 - New members get a Nextcloud notification (`Notification\Notifier`).
 ## Payments (Phase 3 building blocks)
 
@@ -284,7 +299,9 @@ file that never reached the bank can be cancelled. Invoices of a FRST or
 one-off mandate are combined into one collection, recurring ones get one
 collection each (EndToEndId = invoice number). Payments are booked by the
 statement import (the remittance text carries the invoice number) or with
-"book as paid" for banks that only show the file total.
+"book as paid" for banks that only show the file total. It books the invoices
+whose collection day has come; the run stays open until all are booked
+(`booked_on` of the item).
 
 At finalization, `DirectDebitTerms` freezes the mandate, creditor ID and
 collection date (due date moved to the next TARGET2 business day) into the

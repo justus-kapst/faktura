@@ -43,7 +43,7 @@ class BankTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->accounts->list($u, $a->companyId()),
 				readOnly: true, idempotent: true),
 			new Tool('create_bank_account', 'bank', 'Create bank account', 'Adds a bank account.',
-				Schema::company($account, ['name', 'iban']),
+				Schema::company($account, ['name']),
 				fn (Args $a, string $u) => $this->accounts->create($u, $a->companyId(), $a->input())),
 			new Tool('update_bank_account', 'bank', 'Update bank account', 'Changes a bank account; only the given fields change.',
 				Schema::company(['id' => Schema::int('ID of the bank account')] + $account, ['id']),
@@ -59,7 +59,7 @@ class BankTools implements ToolProvider {
 					return $this->accounts->update($u, $companyId, $a->int('id'), array_merge($current, $a->input()));
 				}, idempotent: true),
 			new Tool('list_bank_transactions', 'bank', 'List bank transactions',
-				'Imported bank transactions, the newest 500. Open ones come with suggested matching invoices; "returnOf" names the invoices of a return debit (book_bank_return_debit).',
+				'Imported bank transactions, the newest 500. Open ones come with suggested matching invoices; "returnOf" names the invoices of a return debit (book_bank_return_debit). "settled" names documents in the text that have nothing left to pay: the payment is recorded already, or the customer has paid twice. Then ask the user before booking it on another document.',
 				Schema::company(['status' => Schema::string('Status, default open', ['open', 'booked', 'ignored'])]),
 				fn (Args $a, string $u) => array_slice($this->bank->entries($u, $a->companyId(), $a->optString('status') ?? 'open'), 0, 500),
 				readOnly: true, idempotent: true),
@@ -80,6 +80,7 @@ class BankTools implements ToolProvider {
 				Schema::company(['id' => Schema::int('ID of the bank transaction'), 'allocations' => Schema::array(Schema::object([
 					'documentId' => Schema::int('Invoice or credit note'),
 					'amount' => Schema::decimal('Amount booked on this document.'),
+					'withDiscount' => Schema::bool('As in record_payment'),
 				], ['documentId', 'amount']), 'Split of the transaction')], ['id', 'allocations']),
 				fn (Args $a, string $u) => $this->bank->confirm($u, $a->companyId(), $a->int('id'), array_values($a->array('allocations')))),
 			new Tool('book_bank_return_debit', 'bank', 'Book return debit',

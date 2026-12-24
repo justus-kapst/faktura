@@ -107,7 +107,7 @@ class PaidTaxes {
 				[$category, $rate] = explode('|', $key);
 				$rows[] = ['number' => $numbers[$documentId], 'date' => $date, 'buyer_country' => $invoice['buyer_country'], 'category' => $category,
 					'rate_e6' => (int)$rate, 'base' => $base, 'tax' => $tax, 'payment_id' => $isPayment === 1 ? $id : null,
-					'prepayment' => $invoice['prepayment'] ?? false, 'customer' => $invoice['customer'] ?? [], 'document_id' => $documentId];
+					'prepayment' => $invoice['prepayment'] ?? false, 'customer_id' => $invoice['customer_id'] ?? null, 'customer' => $invoice['customer'] ?? [], 'document_id' => $documentId];
 			}
 			$before = $now;
 		}

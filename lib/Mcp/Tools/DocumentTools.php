@@ -10,6 +10,7 @@ namespace OCA\Faktura\Mcp\Tools;
 use OCA\Faktura\Controller\DocumentController;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\Db\CustomerMapper;
+use OCA\Faktura\Db\Payment;
 use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\EInvoice\UblXmlBuilder;
 use OCA\Faktura\Exception\EInvoiceException;
@@ -32,9 +33,11 @@ use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningService;
+use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\SmallBusinessMonitor;
 use OCA\Faktura\Service\VatReturnService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use Psr\Log\LoggerInterface;
 
 /** Companies, quotes, invoices, credit notes and the reports built on them. */
@@ -56,6 +59,7 @@ class DocumentTools implements ToolProvider {
 		private CashBookService $cashBook,
 		private VatReturnService $vatReturns,
 		private SmallBusinessMonitor $smallBusiness,
+		private ITimeFactory $time,
 		private LoggerInterface $logger,
 	) {
 	}
@@ -85,16 +89,17 @@ class DocumentTools implements ToolProvider {
 					];
 				}, readOnly: true, idempotent: true),
 			new Tool('list_documents', 'read', 'List quotes, invoices and credit notes',
-				'Searches documents. Totals are integer cents. Without filters returns all documents of the company (newest first), limited to "limit" entries.',
+				'Searches documents. Totals are integer cents. Returns {total, documents}: total is the number of matching documents, documents at most "limit" of them (newest first). When total is larger, get the rest with "offset" before adding anything up.',
 				Schema::company([
 					'types' => Schema::array(Schema::string('Document type', DocumentService::TYPES), 'Only these types'),
-					'status' => Schema::string('Only this status: draft or final (quotes also sent, accepted, rejected)'),
+					'status' => Schema::string('Only this status: draft or final (quotes also sent, accepted, rejected)', ['draft', 'final', 'sent', 'accepted', 'rejected']),
 					'paymentStatus' => Schema::string('Only this payment status', ['open', 'partial', 'paid']),
 					'customerId' => Schema::int('Only documents of this customer'),
 					'from' => Schema::date('Issued on or after'),
 					'to' => Schema::date('Issued on or before'),
 					'query' => Schema::string('Text in number, title or customer name'),
 					'limit' => Schema::int('Maximum number of results, default 100'),
+					'offset' => Schema::int('Number of results to skip, default 0'),
 				]),
 				fn (Args $a, string $u) => $this->listDocuments($a, $u),
 				readOnly: true, idempotent: true),
@@ -113,7 +118,7 @@ class DocumentTools implements ToolProvider {
 				Schema::company(),
 				function (Args $a, string $u): array {
 					$items = $this->bank->openDocuments($u, $a->companyId());
-					$today = date('Y-m-d');
+					$today = LocalDate::today($this->time);
 					return [
 						'totalOpen' => array_sum(array_map(static fn (array $i): int => $i['type'] === 'credit_note' ? -$i['openAmount'] : $i['openAmount'], $items)),
 						'items' => array_map(static fn (array $i): array => $i + ['overdue' => $i['dueDate'] !== null && $i['dueDate'] < $today], $items),
@@ -128,7 +133,7 @@ class DocumentTools implements ToolProvider {
 				}, $this->dunning->overdue($u, $a->companyId())),
 				readOnly: true, idempotent: true),
 			new Tool('list_payments', 'read', 'List payments of a document',
-				'Payments recorded on an invoice or credit note, paid total and open amount (cents).',
+				'Payments recorded on an invoice or credit note, paid total and open amount (cents). Payments in cashBookIds are in the cash book: take them back with reverse_payment, the others with delete_payment.',
 				Schema::company($id, ['id']),
 				fn (Args $a, string $u) => $this->paymentState($u, $a->companyId(), $a->int('id')),
 				readOnly: true, idempotent: true),
@@ -140,7 +145,7 @@ class DocumentTools implements ToolProvider {
 			new Tool('get_revenue', 'read', 'Get revenue',
 				'Revenue of a year: invoiced (finalized invoices minus credit notes, by issue date) per month, cashIncome (sales in the cash book without an invoice; add it to invoiced for the whole turnover) per month, received payments (cash basis, includes cash income) and currently open amount. Amounts in cents.',
 				Schema::company(['year' => Schema::int('Year, default the current year')]),
-				fn (Args $a, string $u) => $this->revenue($u, $a->companyId(), $a->optInt('year') ?? (int)date('Y')),
+				fn (Args $a, string $u) => $this->revenue($u, $a->companyId(), $a->optInt('year') ?? (int)substr(LocalDate::today($this->time), 0, 4)),
 				readOnly: true, idempotent: true),
 			new Tool('get_cash_basis_report', 'read', 'Get income/expense report',
 				'Cash-basis income and expense report (Einnahmen-Ausgaben-Rechnung) of a year with profit and form fields. Amounts in cents.',
@@ -195,15 +200,18 @@ class DocumentTools implements ToolProvider {
 						// Do not write back old values over a change made meanwhile
 						'revision' => DocumentFinalizer::revision($doc, $current['lines']),
 					];
+					// The end was filled in from a single service date: it moves with it
+					if (array_key_exists('serviceDateFrom', $a->input()) && $doc->getServiceDateTo() === $doc->getServiceDateFrom()) {
+						$input['serviceDateTo'] = null;
+					}
 					$this->documents->update($u, $companyId, $id, array_merge($input, $a->input(['companyId', 'id', 'type'])));
 					return DocumentController::presentFull($this->documents->get($u, $companyId, $id));
 				}, idempotent: true),
 			new Tool('check_document', 'drafts', 'Check draft',
-				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields.',
+				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields. "dateNotes" says when the date is unusual (in the future, in another year, or before the date of an issued document with the same number range): ask the user whether it is right before finalizing.',
 				Schema::company($id, ['id']),
 				function (Args $a, string $u): array {
-					$this->documents->check($u, $a->companyId(), $a->int('id'));
-					return ['ok' => true];
+					return ['ok' => true, 'dateNotes' => $this->documents->check($u, $a->companyId(), $a->int('id'))];
 				}, readOnly: true, idempotent: true),
 			new Tool('create_invoice_from_quote', 'drafts', 'Create invoice draft from quote',
 				'Copies a quote, order confirmation or delivery note into a new invoice draft; paid down payments are deducted. A quote is marked accepted (and gets its number if it had none).',
@@ -216,7 +224,7 @@ class DocumentTools implements ToolProvider {
 
 			// --- documents ---
 			new Tool('finalize_document', 'documents', 'Finalize document',
-				'Finalizes (issues) a draft invoice or credit note: assigns the next number, freezes it and archives PDF and e-invoice XML in Nextcloud Files. Cannot be undone. Ask the user before calling.',
+				'Finalizes (issues) a draft invoice or credit note: assigns the next number, freezes it and archives PDF and e-invoice XML in Nextcloud Files. Cannot be undone. Call check_document first and tell the user about its "dateNotes", then ask before calling.',
 				Schema::company($id, ['id']),
 				fn (Args $a, string $u) => $this->finalize($u, $a->companyId(), $a->int('id')),
 				destructive: true),
@@ -251,7 +259,7 @@ class DocumentTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->mail->suggestion($u, $a->companyId(), $a->int('id')),
 				readOnly: true, idempotent: true),
 			new Tool('send_document', 'mail', 'Send document by e-mail',
-				'Sends a finalized invoice/credit note or a quote to the customer by e-mail with PDF (and e-invoice) attached. Missing fields are taken from the suggestion. This sends real e-mail: confirm recipient and text with the user first.',
+				'Sends a finalized invoice/credit note or a quote to the customer by e-mail with PDF (and e-invoice) attached. Missing fields are taken from the suggestion. This sends real e-mail, again with every call: confirm recipient and text with the user first.',
 				Schema::company($id + [
 					'to' => Schema::string('Recipients, comma separated'),
 					'cc' => Schema::string('CC recipients, comma separated'),
@@ -289,6 +297,7 @@ class DocumentTools implements ToolProvider {
 			'discountPercent' => Schema::decimal('Discount in percent.'),
 			'vatRateKey' => Schema::string('VAT rate key, e.g. standard, reduced; see get_company'),
 			'orderPosition' => Schema::string('Position in the customer\'s order'),
+			'deductsDocumentId' => Schema::int('Final invoices: down payment invoice this line deducts. Pass such lines on as get_document returns them.'),
 		], ['name', 'quantity', 'unitPrice']);
 		$properties = [
 			'customerId' => Schema::int('Customer (see list_customers)'),
@@ -305,7 +314,7 @@ class DocumentTools implements ToolProvider {
 			'paymentMeans' => Schema::string('Invoices: transfer or direct_debit; empty = direct debit if the customer has a mandate', DocumentService::PAYMENT_MEANS),
 			'discountPercent' => Schema::decimal('Invoices: cash discount (Skonto) in percent' . ($create ? '; not given = default of the company.' : '.')),
 			'discountDays' => Schema::int('Invoices: days within which the cash discount may be deducted'),
-			'lines' => Schema::array($line, $create ? 'Lines' : 'Lines; replaces all existing lines'),
+			'lines' => Schema::array($line, $create ? 'Lines' : 'Lines; replaces all existing lines. Only the fields listed here, not the calculated ones that get_document returns.'),
 		];
 		if ($create) {
 			return Schema::company(['type' => Schema::string('Document type', ['quote', 'order_confirmation', 'delivery_note', 'invoice'])] + $properties, ['type', 'customerId', 'lines']);
@@ -313,7 +322,7 @@ class DocumentTools implements ToolProvider {
 		return Schema::company(['id' => Schema::int('ID of the draft')] + $properties, ['id']);
 	}
 
-	/** @return list<array<string, mixed>> */
+	/** @return array{total: int, documents: list<array<string, mixed>>} */
 	private function listDocuments(Args $a, string $userId): array {
 		$companyId = $a->companyId();
 		$types = array_values(array_filter($a->array('types', false), 'is_string'));
@@ -345,7 +354,7 @@ class DocumentTools implements ToolProvider {
 				'paidTotal' => $d->getPaidTotal(), 'paymentStatus' => $d->getPaymentStatus(), 'sentAt' => $d->getSentAt(),
 			];
 		}
-		return array_slice($result, 0, max(1, $a->optInt('limit') ?? 100));
+		return ['total' => count($result), 'documents' => array_slice($result, max(0, $a->optInt('offset') ?? 0), max(1, $a->optInt('limit') ?? 100))];
 	}
 
 	private function pdf(Args $a, string $userId): ToolResult {
@@ -408,12 +417,17 @@ class DocumentTools implements ToolProvider {
 	/** @return array<string, mixed> */
 	public function paymentState(string $userId, int $companyId, int $id): array {
 		$document = $this->documents->get($userId, $companyId, $id)['document'];
+		$payments = $this->payments->list($userId, $companyId, $id);
+		// Not from paidTotal: that contains credit notes, whose refund is open on the credit note
+		$overpaid = array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $payments)) - $document->getGrossTotal();
 		return [
-			'payments' => $this->payments->list($userId, $companyId, $id),
+			'payments' => $payments,
+			// Payments in the cash book are reversed, not deleted
+			'cashBookIds' => $this->payments->cashBookIds($userId, $companyId, $id),
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),
-		];
+		] + ($overpaid > 0 ? ['overpaidAmount' => $overpaid] : []);
 	}
 
 	/** @return array<string, mixed> */

@@ -25,13 +25,13 @@ to the audit log with its SHA-256.
 
 Cash payments and cash expenses are in the cash book too, but are exported
 only once, as payment and expense. With a cash book, a cash expense paid on
-another day than its receipt date is booked against cash in transit on the
+another day than its receipt date (also its reversal) is booked against cash in transit on the
 receipt date, and from there to cash on the payment date, so the cash account
 matches the cash book. The bank side of a transfer has to be booked against
 the same transit account.
 
 Dates: invoices by issue date, expenses by receipt date (reversals by their
-date), payments by payment date, the same as the VAT return.
+date, but never before the receipt date), payments by payment date, the same as the VAT return.
 
 Lines of a document with a negative total (a discount at another VAT rate)
 are booked on the other side. The VAT treatment is that of the day the
@@ -42,9 +42,17 @@ A payment is always booked in full against the customer. If it exceeds the
 invoice, the excess has no VAT, stays open on the debtor account and is
 reported as a warning (`overpaid`).
 
+Reverse charge on purchases is not supported yet: the VAT the company owes
+itself is neither in this file nor in the VAT return. Purchases without VAT
+from a foreign supplier (country or VAT ID) or in the category
+"Subcontractors" are therefore reported as a warning (`reverse_charge`), so
+that the tax advisor can book it. If neither the country nor the VAT ID of the
+supplier is entered, a purchase from abroad is not recognised.
+
 Entries dated in a period but booked after the last export of that whole
 period are listed in the export view and in the VAT return view. The time of
-the export comes from the audit log. Payments deleted since are not listed.
+the export comes from the audit log. Payments that were in the export and
+were deleted since are listed too: the tax advisor still has them.
 
 Customers are booked on **one collective debtor account** by default. With
 "Personal debtor account per customer" each customer is booked on their own
@@ -68,7 +76,8 @@ suppliers get the next free number from "First creditor account" (default
 announces them. The expense is then booked against the creditor on the
 receipt date, and its payment as creditor against bank or cash on the
 payment date (RZL: open item number of the expense, special code 99). A
-reversal takes back both on its date.
+reversal takes back the payment on its date and the expense on the same day,
+or on the receipt date if that is later.
 
 The open item of a
 payment is linked through the invoice number (DATEV Belegfeld 1, RZL OP

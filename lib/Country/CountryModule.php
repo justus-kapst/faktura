@@ -37,6 +37,9 @@ interface CountryModule {
 	 */
 	public function getExemptionNote(string $category, string $language = 'de'): ?string;
 
+	/** Name of the VAT ID on documents, e.g. "UID" (AT) or "USt-IdNr." (DE). */
+	public function getVatIdLabel(string $language = 'de'): string;
+
 	/** Minimum retention period for invoices and receipts, in years. */
 	public function getRetentionYears(): int;
 

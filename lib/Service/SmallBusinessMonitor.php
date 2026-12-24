@@ -44,7 +44,7 @@ class SmallBusinessMonitor {
 		if (!$company->getSmallBusiness()) {
 			return null;
 		}
-		$year = (int)date('Y', $this->time->getTime());
+		$year = (int)substr(LocalDate::today($this->time), 0, 4);
 		$limits = $this->limitsInCents($company);
 		$current = $this->turnover($companyId, $year);
 		$previous = $this->turnover($companyId, $year - 1);

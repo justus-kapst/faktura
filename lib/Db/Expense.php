@@ -144,4 +144,13 @@ class Expense extends Entity implements \JsonSerializable {
 		}
 		return $data;
 	}
+
+	/**
+	 * Day on which the input tax counts: the receipt date, for a reversal its
+	 * own day. It never takes back input tax before the receipt counted.
+	 */
+	public function taxDate(): string {
+		$receipt = substr((string)$this->receiptDate, 0, 10);
+		return $this->reversesId === null ? $receipt : max($receipt, substr((string)$this->paidOn, 0, 10));
+	}
 }

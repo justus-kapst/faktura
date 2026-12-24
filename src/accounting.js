@@ -83,6 +83,9 @@ export function exportWarning(w) {
 	if (w.code === 'overpaid') {
 		return t('faktura', '{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.', { document: w.document })
 	}
+	if (w.code === 'reverse_charge') {
+		return t('faktura', '{document}: bought without VAT from abroad or from a subcontractor. If your company owes the VAT itself (reverse charge), please tell your tax advisor: neither this file nor the VAT return shows it.', { document: w.document })
+	}
 	if (w.code === 'debtors_to_assign') {
 		return n('faktura', '%n customer gets a personal debtor account with this export.', '%n customers get a personal debtor account with this export.', Number(w.document))
 	}

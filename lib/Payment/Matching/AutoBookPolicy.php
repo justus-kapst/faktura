@@ -24,9 +24,13 @@ namespace OCA\Faktura\Payment\Matching;
  * 2. The numbers of several open invoices are in the reference and their
  *    open amounts add up to the amount exactly: booked on all of them.
  *    Several numbers without that sum: left for review.
- * 3. No invoice number: exactly one open invoice has exactly this open
+ * 3. No invoice number, also none of a paid or corrected invoice (the
+ *    customer may have paid twice): exactly one open invoice has exactly this open
  *    amount (or less the cash discount, paid in time) and belongs to the payer (IBAN known for the customer or the
  *    payer's name matches the customer's): booked.
+ *
+ * If a paid or corrected invoice is named besides an open one, only the
+ * exact amounts of 1 and 2 are booked.
  *
  * Everything else stays open for review in the bank view. Booked entries
  * are marked "automatically" and can be undone there.
@@ -65,7 +69,7 @@ final class AutoBookPolicy {
 			if ($exact($p->reasons)) {
 				return ['proposal' => $p, 'rule' => self::RULE_NUMBER];
 			}
-			if (in_array('amount_partial', $p->reasons, true) && in_array('number', $p->reasons, true)
+			if (!$result->namesOther && in_array('amount_partial', $p->reasons, true) && in_array('number', $p->reasons, true)
 				&& (preg_match('/\pL/u', $p->allocations[0]->item->documentNumber) === 1 || array_intersect(['iban', 'name'], $p->reasons) !== [])) {
 				return ['proposal' => $p, 'rule' => self::RULE_PARTIAL];
 			}
@@ -74,7 +78,7 @@ final class AutoBookPolicy {
 		if (count($byNumber) > 1) {
 			return $combined !== null ? ['proposal' => $combined, 'rule' => self::RULE_COMBINED] : null;
 		}
-		if (count($customerExact) === 1) {
+		if (!$result->namesOther && count($customerExact) === 1) {
 			return ['proposal' => $customerExact[0], 'rule' => self::RULE_CUSTOMER_AMOUNT];
 		}
 		return null;

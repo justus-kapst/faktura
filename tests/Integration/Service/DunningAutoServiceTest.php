@@ -21,6 +21,7 @@ use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DunningMapper;
 use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
+use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BankImportService;
@@ -36,6 +37,7 @@ use OCA\Faktura\Service\DunningAutoService;
 use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\OpenItems;
+use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
@@ -190,6 +192,32 @@ final class DunningAutoServiceTest extends TestCase {
 		// Approving again does not issue a second reminder
 		self::assertFalse($this->dunning->approve(self::USER, $this->companyId, [$invoice->getId()])[0]['sent']);
 		self::assertCount(1, $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
+	}
+
+	public function testChangedFilesAreNotSentAndDoNotStopTheOthers(): void {
+		$this->mode('approve');
+		[$changed, $good] = [$this->invoice(40), $this->invoice(40)];
+		$files = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		$pdf = Server::get(DocumentExportService::class)->export($this->companyId, $changed->getId(), self::USER)['pdf'];
+		$original = $pdf->getContent();
+		$files->getFirstNodeById($pdf->getId())->putContent('changed');
+
+		$results = $this->dunning->approve(self::USER, $this->companyId, [$changed->getId(), $good->getId()]);
+		self::assertSame([false, true], array_column($results, 'sent'));
+		self::assertStringContainsString('was changed after it was issued', (string)$results[0]['error']);
+		self::assertSame([], $this->dunning->history(self::USER, $this->companyId, $changed->getId()), 'No reminder without sending it');
+
+		$files->getFirstNodeById($pdf->getId())->putContent($original);
+		$dunning = $this->dunning->create(self::USER, $this->companyId, $changed->getId());
+		$mail = ['to' => 'buchhaltung@example.org', 'subject' => 'Mahnung', 'body' => 'Text'];
+		$files->getFirstNodeById((int)$dunning->getPdfFileId())->putContent('changed');
+		try {
+			$this->dunning->send(self::USER, $this->companyId, $dunning->getId(), $mail);
+			self::fail('Changed letter sent');
+		} catch (EInvoiceException $e) {
+			self::assertSame('file_changed', $e->reason);
+		}
+		self::assertCount(1, $this->sent);
 	}
 
 	public function testSendModeRemindsAndRespectsBlocksAndDeadlines(): void {
@@ -433,5 +461,64 @@ final class DunningAutoServiceTest extends TestCase {
 		$open = Server::get(BankImportService::class)->entries(self::USER, $this->companyId, 'open');
 		self::assertCount(601, $open);
 		self::assertSame($old, $open[600]['id'], 'the oldest one can be reached too');
+	}
+
+	/** Cash discount, rounding or bank fees leave a rest that is not worth a reminder. */
+	public function testASmallRestIsNotRemindedAutomatically(): void {
+		$this->mode('send');
+		$rest = $this->invoice(40);
+		$unpaid = $this->invoice(40);
+		$payments = Server::get(PaymentService::class);
+		$payments->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 1, date('Y-m-d'), 'transfer', null, null, self::USER);
+		$rows = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId');
+		self::assertSame(['small_rest', true, false], [$rows[$rest->getId()]['autoReason'], $rows[$rest->getId()]['smallRest'], $rows[$rest->getId()]['reminderDue']]);
+		// Corrected down to a small amount, but the customer has paid nothing
+		$corrected = $this->invoice(40);
+		$credit = $this->documents->create(self::USER, $this->companyId, [
+			'type' => 'credit_note', 'customerId' => $this->customerId, 'referencedDocumentId' => (int)$corrected->getId(),
+			'lines' => [['name' => 'Nachlass', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '98', 'vatRateKey' => 'standard']],
+		]);
+		$this->documents->finalize(self::USER, $this->companyId, (int)$credit->getId());
+		$row = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId')[$corrected->getId()];
+		self::assertSame([240, false, true], [$row['openAmount'], $row['smallRest'], $row['reminderDue']]);
+		self::assertSame([null, false, true], [$rows[$unpaid->getId()]['autoReason'], $rows[$unpaid->getId()]['smallRest'], $rows[$unpaid->getId()]['reminderDue']]);
+	}
+
+	/** The limit is a setting of the company; 0 reminds every rest. */
+	public function testTheLimitForSmallRestsCanBeChanged(): void {
+		$this->mode('send');
+		$rest = $this->invoice(40);
+		Server::get(PaymentService::class)->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 700, date('Y-m-d'), 'transfer', null, null, self::USER);
+		$settings = $this->dunning->settings(self::USER, $this->companyId);
+		self::assertSame('5', $settings['smallRest']);
+		$smallRest = fn (): bool => $this->dunning->overdue(self::USER, $this->companyId)[0]['smallRest'];
+		self::assertFalse($smallRest());
+		foreach (['7' => false, '7,01' => true, '0' => false, '10.50' => true] as $limit => $expected) {
+			$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels'], 'smallRest' => (string)$limit]);
+			self::assertSame($expected, $smallRest(), (string)$limit);
+		}
+		// Without the field the limit stays as it is
+		self::assertSame('10.5', $this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels']])['smallRest']);
+		foreach (['', '-1', '100.01', '1.005', 'x'] as $wrong) {
+			try {
+				$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels'], 'smallRest' => $wrong]);
+				self::fail('Accepted ' . $wrong);
+			} catch (ValidationException $e) {
+				self::assertSame(['smallRest'], array_keys($e->errors));
+			}
+		}
+	}
+
+	/** Its rest matters: only a paid down payment is deducted from the final invoice. */
+	public function testASmallRestOfADownPaymentIsReminded(): void {
+		$this->mode('send');
+		$down = $this->invoice(40);
+		$mapper = Server::get(DocumentMapper::class);
+		$document = $mapper->findInCompany($this->companyId, (int)$down->getId());
+		$document->setPrepayment(true);
+		$mapper->update($document);
+		Server::get(PaymentService::class)->record($this->companyId, (int)$down->getId(), $down->getGrossTotal() - 1, date('Y-m-d'), 'transfer', null, null, self::USER);
+		$row = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId')[$down->getId()];
+		self::assertSame([1, false, true], [$row['openAmount'], $row['smallRest'], $row['reminderDue']]);
 	}
 }

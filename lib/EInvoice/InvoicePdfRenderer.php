@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\EInvoice;
 
+use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Payment\Sepa\Iban;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
@@ -33,6 +34,8 @@ use OCA\Faktura\Vendor\Twig\Source;
  */
 class InvoicePdfRenderer {
 	public const LAYOUTS = ['klar', 'akzent', 'classic', 'modern', 'compact'];
+	/** built on _base.html.twig */
+	private const BASE_LAYOUTS = ['classic', 'modern', 'compact'];
 	public const FONTS = ['lato', 'dejavu'];
 	/** Layout name of a company's own template (design.customTemplate). */
 	public const CUSTOM = 'custom';
@@ -61,6 +64,7 @@ class InvoicePdfRenderer {
 	 */
 	public function __construct(
 		private string $fontCacheDir,
+		private CountryRegistry $countries,
 		?string $templateDir = null,
 	) {
 		$this->files = new FilesystemLoader($templateDir ?? dirname(__DIR__, 2) . '/templates/pdf');
@@ -130,7 +134,7 @@ class InvoicePdfRenderer {
 		if ($vm['paymentDetails'] !== null) {
 			$vm['paymentDetails']['qr'] = $qr;
 		}
-		return $this->environment($design)->render('invoice-' . $design['layout'] . '.html.twig', $vm + $this->designVars($design));
+		return $this->environment($design)->render('invoice-' . $design['layout'] . '.html.twig', $vm + $this->designVars($design, $vm['seller']));
 	}
 
 	/**
@@ -141,7 +145,7 @@ class InvoicePdfRenderer {
 	 */
 	public function renderDunningHtml(array $vm, array $design = []): string {
 		$design = self::normalizeDesign($design);
-		return $this->environment($design)->render('dunning.html.twig', $vm + $this->designVars($design));
+		return $this->environment($design)->render('dunning.html.twig', $vm + $this->designVars($design, $vm['seller'] ?? []));
 	}
 
 	/** @param array<string, mixed> $vm */
@@ -254,23 +258,25 @@ class InvoicePdfRenderer {
 	/** @param array<string, mixed> $design */
 	public function render(InvoiceData $d, array $design = []): string {
 		return $this->toPdf($this->renderHtml($d, $design), $this->title($d) . ' ' . $d->number, (string)($d->seller['name'] ?? ''),
-			$this->pageLabel(PdfTexts::texts($d->language)['page'], $design));
+			// The footer of these layouts goes further to the right: the number is below it
+			(in_array($design['layout'] ?? null, self::BASE_LAYOUTS, true) ? ['y' => 17] : []) + $this->pageLabel(PdfTexts::texts($d->language)['page'], $design));
 	}
 
-	/** @return array{label: string, font: string} */
+	/** @return array{label: string, font: string, y: int} */
 	private function pageLabel(string $label, array $design): array {
 		$font = self::normalizeDesign($design)['font'];
-		return ['label' => $label, 'font' => isset(self::FONT_FACES[$font]) ? self::FONT_FACES[$font]['family'] : 'DejaVu Sans'];
+		return ['label' => $label, 'font' => isset(self::FONT_FACES[$font]) ? self::FONT_FACES[$font]['family'] : 'DejaVu Sans', 'y' => 28];
 	}
 
 	/**
 	 * Variables every template gets besides the document: the design, a light
-	 * tint of the accent colour and the font CSS.
+	 * tint of the accent colour, extra room for the footer and the font CSS.
 	 *
 	 * @param array<string, mixed> $design normalized design
+	 * @param array<string, mixed> $seller
 	 * @return array<string, mixed>
 	 */
-	private function designVars(array $design): array {
+	private function designVars(array $design, array $seller = []): array {
 		$faces = '';
 		$family = '"DejaVu Sans", sans-serif';
 		if (isset(self::FONT_FACES[$design['font']])) {
@@ -283,9 +289,32 @@ class InvoicePdfRenderer {
 		}
 		return [
 			'design' => self::publicDesign($design) + ['accentTint' => self::tint((string)$design['accent'], 0.09)],
+			'footerExtra' => self::footerExtra($design, $seller),
 			'fontFaces' => $faces,
 			'fontFamily' => $family,
 		];
+	}
+
+	/**
+	 * Millimetres the footer needs besides its usual five lines, for the
+	 * footer text and for a long company name, e-mail or web address (narrow
+	 * columns in the layouts with four columns). None for an own template with its own page
+	 * margins: there the footer stays where it was made for.
+	 *
+	 * @param array<string, mixed> $design
+	 * @param array<string, mixed> $seller
+	 */
+	private static function footerExtra(array $design, array $seller): float {
+		if ($design['layout'] === self::CUSTOM && str_contains((string)$design['customTemplate'], '@page') && !str_contains((string)$design['customTemplate'], 'footerExtra')) {
+			return 0;
+		}
+		$fourColumns = !in_array($design['layout'], self::BASE_LAYOUTS, true);
+		$perLine = ($design['font'] === 'dejavu' ? 21 : 25) * ($fourColumns ? 1 : 1.6);
+		$lines = static fn (mixed $text, float $length): int => (int)ceil(mb_strlen((string)$text) / $length);
+		$contact = $lines($seller['email'] ?? '', $perLine) + ($fourColumns ? 1 + $lines($seller['website'] ?? '', $perLine) : 2);
+		// Company names break at words, so fewer characters fit on a line
+		$address = $lines($seller['name'] ?? '', $perLine * 0.75) + $lines($seller['street'] ?? '', $perLine) + 1;
+		return 4.5 * ($lines($design['footerText'], $fourColumns ? 95 : 120) + max(0, max($contact, $address) - 5));
 	}
 
 	/** Mixes a #rrggbb colour with white; $share is the colour's part (0..1). */
@@ -294,8 +323,8 @@ class InvoicePdfRenderer {
 		return sprintf('#%02x%02x%02x', ...array_map(static fn (int $c): int => (int)round(255 - (255 - $c) * $share), $rgb));
 	}
 
-	/** @param array{label: string, font: string} $page */
-	private function toPdf(string $html, string $title, string $author, ?array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans']): string {
+	/** @param array{label: string, font: string, y: int} $page y: points from the bottom */
+	private function toPdf(string $html, string $title, string $author, ?array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans', 'y' => 28]): string {
 		if (!is_dir($this->fontCacheDir)) {
 			mkdir($this->fontCacheDir, 0770, true);
 		}
@@ -326,7 +355,10 @@ class InvoicePdfRenderer {
 			$font = $metrics->getFont($page['font']) ?? $metrics->getFont('DejaVu Sans');
 			$text = $page['label'] . ' ' . $number . ' / ' . $count;
 			$size = 6.5;
-			$canvas->text($canvas->get_width() - 56.7 - $metrics->getTextWidth($text, $font, $size), $canvas->get_height() - 28, $text, $font, $size, [0.4, 0.4, 0.4]);
+			// dompdf writes a colour only if it differs from the last one it wrote, which
+			// may have been on another page: two shades in turn make it write each time
+			$grey = $number % 2 === 0 ? 0.4 : 0.41;
+			$canvas->text($canvas->get_width() - 56.7 - $metrics->getTextWidth($text, $font, $size), $canvas->get_height() - $page['y'], $text, $font, $size, [$grey, $grey, $grey]);
 		});
 		return (string)$dompdf->output();
 	}
@@ -364,10 +396,24 @@ class InvoicePdfRenderer {
 		return $d->title ?? PdfTexts::texts($d->language)[$d->prepayment ? 'prepayment' : $d->type];
 	}
 
+	/**
+	 * Fixed texts of a document, with the VAT ID called as in the country of the company.
+	 *
+	 * @return array<string, string>
+	 */
+	public function texts(string $language, string $country): array {
+		$t = PdfTexts::texts($language);
+		if ($this->countries->has($country)) {
+			$t['vat_id'] = $this->countries->get($country)->getVatIdLabel($language);
+		}
+		$t['buyer_vat_id'] = sprintf($t['buyer_vat_id'], $t['vat_id']);
+		return $t;
+	}
+
 	/** @return array<string, mixed> */
 	public function viewModel(InvoiceData $d): array {
 		$f = new Formatter($d->language);
-		$t = PdfTexts::texts($d->language);
+		$t = $this->texts($d->language, (string)($d->seller['country_code'] ?? ''));
 		$hasDiscount = false;
 		// Credit notes are stored and exported with positive amounts (type
 		// 381); on paper they show with a minus sign so the reader sees at a
@@ -391,6 +437,9 @@ class InvoicePdfRenderer {
 				'amount' => $money($line->netAmount),
 			];
 		}
+
+		// Printed lines of an item, to decide what moves to the next page together
+		$height = static fn (array $line): int => array_sum(array_map(static fn (string $l): int => max(1, (int)ceil(mb_strlen($l) / 60)), explode("\n", $line['name'] . "\n" . $line['description'])));
 
 		$taxes = [];
 		$exemptions = [];
@@ -475,6 +524,9 @@ class InvoicePdfRenderer {
 			'introText' => $d->introText,
 			'outroText' => $d->outroText,
 			'lines' => $lines,
+			// Too long to stay with the table header or with the totals
+			'firstItemIsLong' => $lines !== [] && $height($lines[0]) > 40,
+			'lastItemIsLong' => $lines !== [] && $height($lines[count($lines) - 1]) > 30,
 			'hasDiscount' => $hasDiscount && $d->type !== 'delivery_note',
 			// Delivery notes go to whoever takes the goods: no prices
 			'prices' => $d->type !== 'delivery_note',

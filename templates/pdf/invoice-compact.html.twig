@@ -1,7 +1,7 @@
 {# Compact: smaller type and margins, fits long item lists on fewer pages. #}
 {% extends '_base.html.twig' %}
 {% block styles %}
-	@page { margin: 12mm 14mm 24mm 20mm; }
+	@page { margin: 12mm 14mm {{ 24 + footerExtra }}mm 20mm; }
 	body { font-size: 8pt; line-height: 1.25; }
 	.head { margin-top: 18mm; }
 	.address { height: 36mm; }
@@ -10,5 +10,5 @@
 	table.lines .desc { font-size: 7pt; }
 	.logo { top: -2mm; height: 14mm; }
 	.logo img { max-height: 14mm; }
-	footer { bottom: -18mm; }
+	footer { bottom: -{{ 18 + footerExtra }}mm; }
 {% endblock %}

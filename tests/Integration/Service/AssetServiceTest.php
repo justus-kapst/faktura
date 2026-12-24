@@ -160,6 +160,7 @@ final class AssetServiceTest extends TestCase {
 		$reports = Server::get(AnnualReportService::class);
 		$vm = $reports->viewModel(self::USER, $this->companyId, 2026);
 		self::assertSame('Einnahmen-Ausgaben-Rechnung 2026', $vm['title']);
+		self::assertSame('UID', $vm['company']['vatLabel']);
 		self::assertSame([
 			['field' => '9040 Erlöse (Waren- und Leistungserlöse)', 'amount' => '0,00 €', 'kind' => 'income'],
 			['field' => '9130 Abschreibungen auf das Anlagevermögen', 'amount' => '300,00 €', 'kind' => 'expense'],
@@ -185,6 +186,7 @@ final class AssetServiceTest extends TestCase {
 		$reports = Server::get(AnnualReportService::class);
 		$vm = $reports->viewModel(self::USER, $this->companyId, 2026);
 		self::assertSame('Einnahmenüberschussrechnung 2026', $vm['title']);
+		self::assertSame('USt-IdNr.', $vm['company']['vatLabel']);
 		self::assertSame('Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer', $vm['form'][0]['field']);
 		self::assertSame(['turnover' => '0,00 €', 'limit' => '100.000,00 €', 'previousTurnover' => '0,00 €', 'previousLimit' => '25.000,00 €', 'exceeded' => false], $vm['smallBusiness']);
 		self::assertNull($vm['vatInfo']);

@@ -117,15 +117,26 @@ function money(cents) {
 	return formatMoney(cents, report.value?.currency ?? 'EUR')
 }
 
+let requestId = 0
+
 async function load() {
+	const id = ++requestId
 	loading.value = true
 	error.value = ''
 	try {
-		report.value = await api.vatReturn(props.companyId, year.value, period.value)
+		const data = await api.vatReturn(props.companyId, year.value, period.value)
+		if (id === requestId) {
+			report.value = data
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			report.value = null
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 

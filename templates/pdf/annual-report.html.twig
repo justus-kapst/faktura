@@ -39,7 +39,7 @@
 <div class="company">
 	<strong>{{ company.name }}</strong><br>
 	{% if company.address %}{{ company.address }}<br>{% endif %}
-	{% if company.taxNumber %}Steuernummer: {{ company.taxNumber }}{% endif %}{% if company.taxNumber and company.vatId %} · {% endif %}{% if company.vatId %}UID: {{ company.vatId }}{% endif %}
+	{% if company.taxNumber %}Steuernummer: {{ company.taxNumber }}{% endif %}{% if company.taxNumber and company.vatId %} · {% endif %}{% if company.vatId %}{{ company.vatLabel }}: {{ company.vatId }}{% endif %}
 </div>
 
 <h1>{{ title }}</h1>

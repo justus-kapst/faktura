@@ -56,6 +56,14 @@ final class McpServerTest extends TestCase {
 					$this->calls[] = [$a->all(), $user];
 					return ['companyId' => $a->companyId(), 'text' => $a->optString('text'), 'user' => $user];
 				}, readOnly: true),
+			new Tool('lines', 'read', 'Lines', 'Takes lines', Schema::object([
+				'id' => Schema::int('ID'),
+				'kind' => Schema::string('Kind', ['a', 'b']),
+				'kinds' => Schema::array(Schema::string('Kind', ['a', 'b']), 'Kinds'),
+				'day' => Schema::date('Day'),
+				'lines' => Schema::array(Schema::object(['name' => Schema::string('Name'), 'price' => Schema::decimal('Price')], ['name']), 'Lines'),
+				'settings' => ['type' => 'object', 'description' => 'Free form'],
+			], ['id']), fn (Args $a) => $a->all()),
 			new Tool('fail', 'drafts', 'Fail', 'Always invalid', Schema::object(),
 				fn () => throw new ValidationException(['name' => 'Required'])),
 			new Tool('pdf', 'read', 'Pdf', 'Returns a file', Schema::object(),
@@ -110,7 +118,7 @@ final class McpServerTest extends TestCase {
 
 	public function testToolsListOnlyShowsEnabledGroups(): void {
 		$tools = $this->server()->handle(self::request('tools/list'), 'alice')['body']['result']['tools'];
-		self::assertSame(['echo', 'fail', 'pdf'], array_column($tools, 'name'));
+		self::assertSame(['echo', 'lines', 'fail', 'pdf'], array_column($tools, 'name'));
 		self::assertTrue($tools[0]['annotations']['readOnlyHint']);
 		self::assertSame('object', $tools[0]['inputSchema']['type']);
 
@@ -140,6 +148,38 @@ final class McpServerTest extends TestCase {
 		$error = json_decode($result['body']['result']['content'][0]['text'], true);
 		self::assertSame('validation', $error['error']);
 		self::assertArrayHasKey('companyId', $error['fields']);
+	}
+
+	/** A misspelled or missing key must not be ignored: the call would succeed with other data than meant. */
+	public function testArgumentsAreCheckedAgainstTheSchema(): void {
+		$call = function (array $arguments): array {
+			$result = $this->server()->handle(self::request('tools/call', ['name' => 'lines', 'arguments' => $arguments]), 'alice')['body']['result'];
+			return [$result['isError'], json_decode($result['content'][0]['text'], true)];
+		};
+		[$error, $body] = $call(['ID' => 5, 'lines' => [['name' => 'A'], ['prize' => 3], 'x']]);
+		self::assertTrue($error);
+		self::assertSame('validation', $body['error']);
+		self::assertSame([
+			'id' => 'Required',
+			'ID' => 'Unknown field. Allowed: id, kind, kinds, day, lines, settings',
+			'lines.1.name' => 'Required',
+			'lines.1.prize' => 'Unknown field. Allowed: name, price',
+			'lines.2' => 'Must be an object',
+		], $body['fields']);
+		self::assertSame(['id' => 'Required'], $call(['id' => null])[1]['fields']);
+
+		self::assertSame([
+			'kind' => 'Invalid value. Allowed: a, b',
+			'kinds.1' => 'Invalid value. Allowed: a, b',
+			'day' => 'Invalid date. Expected: YYYY-MM-DD',
+			'lines' => 'Must be a list',
+		], $call(['id' => 5, 'kind' => 'c', 'kinds' => ['a', 'A'], 'day' => '24.12.2026', 'lines' => 'x'])[1]['fields']);
+		$empty = ['id' => 5, 'kind' => '', 'kinds' => null, 'day' => ''];
+		self::assertSame([false, $empty], $call($empty));
+
+		$valid = ['id' => 5, 'kind' => 'a', 'kinds' => ['a', 'b'], 'day' => '2026-12-24', 'lines' => [['name' => 'A', 'price' => '1.5'], ['name' => 'B', 'price' => null]], 'settings' => ['any' => ['thing' => 1]]];
+		self::assertSame([false, $valid], $call($valid));
+		self::assertSame([false, ['id' => 5]], $call(['id' => 5]));
 	}
 
 	public function testDomainErrorsBecomeToolErrors(): void {

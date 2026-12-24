@@ -13,6 +13,7 @@ use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\BankEntry;
 use OCA\Faktura\Db\BankEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\CompanyUserMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\FixedCost;
@@ -68,7 +69,8 @@ class FixedCostService {
 	private const MAX_CATCH_UP = 12;
 	/** A receipt or debit may come this many days before the due day */
 	private const EARLY_DAYS = 45;
-	/** A debit belongs to the period whose due day is at most this far away */
+	private const PAUSED = 'Paused: the user who saved this fixed cost is no longer a member of the company.';
+	/** A debit or receipt belongs to the period whose due day is at most this far away */
 	private const DEBIT_DAYS = 25;
 	/** Day of the month for the "receipts missing" reminder, before the VAT return deadline */
 	private const DIGEST_DAY = ['AT' => 8, 'DE' => 3];
@@ -91,6 +93,7 @@ class FixedCostService {
 		private LoggerInterface $logger,
 		private VehicleService $vehicles,
 		private CountryRegistry $countries,
+		private CompanyUserMapper $memberships,
 	) {
 	}
 
@@ -130,16 +133,20 @@ class FixedCostService {
 	public function update(string $userId, int $companyId, int $id, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $id, $input): array {
+			// The same order as the job, so they wait for each other instead of blocking
+			$this->audit->lock($companyId);
 			/** @var FixedCost $fc */
 			$fc = $this->fixedCosts->findInCompany($companyId, $id);
-			$this->apply($fc, $input);
+			$skipped = $this->apply($fc, $input);
 			// The user who last saved it creates and books the expenses
 			$fc->setRunAs($userId);
-			$fc->setLastError(null);
+			if ($fc->getActive()) {
+				$fc->setLastError(null);
+			}
 			$fc->setUpdatedAt($this->time->getTime());
 			$fc = $this->fixedCosts->update($fc);
 			$this->audit->record($companyId, $userId, 'fixed_cost', $id, 'update', ['name' => $fc->getName(), 'gross' => $fc->getGrossTotal()]);
-			return $this->present($fc);
+			return ['skipped' => $skipped] + $this->present($fc);
 		}, $this->db);
 	}
 
@@ -147,6 +154,7 @@ class FixedCostService {
 	public function delete(string $userId, int $companyId, int $id): void {
 		$this->access->requireEditor($userId, $companyId);
 		$this->atomic(function () use ($userId, $companyId, $id): void {
+			$this->audit->lock($companyId);
 			/** @var FixedCost $fc */
 			$fc = $this->fixedCosts->findInCompany($companyId, $id);
 			$this->fixedCosts->delete($fc);
@@ -186,15 +194,21 @@ class FixedCostService {
 	 * @return array{created: int, booked: int}
 	 */
 	public function runDue(?DateTimeImmutable $today = null, ?int $companyId = null): array {
-		$today ??= new DateTimeImmutable('@' . $this->time->getTime());
+		$today ??= new DateTimeImmutable(LocalDate::today($this->time));
 		$day = $today->format('Y-m-d');
 		$created = 0;
 		foreach ($this->fixedCosts->findDue($day, $companyId) as $fc) {
-			for ($i = 0; $i < self::MAX_CATCH_UP; $i++) {
-				if ($this->createNext($fc->getCompanyId(), (int)$fc->getId(), $day) === null) {
-					break;
+			try {
+				for ($i = 0; $i < self::MAX_CATCH_UP; $i++) {
+					if ($this->createNext($fc->getCompanyId(), (int)$fc->getId(), $day) === null) {
+						break;
+					}
+					$created++;
 				}
-				$created++;
+			} catch (\Throwable $e) {
+				// One broken fixed cost must not stop the others; the next run tries it again
+				$this->logger->error('Fixed costs: could not create a draft', ['exception' => $e, 'fixedCost' => $fc->getId()]);
+				$this->fail($fc->getCompanyId(), (int)$fc->getId(), 'The draft of the due period could not be created. It is tried again every hour; details are in the Nextcloud log.', false);
 			}
 		}
 		$booked = 0;
@@ -215,26 +229,27 @@ class FixedCostService {
 	 */
 	private function createNext(int $companyId, int $id, string $until): ?Expense {
 		try {
+			// Before the transaction: attachReceipt() has one open, which an exception inside would spoil
+			$this->access->requireEditor($this->fixedCosts->findInCompany($companyId, $id)->getRunAs(), $companyId);
 			return $this->atomic(function () use ($companyId, $id, $until): ?Expense {
+				$this->audit->lock($companyId);
 				/** @var FixedCost $fc */
 				$fc = $this->fixedCosts->findInCompany($companyId, $id);
-				$next = $fc->getNextDate() !== null ? substr($fc->getNextDate(), 0, 10) : null;
+				$next = $fc->upcoming();
 				if (!$fc->getActive() || $next === null || $next > $until) {
 					return null;
 				}
-				$this->access->requireEditor($fc->getRunAs(), $companyId);
 				$expense = $this->createPeriod($fc, $next);
 				$start = new DateTimeImmutable(substr($fc->getStartDate(), 0, 10));
 				$following = Schedule::next($start, $fc->getFrequency(), new DateTimeImmutable($next))->format('Y-m-d');
-				$end = $fc->getEndDate() !== null ? substr($fc->getEndDate(), 0, 10) : null;
-				$fc->setNextDate($end !== null && $following > $end ? null : $following);
+				$fc->setNextDate($following);
 				$fc->setLastRunAt($this->time->getTime());
 				$fc->setLastError(null);
 				$this->fixedCosts->update($fc);
 				return $expense;
 			}, $this->db);
 		} catch (ForbiddenException|DoesNotExistException) {
-			$this->fail($companyId, $id, 'Paused: the user who saved this fixed cost is no longer a member of the company.', true);
+			$this->fail($companyId, $id, self::PAUSED, true);
 			return null;
 		}
 	}
@@ -279,7 +294,18 @@ class FixedCostService {
 		try {
 			$this->expenseService->book($userId, $companyId, (int)$expense->getId());
 			return true;
-		} catch (FinalizationException|ValidationException|ForbiddenException $e) {
+		} catch (\Throwable $e) {
+			try {
+				if ($this->expenses->findInCompany($companyId, (int)$expense->getId())->getStatus() !== 'draft') {
+					// Booked by somebody else at the same moment: nothing to check
+					return false;
+				}
+			} catch (DoesNotExistException) {
+				return false;
+			}
+			if (!$e instanceof FinalizationException && !$e instanceof ValidationException && !$e instanceof ForbiddenException) {
+				$this->logger->error('Fixed costs: could not book a draft', ['exception' => $e, 'expense' => $expense->getId()]);
+			}
 			$this->setState($expense, self::STATE_REVIEW);
 			$this->notify($userId, 'fixed_cost_review', 'fixed_cost_expense', (string)$expense->getId(), [
 				'name' => $fc?->getName() ?? $expense->getSupplierName(), 'reason' => 'book_failed', 'company' => $companyId, 'expense' => $expense->getId(),
@@ -318,51 +344,64 @@ class FixedCostService {
 			return null;
 		}
 		$issueDate = is_string($suggestion['issueDate'] ?? null) ? $suggestion['issueDate'] : null;
-		$today = date('Y-m-d', $this->time->getTime());
-		$expense = $this->openPeriod($fc, $issueDate ?? $today, $today);
-		if ($expense === null) {
+		$today = LocalDate::today($this->time);
+		// One transaction with the lock first: two receipts at once must not take the same draft
+		$attached = $this->atomic(function () use ($userId, $companyId, $fc, $suggestion, $issueDate, $today, $total, $path, $note): ?array {
+			$this->audit->lock($companyId);
+			if (in_array('credit_note', $suggestion['warnings'] ?? [], true) || $this->isSecondCopy($fc, $suggestion['invoiceNumber'] ?? null, $issueDate)) {
+				// Must not take the place of the invoice of another period
+				return null;
+			}
+			$expense = $this->openPeriod($fc, $issueDate ?? $today, $today);
+			if ($expense === null) {
+				return null;
+			}
+			// The template's lines stay; a variable amount replaces the amount of its single line
+			$input = $this->expenseInput($fc, $expense, $this->expenseService->get($userId, $companyId, (int)$expense->getId())['lines']);
+			$reasons = self::doubts($fc, $suggestion ?? []);
+			$previous = $this->previousGross($fc, (int)$expense->getId());
+			if ($total === null) {
+				$reasons[] = 'amount_unknown';
+			} elseif ($total !== $expense->getGrossTotal()) {
+				if ($fc->getVariableAmount() && count($input['lines']) === 1) {
+					$input['lines'][0]['amount'] = ScaledDecimal::toString($total * 10000);
+					$input['amountsAreGross'] = true;
+				} else {
+					$reasons[] = 'amount_differs';
+				}
+			}
+			if ($issueDate === null) {
+				$reasons[] = 'date_unknown';
+			} elseif ($this->isTaken($fc, $expense, $issueDate)) {
+				$reasons[] = 'period_taken';
+			}
+			$input['filePath'] = $path;
+			$input['receiptDate'] = $issueDate;
+			$input['receiptNumber'] = is_string($suggestion['invoiceNumber'] ?? null) ? mb_substr($suggestion['invoiceNumber'], 0, 64) : null;
+			if ($input['receiptNumber'] === null) {
+				// Without a number nobody can tell a second copy of the same invoice
+				$reasons[] = 'number_unknown';
+			}
+			$input['supplierVatId'] = $input['supplierVatId'] ?? ($suggestion['supplierVatId'] ?? null);
+			if ($note !== null && $note !== '') {
+				$input['note'] = mb_substr(trim(($input['note'] ?? '') . "\n" . $note), 0, 4000);
+			}
+			try {
+				$expense = $this->expenseService->update($userId, $companyId, (int)$expense->getId(), $input);
+			} catch (ValidationException) {
+				// Keep the receipt at least: attach it without the receipt's data
+				$input['receiptDate'] = $input['receiptNumber'] = null;
+				$expense = $this->expenseService->update($userId, $companyId, (int)$expense->getId(), $input);
+				$reasons[] = 'date_unknown';
+			}
+			return [$this->setState($expense, $reasons === [] ? self::STATE_READY : self::STATE_REVIEW), $reasons, $previous];
+		}, $this->db);
+		if ($attached === null) {
 			return null;
 		}
-
-		// The template's lines stay; a variable amount replaces the amount of its single line
-		$input = $this->expenseInput($fc, $expense, $this->expenseService->get($userId, $companyId, (int)$expense->getId())['lines']);
-		$reasons = [];
-		$previous = $this->previousGross($fc, (int)$expense->getId());
-		if ($total === null) {
-			$reasons[] = 'amount_unknown';
-		} elseif ($total !== $expense->getGrossTotal()) {
-			if ($fc->getVariableAmount() && count($input['lines']) === 1) {
-				$input['lines'][0]['amount'] = ScaledDecimal::toString($total * 10000);
-				$input['amountsAreGross'] = true;
-			} else {
-				$reasons[] = 'amount_differs';
-			}
-		}
-		if ($issueDate === null) {
-			$reasons[] = 'date_unknown';
-		}
-		foreach (['duplicate', 'own_invoice'] as $warning) {
-			if (in_array($warning, $suggestion['warnings'] ?? [], true)) {
-				$reasons[] = $warning;
-			}
-		}
-		$input['filePath'] = $path;
-		$input['receiptDate'] = $issueDate;
-		$input['receiptNumber'] = is_string($suggestion['invoiceNumber'] ?? null) ? mb_substr($suggestion['invoiceNumber'], 0, 64) : null;
-		$input['supplierVatId'] = $input['supplierVatId'] ?? ($suggestion['supplierVatId'] ?? null);
-		if ($note !== null && $note !== '') {
-			$input['note'] = mb_substr(trim(($input['note'] ?? '') . "\n" . $note), 0, 4000);
-		}
-		try {
-			$expense = $this->expenseService->update($userId, $companyId, (int)$expense->getId(), $input);
-		} catch (ValidationException) {
-			// Keep the receipt at least: attach it without the receipt's data
-			$input['receiptDate'] = $input['receiptNumber'] = null;
-			$expense = $this->expenseService->update($userId, $companyId, (int)$expense->getId(), $input);
-			$reasons[] = 'date_unknown';
-		}
-		$state = $reasons === [] ? self::STATE_READY : self::STATE_REVIEW;
-		$expense = $this->setState($expense, $state);
+		/** @var Expense $expense */
+		[$expense, $reasons, $previous] = $attached;
+		$state = (string)$expense->getFixedCostState();
 
 		$params = ['name' => $fc->getName(), 'company' => $companyId, 'expense' => $expense->getId(), 'amount' => $total, 'expected' => $fc->getGrossTotal()];
 		if ($state === self::STATE_REVIEW) {
@@ -373,15 +412,80 @@ class FixedCostService {
 		}
 		$booked = false;
 		if ($state === self::STATE_READY && $expense->getPaidOn() !== null && substr($expense->getPaidOn(), 0, 10) <= $today) {
-			$booked = $this->tryBook($expense, $userId);
+			$this->tryBook($expense, $userId);
 			$expense = $this->expenses->findInCompany($companyId, (int)$expense->getId());
+			$booked = $expense->getStatus() === 'booked';
 		}
 		return ['expense' => $expense, 'fixedCost' => $fc->getName(), 'booked' => $booked, 'state' => (string)$expense->getFixedCostState(), 'reasons' => $reasons];
 	}
 
+	/** The same receipt again; the number alone does not tell, some suppliers print the contract number there. */
+	private function isSecondCopy(FixedCost $fc, mixed $number, ?string $issueDate): bool {
+		if (!is_string($number) || $number === '' || $issueDate === null) {
+			return false;
+		}
+		foreach ($this->expenses->findByFixedCost($fc->getCompanyId(), (int)$fc->getId()) as $e) {
+			if ($e->getReceiptNumber() === mb_substr($number, 0, 64) && substr((string)$e->getReceiptDate(), 0, 10) === $issueDate) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Whether a period closer to the date has its receipt already, e.g.
+	 * because this is a corrected invoice. Not if the supplier always writes
+	 * the invoices that long before or after the due day.
+	 */
+	private function isTaken(FixedCost $fc, Expense $chosen, string $date): bool {
+		$offset = static fn (string $day, ?string $due): int
+			=> (int)(new DateTimeImmutable(substr((string)$due, 0, 10)))->diff(new DateTimeImmutable(substr($day, 0, 10)))->format('%r%a');
+		$new = $offset($date, $chosen->getFixedCostDue());
+		foreach ($this->expenses->findByFixedCost($fc->getCompanyId(), (int)$fc->getId()) as $e) {
+			if ($e->getFileId() !== null && $e->getFixedCostDue() !== null && $e->getReversesId() === null
+				&& abs($offset($date, $e->getFixedCostDue())) < abs($new)
+				&& ($e->getReceiptDate() === null || abs($offset($e->getReceiptDate(), $e->getFixedCostDue()) - $new) > 7)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Why a person has to look at the receipt before it is booked: every
+	 * warning of the reader, and VAT rates the template does not have.
+	 *
+	 * @param array<string, mixed> $suggestion
+	 * @return list<string>
+	 */
+	private static function doubts(FixedCost $fc, array $suggestion): array {
+		$rates = static fn (array $lines): array => array_values(array_unique(array_map(static fn (array $l): float => (float)($l['vatRate'] ?? 0), $lines)));
+		$expected = $rates($fc->lines());
+		$found = $rates($suggestion['lines'] ?? []);
+		$warnings = $suggestion['warnings'] ?? [];
+		// "no_total" is reported as amount_unknown
+		$known = ['guessed', 'learned', 'no_total'];
+		if (count($expected) > 1) {
+			$known[] = 'several_rates';
+		}
+		$reasons = array_values(array_diff($warnings, $known));
+		if (in_array('guessed', $warnings, true)) {
+			// 0 only says that no rate was recognised
+			$found = array_values(array_filter($found));
+		}
+		sort($expected);
+		sort($found);
+		// A template without VAT claims none back, whatever the receipt says
+		if ($reasons === [] && $found !== [] && array_filter($expected) !== [] && $found !== $expected) {
+			$reasons[] = 'vat_differs';
+		}
+		return $reasons;
+	}
+
 	/**
 	 * The open draft without a receipt closest to $date; when there is none,
-	 * the next period's draft is created early, if it is due soon.
+	 * the next period's draft is created early, if it is due soon. Null when
+	 * the receipt is too far from every period, e.g. an invoice of last year.
 	 */
 	private function openPeriod(FixedCost $fc, string $date, string $today): ?Expense {
 		$best = null;
@@ -391,15 +495,16 @@ class FixedCostService {
 				continue;
 			}
 			$distance = self::days($date, $e->getFixedCostDue());
-			if ($distance < $bestDistance) {
+			if ($distance <= self::DEBIT_DAYS && $distance < $bestDistance) {
 				[$best, $bestDistance] = [$e, $distance];
 			}
 		}
 		if ($best !== null) {
 			return $best;
 		}
-		$next = $fc->getNextDate() !== null ? substr($fc->getNextDate(), 0, 10) : null;
-		if ($next === null || ($next > $today && self::days($today, $next) > self::EARLY_DAYS)) {
+		// Read again: another receipt may have opened a period meanwhile
+		$next = $this->fixedCosts->findInCompany($fc->getCompanyId(), (int)$fc->getId())->upcoming();
+		if ($next === null || self::days($date, $next) > self::DEBIT_DAYS || ($next > $today && self::days($today, $next) > self::EARLY_DAYS)) {
 			return null;
 		}
 		return $this->createNext($fc->getCompanyId(), (int)$fc->getId(), $next);
@@ -477,7 +582,7 @@ class FixedCostService {
 			}
 		}
 		if ($best === null) {
-			$next = $fc->getNextDate() !== null ? substr($fc->getNextDate(), 0, 10) : null;
+			$next = $fc->upcoming();
 			if ($next === null || self::days($date, $next) > self::DEBIT_DAYS) {
 				return false;
 			}
@@ -545,7 +650,7 @@ class FixedCostService {
 	 */
 	public function suggestions(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
-		$since = date('Y-m-d', $this->time->getTime() - 400 * 86400);
+		$since = LocalDate::ofTimestamp($this->time->getTime() - 400 * 86400);
 		$active = $this->fixedCosts->findAllInCompany($companyId);
 		$rows = [];
 		foreach ($this->expenses->search($companyId, null, null, 1000) as $e) {
@@ -606,32 +711,37 @@ class FixedCostService {
 	// ------------------------------------------------------------------
 	// Reminders
 
-	/** Contract end: renews terms and reminds 30 and 7 days before the last day to cancel. */
+	/** Reminds 30 and 7 days before the last day to cancel. */
 	private function contractReminders(DateTimeImmutable $today, ?int $companyId): void {
 		foreach ($this->fixedCosts->findWithContract($companyId) as $fc) {
-			$end = Contract::currentEnd($fc->getContractEnd(), $fc->getRenewalMonths(), $today);
-			$changed = false;
-			if ($end !== null && $end !== substr((string)$fc->getContractEnd(), 0, 10)) {
-				$fc->setContractEnd($end);
-				$changed = true;
+			try {
+				$this->contractReminder($fc, $today);
+			} catch (\Throwable $e) {
+				$this->logger->error('Fixed costs: contract reminder failed', ['exception' => $e, 'fixedCost' => $fc->getId()]);
 			}
-			$cancelBy = Contract::cancelBy($end, $fc->getNoticeValue(), $fc->getNoticeUnit());
-			$due = Contract::dueReminder($cancelBy, $today);
-			if ($due !== null) {
-				$marker = $cancelBy . ':' . $due;
-				[$lastDate, $lastDays] = array_pad(explode(':', (string)$fc->getNoticeReminded()), 2, '');
-				// A reminder per step; the 30-day one is skipped when the 7-day one is due already
-				if ($lastDate !== $cancelBy || (int)$lastDays > $due) {
-					$this->notify($fc->getRunAs(), 'fixed_cost_notice', 'fixed_cost_contract', $fc->getId() . '-' . $marker, [
-						'name' => $fc->getName(), 'company' => $fc->getCompanyId(), 'cancelBy' => $cancelBy, 'end' => $end, 'id' => $fc->getId(),
-					]);
-					$fc->setNoticeReminded($marker);
-					$changed = true;
-				}
-			}
-			if ($changed) {
-				$this->fixedCosts->update($fc);
-			}
+		}
+	}
+
+	/**
+	 * The stored contract end stays the agreed one; renewals are counted from
+	 * it, so a term ending on the 31st does not move to the 28th.
+	 */
+	private function contractReminder(FixedCost $fc, DateTimeImmutable $today): void {
+		$end = Contract::currentEnd($fc->getContractEnd(), $fc->getRenewalMonths(), $today);
+		$cancelBy = Contract::cancelBy($end, $fc->getNoticeValue(), $fc->getNoticeUnit());
+		$due = Contract::dueReminder($cancelBy, $today);
+		if ($due === null) {
+			return;
+		}
+		$marker = $cancelBy . ':' . $due;
+		[$lastDate, $lastDays] = array_pad(explode(':', (string)$fc->getNoticeReminded()), 2, '');
+		// A reminder per step; the 30-day one is skipped when the 7-day one is due already
+		if ($lastDate !== $cancelBy || (int)$lastDays > $due) {
+			$this->notify($fc->getRunAs(), 'fixed_cost_notice', 'fixed_cost_contract', $fc->getId() . '-' . $marker, [
+				'name' => $fc->getName(), 'company' => $fc->getCompanyId(), 'cancelBy' => $cancelBy, 'end' => $end, 'id' => $fc->getId(),
+			]);
+			$fc->setNoticeReminded($marker);
+			$this->fixedCosts->update($fc);
 		}
 	}
 
@@ -670,9 +780,13 @@ class FixedCostService {
 	// ------------------------------------------------------------------
 	// Helpers
 
-	/** @param array<string, mixed> $input */
-	private function apply(FixedCost $fc, array $input): void {
+	/**
+	 * @param array<string, mixed> $input
+	 * @return array{from: string, to: string}|null days no expense is created for
+	 */
+	private function apply(FixedCost $fc, array $input): ?array {
 		$v = new Validator($input);
+		$wasActive = (bool)$fc->getActive();
 		$fc->setSupplierName((string)$v->string('supplierName', true, 255));
 		$fc->setName((string)($v->string('name', false, 255) ?? $fc->getSupplierName()));
 		$fc->setSupplierVatId($v->string('supplierVatId', false, 32));
@@ -702,11 +816,17 @@ class FixedCostService {
 		$fc->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
 		$fc->setVariableAmount($v->bool('variableAmount', false));
 		$fc->setAmountsAreGross($v->bool('amountsAreGross', true));
-		$fc->setContractEnd(self::date($v, 'contractEnd', false));
 		$notice = $v->int('noticeValue', 0, 999);
 		$fc->setNoticeValue($notice);
 		$fc->setNoticeUnit($notice !== null ? $v->oneOf('noticeUnit', Contract::NOTICE_UNITS, 'months') : null);
-		$fc->setRenewalMonths($v->int('renewalMonths', 0, 120));
+		// The form shows the renewed end; saving it unchanged must not replace the agreed one
+		$contractEnd = self::date($v, 'contractEnd', false);
+		$today = LocalDate::today($this->time);
+		$renewal = $v->int('renewalMonths', 0, 120);
+		if ($contractEnd === null || $renewal !== $fc->getRenewalMonths() || $contractEnd !== Contract::currentEnd($fc->getContractEnd(), $renewal, new DateTimeImmutable($today))) {
+			$fc->setContractEnd($contractEnd);
+		}
+		$fc->setRenewalMonths($renewal);
 		$fc->setNote($v->string('note', false, 4000));
 		$fc->setActive($v->bool('active', $fc->getId() === null ? true : (bool)$fc->getActive()));
 
@@ -763,41 +883,29 @@ class FixedCostService {
 		$fc->setLineItems(json_encode($lines, JSON_THROW_ON_ERROR));
 		$fc->setGrossTotal($gross);
 
-		$scheduleChanged = $fc->getId() === null || $fc->getFrequency() !== $frequency || substr($fc->getStartDate(), 0, 10) !== $start;
+		$day = static fn (?string $date): ?string => $date !== null ? substr($date, 0, 10) : null;
+		// A receipt that came early has opened its period before the due day
+		$last = $fc->getLastRunAt() !== null ? LocalDate::ofTimestamp($fc->getLastRunAt()) : null;
+		foreach ($fc->getId() === null ? [] : $this->expenses->findByFixedCost($fc->getCompanyId(), (int)$fc->getId()) as $e) {
+			$last = max($last, $day($e->getFixedCostDue()));
+		}
+		$old = $fc->getId() === null ? null : [
+			'start' => (string)$day($fc->getStartDate()), 'frequency' => $fc->getFrequency(), 'end' => $day($fc->getEndDate()),
+			'next' => $day($fc->getNextDate()), 'last' => $last,
+		];
+		// Paused by the job (its user had left): nobody meant to leave out what became due
+		$resumed = $old !== null && !$wasActive && (bool)$fc->getActive() && $fc->getLastError() !== self::PAUSED;
+		['start' => $start, 'next' => $next, 'skipped' => $skipped] = Schedule::goOn($old, (string)$start, $frequency, $end, $resumed, $today);
 		$fc->setFrequency($frequency);
-		$fc->setStartDate((string)$start);
+		$fc->setStartDate($start);
 		$fc->setEndDate($end);
-		if ($scheduleChanged) {
-			// The first draft is the one of the start date
-			$fc->setNextDate($start);
-		}
-		$next = $fc->getNextDate();
-		if ($next !== null && $end !== null && substr($next, 0, 10) > $end) {
-			$fc->setNextDate(null);
-		} elseif ($next === null && !$scheduleChanged && $end === null) {
-			// The end date was removed: continue after the last period
-			$fc->setNextDate($this->resumeDate($fc));
-		}
-	}
-
-	/** Next due day after the latest draft of the fixed cost (or the start). */
-	private function resumeDate(FixedCost $fc): ?string {
-		if ($fc->getId() === null) {
-			return substr($fc->getStartDate(), 0, 10);
-		}
-		$last = null;
-		foreach ($this->expenses->findByFixedCost($fc->getCompanyId(), (int)$fc->getId()) as $e) {
-			$last = $e->getFixedCostDue() ?? $last;
-		}
-		if ($last === null) {
-			return substr($fc->getStartDate(), 0, 10);
-		}
-		return Schedule::next(new DateTimeImmutable(substr($fc->getStartDate(), 0, 10)), $fc->getFrequency(), new DateTimeImmutable(substr($last, 0, 10)))->format('Y-m-d');
+		$fc->setNextDate($next);
+		return $skipped;
 	}
 
 	/** @return array<string, mixed> */
 	private function present(FixedCost $fc): array {
-		$today = new DateTimeImmutable('@' . $this->time->getTime());
+		$today = new DateTimeImmutable(LocalDate::today($this->time));
 		$data = $fc->jsonSerialize();
 		$end = Contract::currentEnd($fc->getContractEnd(), $fc->getRenewalMonths(), $today);
 		$data['contractEnd'] = $end;
@@ -834,13 +942,24 @@ class FixedCostService {
 
 	private function fail(int $companyId, int $id, string $message, bool $pause): void {
 		try {
-			/** @var FixedCost $fc */
-			$fc = $this->fixedCosts->findInCompany($companyId, $id);
-			$fc->setLastError(mb_substr($message, 0, 1000));
-			if ($pause) {
-				$fc->setActive(false);
+			[$fc, $known] = $this->atomic(function () use ($companyId, $id, $message, $pause): array {
+				$this->audit->lock($companyId);
+				/** @var FixedCost $fc */
+				$fc = $this->fixedCosts->findInCompany($companyId, $id);
+				$known = $fc->getLastError() === $message;
+				$fc->setLastError($message);
+				if ($pause) {
+					$fc->setActive(false);
+				}
+				$this->fixedCosts->update($fc);
+				return [$fc, $known];
+			}, $this->db);
+			// Once per failure, not at every run
+			foreach ($known ? [] : $this->memberships->findByCompany($companyId) as $member) {
+				if ($member->getRole() !== CompanyAccess::ROLE_VIEWER) {
+					$this->notify($member->getUserId(), 'fixed_cost_failed', 'fixed_cost', (string)$id, ['name' => $fc->getName(), 'company' => $companyId, 'paused' => $pause]);
+				}
 			}
-			$this->fixedCosts->update($fc);
 		} catch (DoesNotExistException) {
 		}
 	}

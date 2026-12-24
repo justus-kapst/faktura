@@ -60,7 +60,7 @@ class ArticleService {
 	public function vatRates(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
 		$company = $this->companies->find($companyId);
-		return $this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable('@' . $this->time->getTime()));
+		return $this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable(LocalDate::today($this->time)));
 	}
 
 	/** @return list<string> see CountryModule::getKnownVatRates() */

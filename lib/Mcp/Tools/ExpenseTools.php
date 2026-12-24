@@ -47,7 +47,7 @@ class ExpenseTools implements ToolProvider {
 				'Creates an expense as draft. Book it with book_expense.', self::schema(true),
 				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->create($u, $a->companyId(), $a->input())->getId())),
 			new Tool('update_expense', 'expenses', 'Update expense',
-				'Changes a draft expense. Header fields not given stay; "lines" replaces all lines and is required.', self::schema(false),
+				'Changes a draft expense. Only the given fields change; "lines", if given, replaces all lines.', self::schema(false),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();
 					$id = $a->int('id');
@@ -66,7 +66,7 @@ class ExpenseTools implements ToolProvider {
 				}, destructive: true),
 			new Tool('reverse_expense', 'expenses', 'Reverse expense',
 				'Reverses a booked expense with a counter-entry.',
-				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today'), 'reason' => Schema::string('Why it is reversed; required for a cash expense that is in the cash book')], ['id']),
+				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today; for a cash expense in the cash book the first possible day while its month is open. Not before the receipt date or the payment date ("reversibleFrom" of get_expense) and not in the future. The VAT return counts the reversal on this day, or on the receipt date if that is still to come'), 'reason' => Schema::string('Why it is reversed; required for a cash expense that is in the cash book')], ['id']),
 				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->reverse($u, $a->companyId(), $a->int('id'), $a->optString('date'), $a->optString('reason'))->getId()),
 				destructive: true),
 			new Tool('delete_expense', 'expenses', 'Delete expense', 'Deletes a draft expense.', $id,
@@ -105,7 +105,7 @@ class ExpenseTools implements ToolProvider {
 			'vehicle' => Schema::string('Licence plate of the vehicle the cost belongs to, from list_vehicles. Set it for vehicle costs (fuel, repair, washing); ask when unknown.'),
 		], ['category', 'amount']);
 		$properties = [
-			'supplierName' => Schema::string('Supplier'),
+			'supplierName' => Schema::string('Supplier; needed for booking'),
 			'supplierVatId' => Schema::string('Supplier VAT ID'),
 			'supplierCountry' => Schema::string('Supplier country (ISO code)'),
 			'receiptNumber' => Schema::string('Number of the receipt'),
@@ -115,10 +115,10 @@ class ExpenseTools implements ToolProvider {
 			'note' => Schema::string('Note'),
 			'amountsAreGross' => Schema::bool('Line amounts include VAT, default true'),
 			'filePath' => Schema::string('Receipt file in Nextcloud Files'),
-			'lines' => Schema::array($line, 'Lines'),
+			'lines' => Schema::array($line, $create ? 'Lines' : 'Lines; replaces all existing lines'),
 		];
 		return $create
-			? Schema::company($properties, ['supplierName', 'lines'])
-			: Schema::company(['id' => Schema::int('ID of the draft expense')] + $properties, ['id', 'lines']);
+			? Schema::company($properties, ['lines'])
+			: Schema::company(['id' => Schema::int('ID of the draft expense')] + $properties, ['id']);
 	}
 }

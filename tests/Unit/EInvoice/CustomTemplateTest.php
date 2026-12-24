@@ -15,7 +15,7 @@ final class CustomTemplateTest extends TestCase {
 	private InvoicePdfRenderer $renderer;
 
 	protected function setUp(): void {
-		$this->renderer = new InvoicePdfRenderer(sys_get_temp_dir() . '/faktura-test-fonts');
+		$this->renderer = new InvoicePdfRenderer(sys_get_temp_dir() . '/faktura-test-fonts', InvoiceFixtures::countries());
 	}
 
 	public function testExtendsBaseAndOverridesBlocks(): void {

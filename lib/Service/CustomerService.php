@@ -65,7 +65,7 @@ class CustomerService {
 		$now = $this->time->getTime();
 		$customer->setCreatedAt($now);
 		$customer->setUpdatedAt($now);
-		$today = new DateTimeImmutable('@' . $now);
+		$today = new DateTimeImmutable(LocalDate::today($this->time));
 		if ($customer->getCustomerNumber() === '') {
 			$this->numbers->prepare($companyId, NumberRangeService::TYPE_CUSTOMER, $today);
 		}

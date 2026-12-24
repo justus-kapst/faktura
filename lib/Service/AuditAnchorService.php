@@ -74,8 +74,11 @@ class AuditAnchorService {
 			$archiveError = $e->getMessage() ?: $e::class;
 		}
 		foreach ($files as $file) {
-			$count++;
 			$data = json_decode($file->getContent(), true);
+			if (!self::belongsTo($data, $companyId)) {
+				continue;
+			}
+			$count++;
 			if (!is_array($data) || !isset($data['entry_id'], $data['hash'])) {
 				$mismatches[] = $file->getName() . ': unreadable';
 				continue;
@@ -91,31 +94,50 @@ class AuditAnchorService {
 	}
 
 	private function lastAnchoredId(int $companyId): int {
-		$max = 0;
+		$files = [];
 		foreach ($this->anchorFiles($companyId) as $file) {
 			if (preg_match('/^audit-\d{4}-\d{2}-\d{2}-(\d+)/', $file->getName(), $m) === 1) {
-				$max = max($max, (int)$m[1]);
+				$files[(int)$m[1]] = $file;
 			}
 		}
-		return $max;
+		// Newest first: normally only one file is read
+		krsort($files);
+		foreach ($files as $entryId => $file) {
+			if (self::belongsTo(json_decode($file->getContent(), true), $companyId)) {
+				return $entryId;
+			}
+		}
+		return 0;
 	}
 
-	/** @return list<File> */
+	/** Two companies may use the same invoice folder; each one checks only its own anchors. */
+	private static function belongsTo(mixed $data, int $companyId): bool {
+		return !is_array($data) || (int)($data['company_id'] ?? $companyId) === $companyId;
+	}
+
+	/** @return list<File> also those stored before the archive was handed to another user */
 	private function anchorFiles(int $companyId): array {
-		$folder = $this->export->kindFolder($companyId, self::KIND);
-		if ($folder === null) {
-			return [];
+		$folders = [$this->export->kindFolder($companyId, self::KIND)];
+		foreach ($this->entries->findByEntity($companyId, 'company', $companyId) as $entry) {
+			// Not from a restored backup: its anchors belong to the original company, and a file must not name users
+			$former = $entry->getAction() === 'archive_user' && $entry->getOrigCompanyId() === null ? (json_decode((string)$entry->getPayload(), true)['from'] ?? null) : null;
+			if (is_string($former) && $former !== '') {
+				$folders[] = $this->export->kindFolder($companyId, self::KIND, $former);
+			}
 		}
 		$files = [];
-		foreach ($folder->getDirectoryListing() as $year) {
-			if ($year instanceof Folder) {
-				foreach ($year->getDirectoryListing() as $node) {
-					if ($node instanceof File && str_starts_with($node->getName(), 'audit-')) {
-						$files[] = $node;
+		foreach (array_filter($folders) as $folder) {
+			foreach ($folder->getDirectoryListing() as $year) {
+				if ($year instanceof Folder) {
+					foreach ($year->getDirectoryListing() as $node) {
+						if ($node instanceof File && str_starts_with($node->getName(), 'audit-')) {
+							// By id: the archive may have come back, or the folder is shared
+							$files[$node->getId()] = $node;
+						}
 					}
 				}
 			}
 		}
-		return $files;
+		return array_values($files);
 	}
 }

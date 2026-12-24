@@ -40,6 +40,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setAmendedFromBic(?string $amendedFromBic)
  * @method ?string getCollectionDate()
  * @method void setCollectionDate(?string $collectionDate)
+ * @method ?string getBookedOn() date "Y-m-d" on which "book as paid" was used for it
+ * @method void setBookedOn(?string $bookedOn)
  * @method ?string getReturnedOn() date "Y-m-d" of the return debit, if any
  * @method void setReturnedOn(?string $returnedOn)
  * @method ?string getReturnReason()
@@ -56,6 +58,7 @@ class SepaRunItem extends Entity implements \JsonSerializable {
 	protected string $prevSequenceState = '';
 	protected ?string $prevLastUsedOn = null;
 	protected ?string $collectionDate = null;
+	protected ?string $bookedOn = null;
 	protected ?string $returnedOn = null;
 	protected ?string $amendedFromReference = null;
 	protected ?string $amendedFromCreditorId = null;
@@ -74,6 +77,7 @@ class SepaRunItem extends Entity implements \JsonSerializable {
 		$this->addType('prevSequenceState', 'string');
 		$this->addType('prevLastUsedOn', 'string');
 		$this->addType('collectionDate', 'string');
+		$this->addType('bookedOn', 'string');
 		$this->addType('returnedOn', 'string');
 		$this->addType('amendedFromReference', 'string');
 		$this->addType('amendedFromCreditorId', 'string');
@@ -92,6 +96,7 @@ class SepaRunItem extends Entity implements \JsonSerializable {
 			'endToEndId' => $this->endToEndId,
 			'sequenceType' => $this->sequenceType,
 			'collectionDate' => $this->collectionDate === null ? null : substr($this->collectionDate, 0, 10),
+			'bookedOn' => $this->bookedOn === null ? null : substr($this->bookedOn, 0, 10),
 			'returnedOn' => $this->returnedOn === null ? null : substr($this->returnedOn, 0, 10),
 			'returnReason' => $this->returnReason,
 		];

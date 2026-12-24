@@ -156,15 +156,24 @@ function formatDate(ymd) {
 }
 
 /** Loads the register of the chosen year */
+let requestId = 0
 async function load() {
+	const id = ++requestId
 	loading.value = true
 	error.value = ''
 	try {
-		register.value = await api.assets.list(props.companyId, year.value)
+		const result = await api.assets.list(props.companyId, year.value)
+		if (id === requestId) {
+			register.value = result
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 

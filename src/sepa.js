@@ -122,3 +122,53 @@ export function returnReasonLabel(code) {
 	}
 	return labels[code] ? `${code} – ${labels[code]}` : code
 }
+
+/**
+ * Days on which the bank collects the invoices of a file: an invoice that
+ * announced a later day is collected on that day.
+ *
+ * @param {object} run direct debit file
+ * @return {{first: string, last: string}} Y-m-d
+ */
+export function collectionDays(run) {
+	const days = run.items.map((i) => i.collectionDate ?? run.collectionDate).sort()
+	return { first: days[0] ?? run.collectionDate, last: days.at(-1) ?? run.collectionDate }
+}
+
+/**
+ * Day on which the bank will collect an invoice. The invoices of a new or
+ * one-off mandate are collected together, on the latest of their days.
+ *
+ * @param {object} item candidate
+ * @param {Array<object>} items all candidates
+ * @param {Array<number>} selected document ids chosen for the file
+ * @return {string} Y-m-d
+ */
+export function collectionDay(item, items, selected) {
+	if (!item.mandate || item.mandate.sequenceType === 'RCUR') {
+		return item.collectionDate
+	}
+	return items
+		.filter((i) => i.mandate?.id === item.mandate.id && !i.blockedReason && selected.includes(i.documentId))
+		.reduce((day, i) => i.collectionDate > day ? i.collectionDate : day, item.collectionDate)
+}
+
+/**
+ * What "Book as paid" does with a file: invoices collected until today are
+ * booked, later ones stay open until the file is booked again.
+ *
+ * @param {object} run direct debit file
+ * @param {string} [today] Y-m-d
+ * @return {{from: string, items: Array<object>, later: boolean}} first day it can be booked, invoices it books now, whether some are left
+ */
+export function nextBooking(run, today = '') {
+	const day = (i) => i.collectionDate ?? run.collectionDate
+	const open = run.items.filter((i) => !i.bookedOn)
+	const kept = open.filter((i) => !i.returnedOn)
+	return {
+		// All returned: booking closes the file
+		from: collectionDays({ ...run, items: kept.length ? kept : open }).first,
+		items: kept.filter((i) => day(i) <= today),
+		later: open.some((i) => day(i) > today),
+	}
+}

@@ -37,12 +37,15 @@ the expense of each period.
    in supplier name, file name, mail sender and subject and the PDF text;
    when two fixed costs fit, the amount decides, and when that does not
    settle it, none is taken). It is attached to the waiting draft of the
-   period closest to the invoice date; if there is none yet, the draft of
-   the coming period is created early (up to 45 days ahead).
+   period closest to the invoice date, at most 25 days from its due date;
+   if there is none yet, the draft of the coming period is created early. A
+   receipt further away, a credit note and a second copy of the same receipt
+   become ordinary drafts.
    - **Amount fits** (and the invoice date could be read): the expense is
      booked at once – or on its due date, if that is still ahead.
-   - **Amount differs, or amount or date unreadable, or a possible
-     duplicate**: it stays a draft marked "Please check", and a
+   - **Any doubt** (amount differs; amount, date or receipt number
+     unreadable; several totals; another VAT rate, unless the fixed cost has
+     none; foreign currency; reverse charge; possible duplicate): it stays a draft marked "Please check", and a
      notification says why. If the price has changed for good, change the
      fixed cost too.
    - **Amount varies**: the invoice's amount is taken; a notification
@@ -62,7 +65,17 @@ the expense of each period.
      15th, DE: 3rd for the 10th), the users hear how many fixed-cost receipts
      of past months are still missing.
    - 30 and 7 days before the last day to cancel a contract. A term that
-     ends without cancellation is extended by the renewal period.
+     ends without cancellation is extended by the renewal period, counted
+     from the end that was entered.
+6. **Pause and changes** – a resumed fixed cost or one with a later end goes
+   on with the first due date from today on; the time of the pause is not made
+   up for. With a new start or frequency it goes on with the first day that is
+   not covered yet. If the new frequency would leave a gap (monthly, paid
+   until the end of January, then quarterly from 1 January: next would be 1
+   April), the start date moves to that day (1 February). Paused because its
+   user has left the company: the periods due since then are made up for when
+   somebody resumes it. Whenever days are left out, a message says which ones.
+   Recurring invoices do the same.
 
 The overview shows each contract with its amount, cost per year, next due
 date, last day to cancel, missing receipts and drafts to check, and the

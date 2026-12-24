@@ -140,6 +140,16 @@ final class CashBookServiceTest extends TestCase {
 		return $this->book->month(self::USER, $this->companyId, $month);
 	}
 
+	public function testRepeatedCashPaymentIsInTheBookOnce(): void {
+		$this->start();
+		$invoice = $this->invoice('100');
+		$payments = Server::get(PaymentService::class);
+		$input = ['amount' => '50', 'paidOn' => $this->today, 'method' => 'cash', 'requestId' => 'run-1'];
+		$first = $payments->add(self::USER, $this->companyId, (int)$invoice->getId(), $input);
+		self::assertSame($first->getId(), $payments->add(self::USER, $this->companyId, (int)$invoice->getId(), $input)->getId());
+		self::assertSame(15000, $this->month()['closingBalance']);
+	}
+
 	public function testWithoutBookNothingChanges(): void {
 		self::assertNull($this->month()['book']);
 		$payment = $this->pay($this->invoice('100'), '50', $this->today);
@@ -673,7 +683,12 @@ final class CashBookServiceTest extends TestCase {
 		$expenses = Server::get(ExpenseService::class);
 		foreach (['1999-12-31', $this->m2 . '-01'] as $date) {
 			$this->assertRefused('cash_date', fn () => $payments->reverse(self::USER, $this->companyId, (int)$invoice->getId(), $payment, $date, 'x'));
-			$this->assertRefused('cash_date', fn () => $expenses->reverse(self::USER, $this->companyId, (int)$expense->getId(), $date, 'x'));
+			try {
+				$expenses->reverse(self::USER, $this->companyId, (int)$expense->getId(), $date, 'x');
+				self::fail('Accepted ' . $date);
+			} catch (ValidationException $e) {
+				self::assertSame(['date'], array_keys($e->errors));
+			}
 		}
 		foreach ([fn () => $payments->reverse(self::USER, $this->companyId, (int)$invoice->getId(), $payment), fn () => $expenses->reverse(self::USER, $this->companyId, (int)$expense->getId())] as $withoutReason) {
 			try {
@@ -687,13 +702,61 @@ final class CashBookServiceTest extends TestCase {
 		self::assertCount(2, $this->month($this->m1)['entries']);
 	}
 
+	/** A payment cannot be taken back in the future either. */
+	public function testReversalIsNotDatedInTheFuture(): void {
+		$this->start('100');
+		$invoice = $this->invoice('100');
+		$payment = $this->pay($invoice, '50', $this->m1 . '-10');
+		$tomorrow = LocalDate::dayAfter($this->today);
+		$this->assertRefused('cash_date', fn () => Server::get(PaymentService::class)->reverse(self::USER, $this->companyId, (int)$invoice->getId(), $payment, $tomorrow, 'x'));
+	}
+
+	/** Paid before the receipt was issued: the reversal follows the receipt date, by default as well. */
+	public function testReversalOfAPurchaseIsNotDatedBeforeItsReceipt(): void {
+		$this->start('100');
+		$expenses = Server::get(ExpenseService::class);
+		$paid = $this->m2 . '-10';
+		$receipt = $this->m1 . '-05';
+		$first = fn (): string => $this->month($this->m2)['entries'][0]['reversibleFrom'];
+		$expense = $this->expense('10', $paid, $receipt);
+		self::assertSame([$receipt, $receipt], [$first(), $expenses->get(self::USER, $this->companyId, (int)$expense->getId())['reversibleFrom']]);
+		try {
+			$this->book->reverse(self::USER, $this->companyId, $this->month($this->m2)['entries'][0]['id'], $paid, 'Doppelt');
+			self::fail('Accepted before the receipt date');
+		} catch (ValidationException $e) {
+			self::assertSame(['date'], array_keys($e->errors));
+		}
+		self::assertSame($receipt, $this->book->reverse(self::USER, $this->companyId, $this->month($this->m2)['entries'][0]['id'], reason: 'Doppelt')['date']);
+
+		// A receipt date in the future is no limit: the mistake is taken back on its own day
+		$ahead = $this->expense('10', $this->m1 . '-06', LocalDate::dayAfter($this->today));
+		self::assertSame($this->m1 . '-06', substr((string)$expenses->reverse(self::USER, $this->companyId, (int)$ahead->getId(), reason: 'Tippfehler')->getPaidOn(), 0, 10));
+
+		// Its month is closed: today
+		$late = $this->expense('10', $this->m2 . '-11');
+		$this->book->close(self::USER, $this->companyId, $this->m2);
+		self::assertSame($this->today, substr((string)$expenses->reverse(self::USER, $this->companyId, (int)$late->getId(), reason: 'Doppelt')->getPaidOn(), 0, 10));
+	}
+
+	/** Each count comes with the balance its day has now. */
+	public function testCountIsComparedWithTheBookAsItIsNow(): void {
+		$this->start('100');
+		$this->book->count(self::USER, $this->companyId, ['counted' => '100', 'date' => $this->m1 . '-10']);
+		$count = fn (): array => array_intersect_key($this->month($this->m1)['counts'][0], ['difference' => 1, 'expected' => 1, 'balance' => 1]);
+		self::assertSame(['expected' => 10000, 'difference' => 0, 'balance' => 10000], $count());
+		$this->add('private_deposit', '7', $this->m1 . '-11');
+		self::assertSame(10000, $count()['balance']);
+		$this->add('private_deposit', '5', $this->m1 . '-09');
+		self::assertSame(['expected' => 10000, 'difference' => 0, 'balance' => 10500], $count());
+	}
+
 	public function testStartWithMovementsAroundIt(): void {
 		$old = $this->expense('50', $this->m2 . '-20');
 		$undone = $this->expense('500', $this->m1 . '-10');
 		Server::get(ExpenseService::class)->reverse(self::USER, $this->companyId, (int)$undone->getId(), $this->m1 . '-10');
 		$ahead = $this->expense('5', (new \DateTimeImmutable($this->today))->modify('+3 days')->format('Y-m-d'));
 		$this->assertRefused('cash_future', fn () => $this->start('100', $this->m1 . '-01'));
-		Server::get(ExpenseService::class)->reverse(self::USER, $this->companyId, (int)$ahead->getId(), $this->today);
+		Server::get(ExpenseService::class)->reverse(self::USER, $this->companyId, (int)$ahead->getId());
 		$this->start('100', $this->m1 . '-01');
 		self::assertSame([], $this->month($this->m1)['entries']);
 		// Paid before the start: the counted opening balance already has it right
@@ -1012,5 +1075,41 @@ final class CashBookServiceTest extends TestCase {
 		// Opening, closing and signature once, the balance carried over to both further parts
 		self::assertSame([1, 1, 1], array_map(static fn (string $s): int => substr_count($text, $s), ['Anfangsbestand /', 'Endbestand /', 'Datum, Unterschrift']));
 		self::assertSame(4, substr_count($text, 'Übertrag'));
+	}
+
+	/** A mistyped receipt date in the future, reversed before the cash book is started: no cash is missing afterwards. */
+	public function testStartAfterReversalsOfMistypedPurchases(): void {
+		$expenses = Server::get(ExpenseService::class);
+		$day = fn (string $days): string => (new DateTimeImmutable($this->today))->modify($days)->format('Y-m-d');
+		$expenses->reverse(self::USER, $this->companyId, (int)$this->expense('119', $this->m1 . '-10', $day('+1 year'))->getId());
+		// Paid and received in the future: taken back before any cash moved
+		$expenses->reverse(self::USER, $this->companyId, (int)$this->expense('50', $day('+3 days'), $day('+5 days'))->getId());
+		$this->start('200', $this->m1 . '-01');
+		self::assertSame([20000, true], [$this->month()['balance'], $this->month()['complete']]);
+		self::assertSame([$this->m1 . '-10' => -11900, $this->today => 11900], array_column([...$this->month($this->m1)['entries'], ...$this->month()['entries']], 'amount', 'date'));
+	}
+
+	/** The cash account follows the book, the expense account the receipt date, and both end at zero. */
+	public function testExportOfAReversedPurchaseWithAReceiptDateInTheFuture(): void {
+		$this->start('200');
+		$receipt = (new DateTimeImmutable($this->today))->modify('+2 months')->format('Y-m-d');
+		$expense = $this->expense('119', $this->m1 . '-10', $receipt);
+		Server::get(ExpenseService::class)->reverse(self::USER, $this->companyId, (int)$expense->getId(), $this->today, 'Tippfehler');
+		$company = Server::get(CompanyMapper::class)->find($this->companyId);
+		$settings = AccountingSettings::of($company);
+		foreach ([null, static fn (): string => '70000'] as $creditor) {
+			$move = [];
+			foreach (Server::get(BookingCollector::class)->collect($company, $settings, $this->m2 . '-01', '2999-01-01', [], $creditor)['bookings'] as $b) {
+				$sign = $b->debit ? 1 : -1;
+				foreach ([[$b->account, $sign], [$b->contraAccount, -$sign]] as [$account, $s]) {
+					$move[$account][$b->date] = ($move[$account][$b->date] ?? 0) + $s * $b->amount;
+				}
+			}
+			$cash = array_filter($move[$settings['accounts']['cash']] ?? []);
+			ksort($cash);
+			self::assertSame([$this->m1 . '-10' => -11900, $this->today => 11900], $cash);
+			self::assertSame([], array_filter(array_map('array_sum', $move)));
+			self::assertSame(0, array_sum($move[$settings['accounts'][AccountingSettings::expenseKey('office')]]));
+		}
 	}
 }

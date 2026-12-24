@@ -10,6 +10,8 @@ namespace OCA\Faktura\Tests\Integration\Service;
 use DateTimeImmutable;
 use OCA\Faktura\Db\AuditLogEntryMapper;
 use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\Payment;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
@@ -20,6 +22,7 @@ use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
+use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -124,6 +127,50 @@ final class DunningServiceTest extends TestCase {
 		self::assertContains('payment_delete', $actions);
 	}
 
+	public function testRepeatedRequestReturnsTheFirstPayment(): void {
+		$invoice = $this->invoice();
+		$other = $this->invoice();
+		$add = fn (Document $d, string $amount, array $more = []): Payment => $this->payments->add(self::USER, $this->companyId, $d->getId(), $more + ['amount' => $amount, 'paidOn' => '2026-12-01', 'requestId' => 'run-1']);
+		$first = $add($invoice, '50');
+		self::assertSame($first->getId(), $add($invoice, '50.00')->getId());
+		self::assertSame(5000, $this->reload($invoice)->getPaidTotal());
+
+		// The same id for something else is a mistake of the caller; saying nothing would lose the payment
+		foreach ([[$other, '50'], [$invoice, '20'], [$invoice, '50', ['paidOn' => '2026-12-02']], [$invoice, '50', ['method' => 'card']]] as $payment) {
+			try {
+				$add(...$payment);
+				self::fail('Accepted a requestId used for another payment');
+			} catch (ValidationException $e) {
+				self::assertSame(['requestId'], array_keys($e->errors));
+			}
+		}
+		self::assertSame(0, $this->reload($other)->getPaidTotal());
+
+		self::assertSame(5000, $this->reload($invoice)->getPaidTotal());
+
+		$this->payments->delete(self::USER, $this->companyId, $first->getId());
+		self::assertNotSame($first->getId(), $add($invoice, '50')->getId(), 'The id is free again');
+
+		// Without an id nothing changes: every call is a payment
+		$this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '10', 'paidOn' => '2026-12-01']);
+		$this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '10', 'paidOn' => '2026-12-01']);
+		self::assertSame(7000, $this->reload($invoice)->getPaidTotal());
+	}
+
+	public function testPaymentOfAnotherInvoiceIsNotDeleted(): void {
+		$invoice = $this->invoice();
+		$other = $this->invoice();
+		$payment = $this->payments->add(self::USER, $this->companyId, $other->getId(), ['amount' => '50', 'paidOn' => '2026-12-01']);
+		try {
+			$this->payments->delete(self::USER, $this->companyId, $payment->getId(), documentId: $invoice->getId());
+			self::fail('Deleted the payment of another invoice');
+		} catch (DoesNotExistException) {
+			self::assertSame(5000, $this->reload($other)->getPaidTotal());
+		}
+		$this->payments->delete(self::USER, $this->companyId, $payment->getId(), documentId: $other->getId());
+		self::assertSame(0, $this->reload($other)->getPaidTotal());
+	}
+
 	public function testInvalidPayments(): void {
 		$invoice = $this->invoice();
 		foreach ([['amount' => '0', 'paidOn' => '2026-12-01'], ['amount' => '1.234', 'paidOn' => '2026-12-01'], ['amount' => '10', 'paidOn' => '2026-02-30']] as $input) {
@@ -211,6 +258,19 @@ final class DunningServiceTest extends TestCase {
 			$pdf = $this->dunning->pdf(self::USER, $this->companyId, $dunning->getId());
 			self::assertStringStartsWith('%PDF-', $pdf['pdf'], $layout);
 		}
+	}
+
+	public function testVatIdIsCalledAsInTheCountryOfTheCompany(): void {
+		$snapshot = json_decode($this->dunning->create(self::USER, $this->companyId, $this->invoice(10)->getId())->getSnapshot(), true);
+		self::assertSame('UID', $snapshot['t']['vat_id']);
+		self::assertStringStartsWith('sicher ist es', $snapshot['letter']);
+
+		$invoice = $this->invoice(10);
+		$invoice->setCompanySnapshot(json_encode(['country_code' => 'DE'] + json_decode((string)$invoice->getCompanySnapshot(), true)));
+		Server::get(DocumentMapper::class)->update($invoice);
+		$snapshot = json_decode($this->dunning->create(self::USER, $this->companyId, $invoice->getId())->getSnapshot(), true);
+		self::assertSame('USt-IdNr.', $snapshot['t']['vat_id']);
+		self::assertSame('USt-IdNr. des Leistungsempfängers', $snapshot['t']['buyer_vat_id']);
 	}
 
 	public function testFeesInterestAndCustomSettings(): void {

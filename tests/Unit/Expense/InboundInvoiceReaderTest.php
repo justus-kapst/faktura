@@ -21,7 +21,7 @@ final class InboundInvoiceReaderTest extends TestCase {
 
 	protected function setUp(): void {
 		$this->reader = new InboundInvoiceReader();
-		$this->renderer = new EInvoiceRenderer(new CiiXmlBuilder(), new InvoicePdfRenderer(sys_get_temp_dir() . '/faktura-test-fonts'));
+		$this->renderer = new EInvoiceRenderer(new CiiXmlBuilder(), new InvoicePdfRenderer(sys_get_temp_dir() . '/faktura-test-fonts', InvoiceFixtures::countries()));
 	}
 
 	public function testZugferdPdf(): void {

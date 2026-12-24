@@ -52,6 +52,20 @@ export function formatDate(date) {
 }
 
 /**
+ * What is unusual about the date of a draft, as a question before finalizing.
+ *
+ * @param {{kind: string, date: string, number?: string, issued?: string}} note see DocumentService::dateNotes()
+ */
+export function dateNoteText(note) {
+	const values = { date: formatDate(note.date), number: note.number, issued: formatDate(note.issued) }
+	return {
+		future: t('faktura', 'The document date {date} is in the future. Is that right?', values, undefined, { escape: false }),
+		year: t('faktura', 'The document date {date} is in another year. Is that right?', values, undefined, { escape: false }),
+		before: t('faktura', 'The document date {date} is before the date of {number} ({issued}). The numbers would then no longer follow the dates. Is that right?', values, undefined, { escape: false }),
+	}[note.kind] ?? ''
+}
+
+/**
  * Human-readable list of the data the e-invoice still needs.
  *
  * @param {string[]} keys e.g. ["seller.street", "buyer.email"]

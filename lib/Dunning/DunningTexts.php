@@ -24,11 +24,12 @@ final class DunningTexts {
 		];
 	}
 
+	/** The letters go on after the comma of the greeting, so the German ones start in lower case. */
 	private const TEXTS = [
 		'de' => [
-			1 => "Sicher ist es Ihrer Aufmerksamkeit entgangen: Für unsere Rechnung {number} vom {date} über {amount} konnten wir bisher keinen Zahlungseingang feststellen.\n\nWir bitten Sie, den offenen Betrag von {total} bis {deadline} zu überweisen. Sollten Sie die Zahlung bereits veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.",
-			2 => "Leider konnten wir trotz unserer Zahlungserinnerung bisher keinen Zahlungseingang für unsere Rechnung {number} vom {date} feststellen.\n\nBitte überweisen Sie den Gesamtbetrag von {total} bis spätestens {deadline}.",
-			3 => "Trotz mehrfacher Erinnerung ist unsere Rechnung {number} vom {date} weiterhin offen.\n\nWir fordern Sie letztmalig auf, den Gesamtbetrag von {total} bis spätestens {deadline} zu begleichen. Nach Ablauf dieser Frist behalten wir uns weitere Schritte vor.",
+			1 => "sicher ist es Ihrer Aufmerksamkeit entgangen: Für unsere Rechnung {number} vom {date} über {amount} konnten wir bisher keinen Zahlungseingang feststellen.\n\nWir bitten Sie, den offenen Betrag von {total} bis {deadline} zu überweisen. Sollten Sie die Zahlung bereits veranlasst haben, betrachten Sie dieses Schreiben bitte als gegenstandslos.",
+			2 => "leider konnten wir trotz unserer Zahlungserinnerung bisher keinen Zahlungseingang für unsere Rechnung {number} vom {date} feststellen.\n\nBitte überweisen Sie den Gesamtbetrag von {total} bis spätestens {deadline}.",
+			3 => "trotz mehrfacher Erinnerung ist unsere Rechnung {number} vom {date} weiterhin offen.\n\nWir fordern Sie letztmalig auf, den Gesamtbetrag von {total} bis spätestens {deadline} zu begleichen. Nach Ablauf dieser Frist behalten wir uns weitere Schritte vor.",
 			'greeting' => 'Sehr geehrte Damen und Herren,',
 			'closing' => 'Mit freundlichen Grüßen',
 			'invoice' => 'Rechnung',

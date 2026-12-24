@@ -264,15 +264,25 @@ async function importFolder() {
 	}
 }
 
+let requestId = 0
 async function load() {
+	const id = ++requestId
 	loading.value = true
+	error.value = ''
 	try {
 		// The server also returns drafts without payment date in every year
-		rows.value = await api.expenses.list(props.companyId, { year: year.value.value ?? undefined })
+		const result = await api.expenses.list(props.companyId, { year: year.value.value ?? undefined })
+		if (id === requestId) {
+			rows.value = result
+		}
 	} catch (e) {
-		error.value = errorText(e)
+		if (id === requestId) {
+			error.value = errorText(e)
+		}
 	} finally {
-		loading.value = false
+		if (id === requestId) {
+			loading.value = false
+		}
 	}
 }
 

@@ -69,6 +69,12 @@ final class CountryModuleTest extends TestCase {
 		self::assertSame(['entertainment'], array_keys((new AtCountryModule())->getLimitedExpenseShares()));
 	}
 
+	public function testVatIdLabel(): void {
+		self::assertSame('UID', (new AtCountryModule())->getVatIdLabel());
+		self::assertSame('USt-IdNr.', (new DeCountryModule())->getVatIdLabel());
+		self::assertSame('VAT ID', (new DeCountryModule())->getVatIdLabel('en'));
+	}
+
 	public function testRetentionYears(): void {
 		self::assertSame(7, (new AtCountryModule())->getRetentionYears());
 		self::assertSame(10, (new DeCountryModule())->getRetentionYears());

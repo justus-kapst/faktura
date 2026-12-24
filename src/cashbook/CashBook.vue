@@ -257,6 +257,7 @@
 						<span v-if="c.difference === 0">{{ t('faktura', 'matches the cash book') }}</span>
 						<span v-else-if="isTakings(c)">{{ t('faktura', '{amount} booked as takings', { amount: money(c.difference) }) }}</span>
 						<strong v-else>{{ c.booked ? t('faktura', 'difference {amount}, booked', { amount: money(c.difference) }) : t('faktura', 'difference {amount}, not booked', { amount: money(c.difference) }) }}</strong>
+						<strong v-if="countResult(c).changed"> · {{ t('faktura', 'changed since, the cash book now shows {amount} for this day', { amount: money(c.balance) }) }}</strong>
 						<span v-if="c.note" class="muted"> · {{ c.note }}</span>
 						<span v-if="c.reversed"> · {{ t('faktura', 'booking reversed') }}</span>
 						· <a class="cash-book__link" :href="api.cashBook.dayPdfUrl(companyId, c.date)" target="_blank">{{ t('faktura', 'Cash report (PDF)') }}</a>
@@ -302,6 +303,9 @@
 				<li v-else-if="openDifference">
 					{{ t('faktura', 'The last cash count shows a difference of {amount} that is not booked.', { amount: money(openDifference) }) }}
 				</li>
+				<li v-if="lastCount && lastCount.counted !== lastCount.balance && countResult(lastCount).changed">
+					{{ t('faktura', 'The cash book was changed after the last count: {counted} were counted on {date}, now it shows {balance} for this day. That is right if the money moved after the count. Otherwise please check the entries.', { counted: money(lastCount.counted), date: formatDate(lastCount.date), balance: money(lastCount.balance) }) }}
+				</li>
 				<li>{{ t('faktura', 'No more entries can be made in this month. This cannot be undone.') }}</li>
 				<li>{{ t('faktura', 'Is something missing or wrong? Afterwards it can only be corrected in a later month, which also counts for the VAT return.') }}</li>
 				<li>{{ t('faktura', 'The closing balance is carried over to the next month.') }}</li>
@@ -338,6 +342,7 @@
 			<NcTextField
 				v-model="reversing.date"
 				type="date"
+				:min="reversing.entry.reversibleFrom"
 				:max="data.today"
 				:label="t('faktura', 'Date of the reversal')"
 				:error="!!reversing.errors.date"
@@ -370,7 +375,7 @@ import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
-import { CORRECTABLE, filterEntries, monthEnd, monthLabel, periodWarning, proposedDate, typeLabel } from './cashBook.js'
+import { CORRECTABLE, countResult, filterEntries, monthEnd, monthLabel, periodWarning, proposedDate, typeLabel } from './cashBook.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -420,11 +425,9 @@ const monthOptions = computed(() => [...data.value.months].reverse().map((m) => 
 })))
 const closedOn = computed(() => new Date(data.value.closing.closedAt * 1000).toLocaleString())
 
-/** Difference of the last cash count that nobody has booked */
-const openDifference = computed(() => {
-	const last = data.value.counts.at(-1)
-	return last && (!last.booked || last.reversed) ? last.difference : 0
-})
+const lastCount = computed(() => data.value.counts.at(-1))
+/** Difference of the last cash count that is not in the book */
+const openDifference = computed(() => lastCount.value ? countResult(lastCount.value).open : 0)
 
 /** @param {number} cents amount */
 function money(cents) {
@@ -609,7 +612,7 @@ async function changed(saved) {
 
 /** @param {object} entry entry to reverse */
 function askReverse(entry) {
-	reversing.value = { entry, date: data.value.closing ? data.value.today : entry.date, reason: '', errors: {}, message: '' }
+	reversing.value = { entry, date: data.value.closing ? data.value.today : entry.reversibleFrom, reason: '', errors: {}, message: '' }
 }
 
 /** Reverses the entry of the open dialog */

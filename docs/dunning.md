@@ -40,19 +40,24 @@ All of these must hold (`lib/Dunning/AutoPolicy.php`):
    reminders stay possible.
 2. The customer does not pay by **SEPA direct debit** (the invoice is
    collected; after a returned debit the reminder is sent by hand).
-3. The next level is not above **Automatically up to**; the highest level is
+3. The open amount is not just a small rest: less than 5.00 (**More settings** in the
+   reminder settings, 0 reminds every rest), and less than
+   the customer has paid already (cash discount taken too late, rounding, bank fees). Such a
+   rest is not worth a reminder; it stays in the overdue list and can be
+   reminded by hand.
+4. The next level is not above **Automatically up to**; the highest level is
    never repeated automatically.
-4. The last reminder has been **sent** (an issued but unsent reminder needs a
+5. The last reminder has been **sent** (an issued but unsent reminder needs a
    look first).
-5. The **waiting days** of the next level are over **and** the payment
+6. The **waiting days** of the next level are over **and** the payment
    deadline of the last reminder has passed.
-6. No incoming bank transaction that may pay the invoice waits **to be
+7. No incoming bank transaction that may pay the invoice waits **to be
    assigned** in the bank view: one the bank view would suggest for it
    (number, amount, IBAN or name of the customer) and that was booked on or
    after the invoice date, or earlier if it names the invoice. The overdue list shows the payment and links to it.
    A notification is sent when another invoice is held for this reason, not at
    every run. The rest of a payment that is already booked does not count.
-7. The customer has an **e-mail address** (otherwise the invoice is listed in
+8. The customer has an **e-mail address** (otherwise the invoice is listed in
    the summary to be sent by hand).
 
 ### Fees and interest

@@ -206,6 +206,7 @@ class BankImportService {
 		$similar = $this->possibleDuplicates($companyId, $statement, $fingerprints, $known, $accountIds);
 		$skip = array_flip($skip);
 		$openItems = $this->openItems->find($companyId);
+		$settled = $this->openItems->settled($companyId);
 		$collected = $this->runItems->findCollectedByEndToEndId($companyId);
 		$matcher = new PaymentMatcher();
 		$new = 0;
@@ -251,6 +252,7 @@ class BankImportService {
 				$row['booked'] = true;
 				$rows[$i] = $row;
 				$openItems = $this->openItems->find($companyId);
+				$settled = $this->openItems->settled($companyId);
 				continue;
 			}
 			// A debit of a fixed cost (phone contract, rent): linked to its expense
@@ -260,7 +262,7 @@ class BankImportService {
 				$rows[$i] = $row;
 				continue;
 			}
-			$result = $matcher->match($tx, array_values($openItems));
+			$result = $matcher->match($tx, array_values($openItems), $settled);
 			$best = null;
 			if ($autoBook === 'policy') {
 				$best = AutoBookPolicy::decide($result)['proposal'] ?? null;
@@ -278,6 +280,9 @@ class BankImportService {
 				$row['booked'] = true;
 				foreach ($best->allocations as $allocation) {
 					$openItems = $this->reduce($openItems, $allocation);
+					if (!isset($openItems[$allocation->item->documentId])) {
+						$settled->add($allocation->item);
+					}
 				}
 			}
 			$rows[$i] = $row;
@@ -376,15 +381,18 @@ class BankImportService {
 		}
 		$entries = $this->entries->findByStatus($companyId, $status);
 		$openItems = $status === BankEntry::STATUS_OPEN ? array_values($this->openItems->find($companyId)) : [];
+		$settled = $status === BankEntry::STATUS_OPEN && $entries !== [] ? $this->openItems->settled($companyId) : null;
 		$matcher = new PaymentMatcher();
 		$collected = null;
 		$rows = [];
 		foreach ($entries as $entry) {
 			$row = $entry->jsonSerialize();
 			if ($status === BankEntry::STATUS_OPEN) {
-				$result = $matcher->match($entry->toTransaction(), $openItems);
+				$result = $matcher->match($entry->toTransaction(), $openItems, $settled);
 				$row['matchStatus'] = $result->status;
 				$row['proposals'] = array_map(fn (MatchProposal $p) => $this->proposalJson($p), array_slice($result->proposals, 0, 5));
+				// Named, but paid or corrected already: the customer may have paid twice
+				$row['settled'] = array_map(static fn (OpenItem $i): array => ['documentId' => $i->documentId, 'number' => $i->documentNumber], array_slice($result->settled, 0, 5));
 				$collected ??= $this->runItems->findCollectedByEndToEndId($companyId);
 				$row['returnedOn'] = $result->proposals !== [] && $entry->getAmount() > 0
 					? $this->returnedAfter($result->proposals[0]->allocations, $collected, $row['bookingDate']) : null;

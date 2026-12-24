@@ -28,6 +28,7 @@
 				<fieldset :disabled="!canEdit || saving">
 					<EntityForm v-model="form" :fields="fields" :errors="errors" />
 				</fieldset>
+				<NcNoteCard v-if="taxChange" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
 				<div class="company-settings__actions">
 					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
 						{{ isNew ? t('faktura', 'Create own company') : t('faktura', 'Save') }}
@@ -104,6 +105,8 @@ const message = ref(null)
 
 const isNew = computed(() => props.company === null)
 const activeTab = computed(() => (tabs.some((tab) => tab.value === props.tab) ? props.tab : 'company'))
+/** The way VAT is treated is changed; it has no start date */
+const taxChange = computed(() => !isNew.value && ['smallBusiness', 'vatCashBasis'].some((key) => !!form.value[key] !== !!props.company[key]))
 const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 
 watch(() => props.company, (company) => {

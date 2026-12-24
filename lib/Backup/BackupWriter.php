@@ -9,6 +9,7 @@ namespace OCA\Faktura\Backup;
 
 use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Service\DesignService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCP\App\IAppManager;
@@ -17,7 +18,6 @@ use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\Files\File;
 use OCP\Files\Folder;
-use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\ITempManager;
 use OCP\ServerVersion;
@@ -47,7 +47,6 @@ class BackupWriter {
 		private CompanyMapper $companies,
 		private DocumentExportService $archive,
 		private DesignService $design,
-		private IRootFolder $rootFolder,
 		private ITempManager $temp,
 		private IAppManager $apps,
 		private ServerVersion $serverVersion,
@@ -218,7 +217,12 @@ class BackupWriter {
 			$file = $archiveRoot?->getFirstNodeById($fileId);
 			$inArchive = $file instanceof File;
 			if (!$inArchive) {
-				$file = $this->rootFolder->getFirstNodeById($fileId);
+				try {
+					$file = $this->archive->findFile($fileId);
+				} catch (EInvoiceException) {
+					// Exists, but its storage cannot be reached
+					$file = null;
+				}
 			}
 			if (!$file instanceof File) {
 				$index[] = ['fileId' => $fileId, 'missing' => true, 'references' => $references];

@@ -14,6 +14,7 @@ use OCA\Faktura\Db\SepaMandateMapper;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Payment\Matching\OpenItem;
+use OCA\Faktura\Payment\Matching\SettledItems;
 use OCA\Faktura\Payment\Sepa\MandateState;
 
 /**
@@ -33,12 +34,7 @@ class OpenItems {
 	 * @return array<int, OpenItem> keyed by document id
 	 */
 	public function find(int $companyId, ?array $documents = null): array {
-		$ibans = $this->entries->knownIbansByCustomer($companyId);
-		foreach ($this->mandates->findAllInCompany($companyId, 5000) as $mandate) {
-			if ($mandate->getStatus() === MandateState::STATUS_ACTIVE) {
-				$ibans[$mandate->getCustomerId()][] = $mandate->getDebtorIban();
-			}
-		}
+		$ibans = $this->ibans($companyId);
 		$items = [];
 		foreach ($documents ?? $this->documents->findUnpaid($companyId) as $document) {
 			if (PaymentService::openAmount($document) <= 0 || $document->getNumber() === null) {
@@ -47,6 +43,26 @@ class OpenItems {
 			$items[(int)$document->getId()] = self::of($document, $ibans[(int)$document->getCustomerId()] ?? []);
 		}
 		return $items;
+	}
+
+	/** Documents that are paid or corrected in full. */
+	public function settled(int $companyId): SettledItems {
+		$ibans = $this->ibans($companyId);
+		return new SettledItems(array_map(
+			static fn (Document $d): OpenItem => self::of($d, $ibans[(int)$d->getCustomerId()] ?? []),
+			$this->documents->findSettled($companyId),
+		));
+	}
+
+	/** @return array<int, list<string>> known IBANs per customer */
+	private function ibans(int $companyId): array {
+		$ibans = $this->entries->knownIbansByCustomer($companyId);
+		foreach ($this->mandates->findAllInCompany($companyId, 5000) as $mandate) {
+			if ($mandate->getStatus() === MandateState::STATUS_ACTIVE) {
+				$ibans[$mandate->getCustomerId()][] = $mandate->getDebtorIban();
+			}
+		}
+		return $ibans;
 	}
 
 	/** @param list<string> $ibans known IBANs of the customer */

@@ -65,11 +65,11 @@ class PaymentMapper extends CompanyScopedMapper {
 	/**
 	 * Payments in [from, to) with their document, for the booking export.
 	 *
-	 * @return list<array{id: int, document_id: int, amount: int, paid_on: string, method: string, type: string, bank_account_id: ?int, number: ?string, customer: array<string, mixed>}>
+	 * @return list<array{id: int, document_id: int, amount: int, paid_on: string, method: string, type: string, bank_account_id: ?int, number: ?string, customer_id: ?int, customer: array<string, mixed>}>
 	 */
 	public function findForExport(int $companyId, string $from, string $to): array {
 		$qb = $this->db->getQueryBuilder();
-		$qb->select('p.id', 'p.document_id', 'p.amount', 'p.paid_on', 'p.method', 'p.bank_account_id', 'd.type', 'd.number', 'd.customer_snapshot')
+		$qb->select('p.id', 'p.document_id', 'p.amount', 'p.paid_on', 'p.method', 'p.bank_account_id', 'd.type', 'd.number', 'd.customer_id', 'd.customer_snapshot')
 			->from($this->getTableName(), 'p')
 			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX(
 				$qb->expr()->eq('d.id', 'p.document_id'),
@@ -88,6 +88,7 @@ class PaymentMapper extends CompanyScopedMapper {
 				'paid_on' => substr((string)$row['paid_on'], 0, 10), 'method' => (string)$row['method'], 'type' => (string)$row['type'],
 				'bank_account_id' => $row['bank_account_id'] !== null ? (int)$row['bank_account_id'] : null,
 				'number' => $row['number'] !== null ? (string)$row['number'] : null,
+				'customer_id' => $row['customer_id'] !== null ? (int)$row['customer_id'] : null,
 				'customer' => is_array($snapshot) ? $snapshot : [],
 			];
 		}
@@ -120,6 +121,16 @@ class PaymentMapper extends CompanyScopedMapper {
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('discount_of', $qb->createNamedParameter($paymentId, IQueryBuilder::PARAM_INT)));
 		return $this->findEntities($qb);
+	}
+
+	/** The payment made by a request, if it got through before. */
+	public function findByRequest(int $companyId, string $requestId): ?Payment {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('request_key', $qb->createNamedParameter($requestId)));
+		return $this->findEntities($qb)[0] ?? null;
 	}
 
 	/** @return list<Payment> payments recorded from one bank transaction, without cash discounts */
