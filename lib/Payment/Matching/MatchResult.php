@@ -19,11 +19,15 @@ final class MatchResult {
 
 	/**
 	 * @param list<MatchProposal> $proposals best first
+	 * @param list<OpenItem> $settled documents named in the transaction that have nothing left to pay
+	 * @param bool $namesOther the text seems to mean another document than the best proposal, open or settled
 	 */
 	public function __construct(
 		public readonly BankTransaction $transaction,
 		public readonly string $status,
 		public readonly array $proposals,
+		public readonly array $settled = [],
+		public readonly bool $namesOther = false,
 	) {
 	}
 

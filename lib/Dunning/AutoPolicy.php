@@ -15,6 +15,7 @@ use DateTimeImmutable;
  *
  * - never for an invoice kept out of automation ("dunning blocked"),
  * - never for invoices paid by SEPA direct debit (they are collected),
+ * - not for a small rest after a payment (cash discount taken too late, rounding, bank fee); down payment invoices excepted,
  * - only up to the configured highest level, and the highest level is
  *   never repeated automatically,
  * - not while the last reminder has not been sent (it needs a look),
@@ -31,12 +32,16 @@ final class AutoPolicy {
 	/** Reasons in the order they are checked. */
 	public const BLOCKED = 'blocked';
 	public const DIRECT_DEBIT = 'direct_debit';
+	public const SMALL_REST = 'small_rest';
 	public const MAX_LEVEL = 'max_level';
 	public const LAST_UNSENT = 'last_unsent';
 	public const NOT_DUE = 'not_due';
 	public const DEADLINE_OPEN = 'deadline_open';
 	public const PAYMENT_TO_ASSIGN = 'payment_to_assign';
 	public const NO_EMAIL = 'no_email';
+
+	/** A rest below this amount (cents) is not worth a reminder if the customer has paid more than that. */
+	public const SMALL_REST_BELOW = 500;
 
 	/** At most this many reminders are sent per company and run; the rest follow the next day. */
 	public const MAX_PER_RUN = 20;
@@ -49,6 +54,7 @@ final class AutoPolicy {
 	public static function reason(
 		bool $blocked,
 		bool $directDebit,
+		bool $smallRest,
 		int $lastLevel,
 		bool $lastSent,
 		?string $lastDeadline,
@@ -62,6 +68,9 @@ final class AutoPolicy {
 		}
 		if ($directDebit) {
 			return self::DIRECT_DEBIT;
+		}
+		if ($smallRest) {
+			return self::SMALL_REST;
 		}
 		if ($lastLevel >= $maxLevel) {
 			return self::MAX_LEVEL;

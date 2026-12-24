@@ -24,6 +24,11 @@ final class MatchProposal {
 	) {
 	}
 
+	/** The number, and the open amount or what is left of it with the cash discount */
+	public function isNumberAndAmount(): bool {
+		return array_intersect(['amount_exact', 'amount_discount'], $this->reasons) !== [] && array_intersect(['number', 'number_digits'], $this->reasons) !== [];
+	}
+
 	/** @return list<int> */
 	public function documentIds(): array {
 		return array_map(static fn (Allocation $a) => $a->item->documentId, $this->allocations);

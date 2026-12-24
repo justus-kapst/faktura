@@ -15,10 +15,10 @@ final class AutoPolicyTest extends TestCase {
 	/** @param array<string, mixed> $o */
 	private static function reason(array $o = []): ?string {
 		$o += [
-			'blocked' => false, 'directDebit' => false, 'lastLevel' => 0, 'lastSent' => false, 'lastDeadline' => null,
+			'blocked' => false, 'directDebit' => false, 'smallRest' => false, 'lastLevel' => 0, 'lastSent' => false, 'lastDeadline' => null,
 			'due' => true, 'email' => true, 'max' => 3,
 		];
-		return AutoPolicy::reason($o['blocked'], $o['directDebit'], $o['lastLevel'], $o['lastSent'], $o['lastDeadline'],
+		return AutoPolicy::reason($o['blocked'], $o['directDebit'], $o['smallRest'], $o['lastLevel'], $o['lastSent'], $o['lastDeadline'],
 			$o['due'], $o['email'], $o['max'], new DateTimeImmutable('2026-12-17'));
 	}
 
@@ -31,6 +31,11 @@ final class AutoPolicyTest extends TestCase {
 	public function testBlockedAndDirectDebitComeFirst(): void {
 		self::assertSame(AutoPolicy::BLOCKED, self::reason(['blocked' => true, 'directDebit' => true, 'email' => false]));
 		self::assertSame(AutoPolicy::DIRECT_DEBIT, self::reason(['directDebit' => true, 'due' => false]));
+	}
+
+	public function testASmallRestIsNotReminded(): void {
+		self::assertSame(AutoPolicy::SMALL_REST, self::reason(['smallRest' => true]));
+		self::assertFalse(AutoPolicy::needsAttention(AutoPolicy::SMALL_REST));
 	}
 
 	public function testNextLevelOnlyAfterTheDeadlineOfTheLastOne(): void {

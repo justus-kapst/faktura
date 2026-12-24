@@ -59,7 +59,7 @@ class BankTools implements ToolProvider {
 					return $this->accounts->update($u, $companyId, $a->int('id'), array_merge($current, $a->input()));
 				}, idempotent: true),
 			new Tool('list_bank_transactions', 'bank', 'List bank transactions',
-				'Imported bank transactions, the newest 500. Open ones come with suggested matching invoices; "returnOf" names the invoices of a return debit (book_bank_return_debit).',
+				'Imported bank transactions, the newest 500. Open ones come with suggested matching invoices; "returnOf" names the invoices of a return debit (book_bank_return_debit). "settled" names documents in the text that have nothing left to pay: the payment is recorded already, or the customer has paid twice. Then ask the user before booking it on another document.',
 				Schema::company(['status' => Schema::string('Status, default open', ['open', 'booked', 'ignored'])]),
 				fn (Args $a, string $u) => array_slice($this->bank->entries($u, $a->companyId(), $a->optString('status') ?? 'open'), 0, 500),
 				readOnly: true, idempotent: true),

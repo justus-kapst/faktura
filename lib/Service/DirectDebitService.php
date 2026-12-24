@@ -108,6 +108,8 @@ class DirectDebitService {
 				'customerName' => $snapshot['name'] ?? '',
 				'issueDate' => substr((string)$document->getIssueDate(), 0, 10),
 				'dueDate' => $document->getDueDate() !== null ? substr($document->getDueDate(), 0, 10) : null,
+				// The day in the file; later than the chosen one if the invoice announced a later day
+				'collectionDate' => self::collectionDateFor([$document], $date),
 				'openAmount' => PaymentService::openAmount($document),
 				'currency' => $document->getCurrency(),
 				'mandate' => $mandate === null ? null : [
@@ -375,6 +377,9 @@ class DirectDebitService {
 				if ($item->getReturnedOn() !== null) {
 					throw new FinalizationException('sepa_run_returned', 'The bank has returned a direct debit of this file, so it was collected and cannot be cancelled.');
 				}
+				if ($item->getBookedOn() !== null) {
+					throw new FinalizationException('sepa_run_status', 'Part of this file is booked as paid already, so it was collected and cannot be cancelled.');
+				}
 				$restore[$item->getMandateId()] ??= $item;
 			}
 			foreach ($restore as $mandateId => $item) {
@@ -416,9 +421,10 @@ class DirectDebitService {
 	/**
 	 * Books the collected amounts as payments (for banks that show the whole
 	 * file as one booking, which the statement import cannot split).
-	 * Returned items are left out.
+	 * Returned items are left out. Invoices the bank collects later stay open;
+	 * the file is booked again when they are collected.
 	 *
-	 * @param array<string, mixed> $input paidOn "Y-m-d" (default: collection date)
+	 * @param array<string, mixed> $input paidOn "Y-m-d" (default: collection date of each invoice)
 	 * @return array<string, mixed>
 	 */
 	public function markPaid(string $userId, int $companyId, int $runId, array $input): array {
@@ -435,12 +441,27 @@ class DirectDebitService {
 			$paidOn = $explicit ?? substr($run->getCollectionDate(), 0, 10);
 			if (!self::isDate($paidOn)) {
 				$v->addError('paidOn', 'Invalid date');
+			} elseif ($explicit !== null && $paidOn > $this->today()) {
+				$v->addError('paidOn', 'Must not be in the future');
 			}
 			$v->throwIfInvalid();
+			$until = $explicit ?? $this->today();
+			$collected = $returned = $later = 0;
 			foreach ($this->runItems->findByRun($companyId, $runId) as $item) {
+				if ($item->getBookedOn() !== null) {
+					continue; // also if its payment was deleted since: somebody knew better
+				}
+				if (substr($item->getCollectionDate() ?? $run->getCollectionDate(), 0, 10) > $until) {
+					$later++;
+					continue;
+				}
 				if ($item->getReturnedOn() !== null) {
+					$returned++;
 					continue; // the bank took the money back: the invoice stays open
 				}
+				$collected++;
+				$item->setBookedOn($this->today());
+				$this->runItems->update($item);
 				/** @var Document $document */
 				$document = $this->documents->findInCompany($companyId, $item->getDocumentId());
 				// A correction made in the meantime does not stop the bank: the excess is paid back
@@ -450,10 +471,15 @@ class DirectDebitService {
 					$this->payments->record($companyId, $document->getId(), $amount, $explicit !== null ? $paidOn : ($itemDate ?? $paidOn), 'direct_debit', $item->getEndToEndId(), null, $userId, $run->getBankAccountId());
 				}
 			}
-			$run->setStatus(SepaRun::STATUS_PAID);
+			if ($collected === 0 && ($returned === 0 || $later > 0)) {
+				throw new FinalizationException('sepa_run_status', 'The bank has not collected any more invoices of this file by this day. Please book it as paid on or after the collection date.');
+			}
+			if ($later === 0) {
+				$run->setStatus(SepaRun::STATUS_PAID);
+			}
 			$run->setUpdatedAt($this->time->getTime());
 			$run = $this->runs->update($run);
-			$this->audit->record($companyId, $userId, 'sepa_run', $runId, 'paid', ['message_id' => $run->getMessageId(), 'paid_on' => $paidOn]);
+			$this->audit->record($companyId, $userId, 'sepa_run', $runId, 'paid', ['message_id' => $run->getMessageId(), 'paid_on' => $paidOn, 'collected_later' => $later]);
 			return $this->runJson($companyId, $run);
 		}, $this->db);
 	}

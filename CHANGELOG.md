@@ -6,8 +6,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Bank: if a payment names an invoice that is already paid or corrected, the bank view says so: the payment is recorded already, or the customer has paid twice. This also works for short numbers like "Rechnung 12" of the same customer.
+- Payments: a question appears before more than the open amount is recorded, and an invoice shows how much was paid too much. Before, 1,190.00 instead of 119.00 simply counted as paid.
+- Direct debits: the day the bank collects each invoice is shown before the file is created and in the list of files. It is later than the chosen day if the invoice announced a later one. Before, only the chosen day was shown.
+
+### Changed
+- Automatic reminders: a rest below 5.00 (cash discount taken too late, rounding, bank fees) is no longer reminded if the customer has paid more than that, except for down payment invoices, which have to be paid in full to be deducted. Before, reminders were sent even for 0.01.
+- Direct debits: "Book as paid" books the invoices the bank has collected by then. Those collected later stay open until the file is booked again. Before, all were booked at once, also with a date in the future. A file that is partly booked this way can no longer be cancelled.
+
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+- Bank: a second payment of an invoice that was already paid could be booked automatically on another invoice of the same customer with the same amount. Now it waits for review. The same goes for "Rechnung 12" if only invoice 13 has the amount.
+- Bank: importing a statement without anything new is no longer offered as "Import 0 transactions".
+- Return debits in the list of payments and the message for settings only owners may change are in German.
 
 ## [0.11.0] - 2026-12-24
 

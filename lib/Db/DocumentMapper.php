@@ -146,4 +146,22 @@ class DocumentMapper extends CompanyScopedMapper {
 			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
 		return $this->findEntities($qb);
 	}
+
+	/**
+	 * Issued invoices and credit notes with nothing left to pay, only with
+	 * the columns the bank matching needs.
+	 *
+	 * @return list<Document>
+	 */
+	public function findSettled(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id', 'company_id', 'type', 'number', 'currency', 'customer_id', 'customer_snapshot', 'due_date', 'gross_total', 'paid_total')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->in('type', $qb->createNamedParameter(['invoice', 'credit_note'], IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('payment_status', $qb->createNamedParameter('paid')))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
 }

@@ -129,11 +129,14 @@ class DunningService {
 			$since = $last !== null ? substr($last->getIssueDate(), 0, 10) : substr((string)$document->getDueDate(), 0, 10);
 			$dueOn = (new DateTimeImmutable($since))->modify(sprintf('+%d days', $level['days']));
 			$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
-			$reminderDue = $dueOn <= $today && ($last === null || $last->getLevel() < count($settings['levels']));
+			$open = PaymentService::openAmount($document);
+			// A down payment has to be paid in full to be deducted from the final invoice
+			$smallRest = !$document->getPrepayment() && $open < AutoPolicy::SMALL_REST_BELOW && $this->paidByCustomer($document) > $open;
+			$reminderDue = !$smallRest && $dueOn <= $today && ($last === null || $last->getLevel() < count($settings['levels']));
 			$blocked = (bool)$document->getDunningBlocked();
 			$directDebit = is_array($snapshot['sepa_direct_debit'] ?? null);
 			$reason = AutoPolicy::reason(
-				$blocked, $directDebit, $last?->getLevel() ?? 0, $last?->getSentAt() !== null,
+				$blocked, $directDebit, $smallRest, $last?->getLevel() ?? 0, $last?->getSentAt() !== null,
 				$last !== null ? substr($last->getDeadline(), 0, 10) : null, $reminderDue,
 				trim((string)($snapshot['email'] ?? '')) !== '', $maxLevel, $today,
 			);
@@ -148,7 +151,7 @@ class DunningService {
 				'dueDate' => substr((string)$document->getDueDate(), 0, 10),
 				'daysOverdue' => Interest::days(new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10)), $today),
 				'grossTotal' => $document->getGrossTotal(),
-				'openAmount' => PaymentService::openAmount($document),
+				'openAmount' => $open,
 				'currency' => $document->getCurrency(),
 				'level' => $last?->getLevel() ?? 0,
 				'lastReminder' => $last?->jsonSerialize(),
@@ -156,6 +159,7 @@ class DunningService {
 				'nextLevelName' => $level['name'],
 				'nextDueOn' => $dueOn->format('Y-m-d'),
 				'reminderDue' => $reminderDue,
+				'smallRest' => $smallRest,
 				'blocked' => $blocked,
 				'directDebit' => $directDebit,
 				// null: the automatic run would issue the next reminder now
@@ -170,6 +174,14 @@ class DunningService {
 			$rows[$documentId]['waitingPayment'] = $payment;
 		}
 		return array_values($rows);
+	}
+
+	/** Payments in cents, without the credit notes that count as paid as well. */
+	private function paidByCustomer(Document $document): int {
+		return $document->getPaidTotal() === 0 ? 0 : $document->getPaidTotal() - array_sum(array_map(
+			static fn (Document $c): int => $c->getGrossTotal(),
+			$this->documents->findCorrections($document->getCompanyId(), (int)$document->getId()),
+		));
 	}
 
 	/**

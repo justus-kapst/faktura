@@ -113,7 +113,7 @@ const buttons = computed(() => [
 	{
 		label: n('faktura', 'Import %n transaction', 'Import %n transactions', toImport.value),
 		variant: 'primary',
-		disabled: props.busy,
+		disabled: props.busy || toImport.value === 0,
 		callback: () => {
 			emit('import', skippedIndexes(props.rows, included.value))
 			return false

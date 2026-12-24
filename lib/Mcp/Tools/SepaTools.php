@@ -94,8 +94,8 @@ class SepaTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->directDebits->cancel($u, $a->companyId(), $a->int('id')),
 				destructive: true, idempotent: true),
 			new Tool('mark_direct_debit_run_paid', 'sepa', 'Book direct debit run as paid',
-				'Books the collected amounts of a run as payments.',
-				Schema::company(['id' => Schema::int('ID of the direct debit run'), 'paidOn' => Schema::date('Payment date, default the collection date')], ['id']),
+				'Books the collected amounts of a run as payments: all invoices whose collection date has come. If some are collected later, call it again then.',
+				Schema::company(['id' => Schema::int('ID of the direct debit run'), 'paidOn' => Schema::date('Payment date, not in the future; default the collection date of each invoice')], ['id']),
 				fn (Args $a, string $u) => $this->directDebits->markPaid($u, $a->companyId(), $a->int('id'), $a->input())),
 		];
 	}
