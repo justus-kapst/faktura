@@ -231,7 +231,9 @@ scoped libraries and validating it with Mustang.
 - When a Nextcloud user is deleted (`UserDeletedEvent`), their memberships are
   removed. Nextcloud deletes their files too, so before deleting the archive
   user, hand the archive over and move the files
-  (`occ files:transfer-ownership`).
+  (`occ files:transfer-ownership`). Nextcloud puts them into a folder
+  "Transferred from …": move the invoice folder out of it to its usual place,
+  otherwise `occ faktura:audit:verify` does not find the older anchor files.
 - New members get a Nextcloud notification (`Notification\Notifier`).
 ## Payments (Phase 3 building blocks)
 

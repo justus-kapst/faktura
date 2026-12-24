@@ -258,4 +258,49 @@ final class ExportTest extends TestCase {
 		$x->registerNamespace('eb', EbInterfaceWriter::XML_NAMESPACE);
 		return $x;
 	}
+
+	/** Nextcloud remembers until the end of a request where a file is, also when it was deleted since */
+	private static function nextRequest(): void {
+		Server::get(\OCP\Files\Config\IUserMountCache::class)->clear();
+	}
+
+	private function changeFile(int $fileId, string $content): void {
+		$file = Server::get(IRootFolder::class)->getUserFolder(self::USER)->getFirstNodeById($fileId);
+		self::assertInstanceOf(\OCP\Files\File::class, $file);
+		$file->putContent($content);
+	}
+
+	public function testOnlyTheMissingFileIsCreatedAgain(): void {
+		$doc = $this->finalizedInvoice();
+		$files = $this->export->export($doc->getCompanyId(), $doc->getId(), self::USER);
+		$pdfId = $files['pdf']->getId();
+		$xmlId = $files['xml']->getId();
+		$files['xml']->delete();
+		self::nextRequest();
+
+		$again = $this->export->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER);
+		self::assertSame($pdfId, $again['pdf']->getId());
+		self::assertNotSame($xmlId, $again['xml']->getId());
+		self::assertNull(Server::get(AuditLogService::class)->verify($doc->getCompanyId()));
+	}
+
+	public function testChangedFilesAreNotSent(): void {
+		$doc = $this->finalizedInvoice();
+		$files = $this->export->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER);
+		$original = $files['pdf']->getContent();
+		$this->changeFile($files['pdf']->getId(), 'changed');
+		try {
+			$this->export->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER);
+			self::fail('Changed file accepted');
+		} catch (EInvoiceException $e) {
+			self::assertSame('file_changed', $e->reason);
+		}
+		$this->changeFile($files['pdf']->getId(), $original);
+		$this->export->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER);
+		// Deleting the changed file is the other way out
+		$this->changeFile($files['pdf']->getId(), 'changed');
+		Server::get(IRootFolder::class)->getUserFolder(self::USER)->getFirstNodeById($files['pdf']->getId())?->delete();
+		self::nextRequest();
+		self::assertStringStartsWith('%PDF', $this->export->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER)['pdf']->getContent());
+	}
 }

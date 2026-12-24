@@ -305,7 +305,7 @@ class DocumentMailService {
 			$rendered = $this->preview->pdf($userId, $companyId, (int)$document->getId());
 			return [['name' => $rendered['filename'], 'content' => $rendered['pdf'], 'mime' => 'application/pdf']];
 		}
-		$files = $this->export->export($companyId, (int)$document->getId(), $userId);
+		$files = $this->export->exportUnchanged($companyId, (int)$document->getId(), $userId);
 		$list = [['name' => $files['pdf']->getName(), 'content' => $files['pdf']->getContent(), 'mime' => 'application/pdf']];
 		if (str_ends_with($files['xml']->getName(), '-xrechnung.xml')) {
 			$list[] = ['name' => $files['xml']->getName(), 'content' => $files['xml']->getContent(), 'mime' => 'application/xml'];

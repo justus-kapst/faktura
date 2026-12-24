@@ -18,6 +18,7 @@ use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\Payment;
+use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
@@ -77,7 +78,8 @@ class ExpenseService {
 		if ($expense->getFileId() !== null) {
 			try {
 				$fileName = $this->receiptFile($userId, $companyId, $id)->getName();
-			} catch (DoesNotExistException) {
+			} catch (DoesNotExistException|EInvoiceException) {
+				// Deleted, or its storage cannot be reached: the expense itself can still be read
 				$fileName = null;
 			}
 		}

@@ -136,8 +136,11 @@ class BackupService {
 	 */
 	public function verify(string $userId, int $companyId, int $fileId): array {
 		$this->access->requireOwner($userId, $companyId);
-		$file = $this->archive->archivedFile($companyId, $fileId);
-		if ($file === null || !str_ends_with(strtolower($file->getName()), '.zip')) {
+		$company = $this->companies->find($companyId);
+		// The id comes from the request: only the listed backups, no other file of anybody
+		$file = in_array($fileId, array_column($this->stored($company), 'fileId'), true)
+			? $this->archive->archiveRoot($companyId)->getFirstNodeById($fileId) : null;
+		if (!$file instanceof File) {
 			throw new DoesNotExistException('No backup file');
 		}
 		$path = $this->temp->getTemporaryFile('.zip');
