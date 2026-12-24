@@ -2511,6 +2511,13 @@ OC.L10N.register(
  "Already paid": "Bereits bezahlt",
  "Already in a direct debit file that was not cancelled": "Schon in einer Lastschriftdatei, die nicht storniert wurde",
  "No customer": "Kein Kunde",
- "Not logged in": "Nicht angemeldet"
+ "Not logged in": "Nicht angemeldet",
+ "The year must be between 1900 and 2100": "Das Jahr muss zwischen 1900 und 2100 liegen",
+ "Is this payment right?": "Stimmt diese Zahlung?",
+ "The payment date {date} is long before the document date {issued}. Is that right?": "Das Zahlungsdatum {date} liegt lange vor dem Belegdatum {issued}. Ist das richtig?",
+ "The payment date {date} is more than a year ago. Is that right?": "Das Zahlungsdatum {date} liegt mehr als ein Jahr zurück. Ist das richtig?",
+ "The receipt date {date} is more than a year ago. Is that right?": "Das Belegdatum {date} liegt mehr als ein Jahr zurück. Ist das richtig?",
+ "The receipt date {date} and the payment date {paid} are more than a year ago. Is that right?": "Das Belegdatum {date} und das Zahlungsdatum {paid} liegen mehr als ein Jahr zurück. Ist das richtig?",
+ "The cash book starts on {start}. A cash payment before that gets no entry there, because the opening balance already takes it into account. Is that right?": "Das Kassenbuch beginnt am {start}. Eine Barzahlung davor bekommt dort keinen Eintrag, weil sie im Anfangsbestand schon berücksichtigt ist. Ist das richtig?"
 },
 "nplurals=2; plural=(n != 1);");

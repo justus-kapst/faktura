@@ -56,6 +56,22 @@ describe('PaymentPanel', () => {
 		expect(wrapper.find('.payments__excess').text()).toContain('11')
 	})
 
+	it('asks once for everything that is unusual about a payment', async () => {
+		const wrapper = await open({ ...state(11900), cashBookStart: '2026-07-01' })
+		api.payments.create.mockResolvedValue(state(0, 11900))
+		confirmAction.mockResolvedValue(false)
+		await wrapper.findComponent('nc-text-field-stub[type="date"]').vm.$emit('update:modelValue', '2062-12-24')
+		await pay(wrapper, '119')
+		expect(confirmAction.mock.lastCall[0].lines).toEqual([expect.stringContaining('is in the future')])
+
+		await wrapper.findComponent('nc-text-field-stub[type="date"]').vm.$emit('update:modelValue', '2006-12-24')
+		await wrapper.findComponent('nc-select-stub').vm.$emit('update:modelValue', 'cash')
+		await pay(wrapper, '120')
+		expect(confirmAction).toHaveBeenCalledTimes(2)
+		expect(confirmAction.mock.lastCall[0].lines).toEqual([expect.stringContaining('too much'), expect.stringContaining('more than a year ago'), expect.stringContaining('gets no entry there')])
+		expect(api.payments.create).not.toHaveBeenCalled()
+	})
+
 	it('does not ask for the open amount or less', async () => {
 		const wrapper = await open(state(11900))
 		api.payments.create.mockResolvedValue(state(0, 11900))

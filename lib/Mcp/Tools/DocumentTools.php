@@ -424,6 +424,7 @@ class DocumentTools implements ToolProvider {
 			'payments' => $payments,
 			// Payments in the cash book are reversed, not deleted
 			'cashBookIds' => $this->payments->cashBookIds($userId, $companyId, $id),
+			'cashBookStart' => $this->payments->cashBookStart($userId, $companyId),
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),

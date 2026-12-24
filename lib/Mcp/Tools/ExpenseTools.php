@@ -59,7 +59,7 @@ class ExpenseTools implements ToolProvider {
 					return $this->expenses->get($u, $companyId, $id);
 				}, idempotent: true),
 			new Tool('book_expense', 'expenses', 'Book expense',
-				'Books a draft expense (assigns the number, archives the receipt, makes it immutable).', $id,
+				'Books a draft expense (assigns the number, archives the receipt, makes it immutable). Ask the user first when the receipt or payment date is in the future or more than a year ago. Paid in cash before "cashBookStart" (see get_expense), it gets no entry in the cash book: the opening balance already takes it into account.', $id,
 				function (Args $a, string $u): array {
 					$this->expenses->book($u, $a->companyId(), $a->int('id'));
 					return $this->expenses->get($u, $a->companyId(), $a->int('id'));

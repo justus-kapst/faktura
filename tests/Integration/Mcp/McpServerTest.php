@@ -208,6 +208,19 @@ final class McpServerTest extends TestCase {
 		self::assertSame(12000, $second['overpaidAmount']);
 	}
 
+	public function testImpossibleYearsAreRefused(): void {
+		$this->settings->save(true, ['read', 'drafts', 'payments']);
+		[$companyId, $customerId] = $this->company();
+		$lines = [['name' => 'Arbeit', 'quantity' => 1, 'unitPrice' => '100']];
+		$message = 'The year must be between 1900 and 2100';
+		[$error, $refused] = $this->call('mcp-alice', 'create_document_draft', ['companyId' => $companyId, 'type' => 'invoice', 'customerId' => $customerId, 'issueDate' => '0026-12-24', 'lines' => $lines]);
+		self::assertSame([true, ['issueDate' => $message]], [$error, $refused['fields']]);
+		$id = $this->draft($companyId, $customerId)['id'];
+		Server::get(DocumentService::class)->finalize('mcp-alice', $companyId, $id);
+		[$error, $refused] = $this->call('mcp-alice', 'record_payment', ['companyId' => $companyId, 'id' => $id, 'amount' => '120', 'paidOn' => '0026-12-24']);
+		self::assertSame([true, ['paidOn' => $message]], [$error, $refused['fields']]);
+	}
+
 	public function testDownPaymentAndCashDiscount(): void {
 		$this->settings->save(true, ['read', 'drafts', 'payments']);
 		[$companyId, $customerId] = $this->company();

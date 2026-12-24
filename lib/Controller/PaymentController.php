@@ -69,13 +69,14 @@ class PaymentController extends Controller {
 		}, Http::STATUS_CREATED);
 	}
 
-	/** @return array{payments: list<mixed>, cashBookIds: list<int>, paidTotal: int, paymentStatus: string, openAmount: int, discountAmount: int, discountUntil: ?string} */
+	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, discountAmount: int, discountUntil: ?string} */
 	private function state(int $companyId, int $id): array {
 		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
 		return [
 			'payments' => $this->payments->list($this->userId(), $companyId, $id),
 			// Payments in the cash book are reversed, not deleted
 			'cashBookIds' => $this->payments->cashBookIds($this->userId(), $companyId, $id),
+			'cashBookStart' => $this->payments->cashBookStart($this->userId(), $companyId),
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),

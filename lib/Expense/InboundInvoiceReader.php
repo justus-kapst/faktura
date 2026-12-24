@@ -12,6 +12,7 @@ namespace OCA\Faktura\Expense;
 use DOMDocument;
 use DOMElement;
 use DOMXPath;
+use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
 use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdDocumentPdfReader;
@@ -336,11 +337,11 @@ class InboundInvoiceReader {
 		if ($value === null || preg_match('/^(\d{4})(\d{2})(\d{2})$/', $value, $m) !== 1 || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
 			return null;
 		}
-		return "$m[1]-$m[2]-$m[3]";
+		return self::isoDate("$m[1]-$m[2]-$m[3]");
 	}
 
 	private static function isoDate(?string $value): ?string {
-		if ($value === null || preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) !== 1 || !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
+		if ($value === null || preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $value, $m) !== 1 || !checkdate((int)$m[2], (int)$m[3], (int)$m[1]) || !LocalDate::isPossibleYear($value)) {
 			return null;
 		}
 		return $value;

@@ -69,7 +69,7 @@ class ExpenseService {
 		return $this->expenses->search($companyId, $status, $year);
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -97,6 +97,8 @@ class ExpenseService {
 			'reversedBy' => $reversal === null ? null : ['id' => (int)$reversal->getId(), 'number' => $reversal->getNumber()],
 			// First day a reversal may have, null if it cannot be reversed (any more)
 			'reversibleFrom' => $original && $reversal === null ? self::reversibleFrom($expense, LocalDate::today($this->time)) : null,
+			// Paid in cash before this day, the expense gets no entry in the cash book
+			'cashBookStart' => $this->cash->startDate($companyId),
 		];
 	}
 
@@ -287,7 +289,7 @@ class ExpenseService {
 		$original = $this->reversible($companyId, $id);
 		$cashEntry = $this->cash->entryOfExpense($companyId, $id);
 		$today = LocalDate::today($this->time);
-		if ($date !== null && !self::isDate($date)) {
+		if ($date !== null && !LocalDate::isDate($date)) {
 			throw new ValidationException(['date' => 'Invalid date']);
 		}
 		$from = self::reversibleFrom($original, $today);
@@ -430,10 +432,10 @@ class ExpenseService {
 		$v = new Validator(['start' => $start, 'end' => $end]);
 		$from = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $start) ?: null;
 		$to = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $end) ?: null;
-		if ($from === null) {
+		if ($from === null || !LocalDate::isPossibleYear($start)) {
 			$v->addError('start', 'Invalid date');
 		}
-		if ($to === null || ($from !== null && $to < $from)) {
+		if ($to === null || !LocalDate::isPossibleYear($end) || ($from !== null && $to < $from)) {
 			$v->addError('end', 'Invalid date');
 		}
 		if ($km < 0 || $km > 100000) {
@@ -488,12 +490,7 @@ class ExpenseService {
 		$e->setSupplierCountry($country !== null ? strtoupper($country) : null);
 		$e->setReceiptNumber($v->string('receiptNumber', false, 64));
 		foreach (['receiptDate', 'paidOn'] as $field) {
-			$value = $v->string($field, false, 10);
-			if ($value !== null && !self::isDate($value)) {
-				$v->addError($field, 'Invalid date');
-				$value = null;
-			}
-			$e->{'set' . ucfirst($field)}($value);
+			$e->{'set' . ucfirst($field)}($v->date($field));
 		}
 		$e->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
 		$e->setNote($v->string('note', false, 4000));
@@ -625,9 +622,5 @@ class ExpenseService {
 				...($l->getVehicle() !== null ? [$l->getVehicle()] : []),
 			], $lines),
 		];
-	}
-
-	private static function isDate(string $value): bool {
-		return (DateTimeImmutable::createFromFormat('!Y-m-d', $value) ?: null)?->format('Y-m-d') === $value;
 	}
 }

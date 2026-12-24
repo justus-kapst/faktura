@@ -111,10 +111,8 @@ class VatPaymentService {
 	/** @param array<string, mixed> $input */
 	private function apply(VatPayment $payment, array $input): void {
 		$v = new Validator($input);
-		$paidOn = (string)$v->string('paidOn', true, 10);
-		if ($paidOn !== '' && !LocalDate::isDate($paidOn)) {
-			$v->addError('paidOn', 'Invalid date');
-		} elseif ($paidOn > LocalDate::today($this->time)) {
+		$paidOn = (string)$v->date('paidOn', true);
+		if ($paidOn > LocalDate::today($this->time)) {
 			$v->addError('paidOn', 'Must not be in the future');
 		}
 		$amount = $v->cents('amount', 1);

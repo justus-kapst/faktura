@@ -486,14 +486,14 @@ class DocumentService {
 			}
 		}
 		$d->setCustomerId($customerId);
-		$d->setIssueDate(self::date($v, 'issueDate'));
-		$d->setServiceDateFrom(self::date($v, 'serviceDateFrom'));
-		$d->setServiceDateTo(self::date($v, 'serviceDateTo') ?? $d->getServiceDateFrom());
+		$d->setIssueDate($v->date('issueDate'));
+		$d->setServiceDateFrom($v->date('serviceDateFrom'));
+		$d->setServiceDateTo($v->date('serviceDateTo') ?? $d->getServiceDateFrom());
 		if ($d->getServiceDateFrom() !== null && $d->getServiceDateTo() < $d->getServiceDateFrom()) {
 			$v->addError('serviceDateTo', 'Must not be before the start date');
 		}
-		$d->setDueDate(self::date($v, 'dueDate'));
-		$d->setValidUntil($d->getType() === 'quote' ? self::date($v, 'validUntil') : null);
+		$d->setDueDate($v->date('dueDate', openEnd: true));
+		$d->setValidUntil($d->getType() === 'quote' ? $v->date('validUntil', openEnd: true) : null);
 		if ($d->getValidUntil() !== null && $d->getIssueDate() !== null && $d->getValidUntil() < $d->getIssueDate()) {
 			$v->addError('validUntil', 'Must not be before the issue date');
 		}
@@ -640,18 +640,5 @@ class DocumentService {
 			return null;
 		}
 		return $invoice->getType() === 'invoice' && $invoice->getStatus() === 'final' ? $invoice : null;
-	}
-
-	private static function date(Validator $v, string $field): ?string {
-		$value = $v->string($field, false, 10);
-		if ($value === null) {
-			return null;
-		}
-		$parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-		if ($parsed === false || $parsed->format('Y-m-d') !== $value) {
-			$v->addError($field, 'Invalid date');
-			return null;
-		}
-		return $value;
 	}
 }

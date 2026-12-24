@@ -94,6 +94,20 @@ final class ValidatorTest extends TestCase {
 		$this->assertSame(['bic2', 'mail2', 'c2'], array_keys($v->errors()));
 	}
 
+	public function testDate(): void {
+		$v = new Validator([
+			'old' => '1900-01-01', 'far' => '2100-12-31', 'empty' => ' ', 'open' => '9999-12-31',
+			'typo' => '0026-12-24', 'late' => '2101-01-01', 'openTypo' => '0026-12-31', 'none' => '2026-02-30', 'text' => '24.12.2026',
+		]);
+		self::assertSame(['1900-01-01', '2100-12-31', null, '9999-12-31'], [$v->date('old'), $v->date('far'), $v->date('empty'), $v->date('open', openEnd: true)]);
+		self::assertSame([], $v->errors());
+		self::assertSame([null, null, null, null, null, null], [
+			$v->date('typo'), $v->date('late'), $v->date('openTypo', openEnd: true), $v->date('none'), $v->date('text'), $v->date('empty', true),
+		]);
+		$year = 'The year must be between 1900 and 2100';
+		self::assertSame(['typo' => $year, 'late' => $year, 'openTypo' => $year, 'none' => 'Invalid date', 'text' => 'Invalid date', 'empty' => 'Required'], $v->errors());
+	}
+
 	public function testDecimalE6(): void {
 		$v = new Validator(['p' => '12,50', 'q' => '0.000001', 'neg' => '-1', 'float' => 1.5, 'bad' => '1.2.3', 'many' => '1.1234567']);
 		$this->assertSame(12_500_000, $v->decimalE6('p'));

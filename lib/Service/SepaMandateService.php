@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
-use DateTimeImmutable;
 use OCA\Faktura\Db\Customer;
 use OCA\Faktura\Db\CustomerMapper;
 use OCA\Faktura\Db\SepaMandate;
@@ -259,14 +258,9 @@ class SepaMandateService {
 			}
 			$m->setDebtorIban((string)$iban);
 
-			$signedOn = $v->string('signedOn', true, 10);
-			if ($signedOn !== null) {
-				$date = DateTimeImmutable::createFromFormat('!Y-m-d', $signedOn);
-				if ($date === false || $date->format('Y-m-d') !== $signedOn) {
-					$v->addError('signedOn', 'Invalid date');
-				} elseif ($signedOn > $this->today()) {
-					$v->addError('signedOn', 'Must not be in the future');
-				}
+			$signedOn = $v->date('signedOn', true);
+			if ($signedOn !== null && $signedOn > $this->today()) {
+				$v->addError('signedOn', 'Must not be in the future');
 			}
 			$m->setSignedOn((string)$signedOn);
 

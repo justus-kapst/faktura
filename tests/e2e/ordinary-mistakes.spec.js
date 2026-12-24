@@ -637,6 +637,27 @@ test('an invoice dated in another year asks before it is finalized', async ({ pa
 	}
 })
 
+test('a payment with a mistyped year is asked about before it is recorded', async ({ page }) => {
+	const customer = await api(page, 'POST', `/${companyId}/customers`, { name: 'Zahlung GmbH', street: 'Weg 1', postalCode: '1010', city: 'Wien', countryCode: 'AT' })
+	const draft = await api(page, 'POST', `/${companyId}/documents`, { type: 'invoice', customerId: customer.id, lines: [{ name: 'Arbeit', quantity: '1', unitCode: 'C62', unitPrice: '100', vatRateKey: 'standard' }] })
+	await api(page, 'POST', `/${companyId}/documents/${draft.id}/finalize`)
+	const paid = async () => (await api(page, 'GET', `/${companyId}/documents/${draft.id}/payments`)).payments.length
+	await page.goto(app + '#/invoices/' + draft.id)
+	const date = page.getByLabel('Bezahlt am')
+	const question = dialog(page, 'Stimmt diese Zahlung?')
+	for (const [day, text] of [['2062-12-24', 'liegt in der Zukunft'], ['2006-12-24', 'liegt lange vor dem Belegdatum']]) {
+		await date.fill(day)
+		await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+		await expect(question.getByText(text)).toBeVisible()
+		await question.getByRole('button', { name: 'Abbrechen' }).click()
+		await expect(question).toBeHidden()
+	}
+	expect(await paid()).toBe(0)
+	await date.fill(today)
+	await page.getByRole('button', { name: 'Zahlung erfassen' }).click()
+	await expect.poll(paid).toBe(1)
+})
+
 test('switching the company saves the open draft where it belongs and shows the list of the other company', async ({ page }, testInfo) => {
 	const otherName = 'Zweite Firma' + (testInfo.retry ? ' ' + testInfo.retry : '')
 	const other = await api(page, 'POST', '', { name: otherName, countryCode: 'DE', street: 'Weg 2', postalCode: '10115', city: 'Berlin' })

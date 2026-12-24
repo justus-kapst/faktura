@@ -3,6 +3,11 @@
 
 import { getCanonicalLocale, n, t } from '@nextcloud/l10n'
 
+/** Paid longer before the document than this is rather a typing error than a prepayment */
+const PREPAID_DAYS = 90
+/** A year, also a leap year: older receipts are rare, a mistyped year is not */
+const OLD_DAYS = 366
+
 /** @param {string} type document type */
 export function typeLabel(type) {
 	return {
@@ -63,6 +68,77 @@ export function dateNoteText(note) {
 		year: t('faktura', 'The document date {date} is in another year. Is that right?', values, undefined, { escape: false }),
 		before: t('faktura', 'The document date {date} is before the date of {number} ({issued}). The numbers would then no longer follow the dates. Is that right?', values, undefined, { escape: false }),
 	}[note.kind] ?? ''
+}
+
+/**
+ * The server refuses other years anyway, so there is nothing to ask about them.
+ *
+ * @param {string} date "YYYY-MM-DD" or empty
+ */
+function isPossible(date) {
+	return date >= '1900' && date < '2101'
+}
+
+/**
+ * What is unusual about the day of a payment, one question each, before it is recorded.
+ *
+ * @param {{paidOn: string, method: string}} payment day "YYYY-MM-DD" and how it was paid
+ * @param {string|null} [documentDate] date of the invoice or receipt
+ * @param {string|null} [cashBookStart] first day of the cash book, if one is kept
+ * @return {string[]}
+ */
+export function paymentDateNotes({ paidOn, method }, documentDate = null, cashBookStart = null) {
+	if (!isPossible(paidOn)) {
+		return []
+	}
+	const today = localToday()
+	const values = { date: formatDate(paidOn), issued: formatDate(documentDate), start: formatDate(cashBookStart) }
+	const text = (message) => t('faktura', message, values, undefined, { escape: false })
+	const notes = []
+	if (paidOn > today) {
+		notes.push(text('The payment date {date} is in the future. Is that right?'))
+	} else if (documentDate && daysBetween(paidOn, documentDate) > PREPAID_DAYS) {
+		notes.push(text('The payment date {date} is long before the document date {issued}. Is that right?'))
+	} else if (daysBetween(paidOn, today) > OLD_DAYS) {
+		notes.push(oldPayment(paidOn))
+	}
+	if (method === 'cash' && cashBookStart && paidOn < cashBookStart) {
+		notes.push(text('The cash book starts on {start}. A cash payment before that gets no entry there, because the opening balance already takes it into account. Is that right?'))
+	}
+	return notes
+}
+
+/** @param {string} paidOn day "YYYY-MM-DD" */
+function oldPayment(paidOn) {
+	return t('faktura', 'The payment date {date} is more than a year ago. Is that right?', { date: formatDate(paidOn) }, undefined, { escape: false })
+}
+
+/**
+ * The same for an expense, with its receipt date.
+ *
+ * @param {{receiptDate: string, paidOn: string, paymentMethod: string}} expense form data
+ * @param {string|null} [cashBookStart] first day of the cash book, if one is kept
+ * @return {string[]}
+ */
+export function expenseDateNotes({ receiptDate, paidOn, paymentMethod }, cashBookStart = null) {
+	const today = localToday()
+	const values = { date: formatDate(receiptDate), paid: formatDate(paidOn) }
+	const text = (message) => t('faktura', message, values, undefined, { escape: false })
+	const notes = paymentDateNotes({ paidOn, method: paymentMethod }, receiptDate, cashBookStart)
+	if (!isPossible(receiptDate)) {
+		return notes
+	}
+	if (receiptDate > today) {
+		notes.unshift(text('The receipt date {date} is in the future. Is that right?'))
+	} else if (daysBetween(receiptDate, today) > OLD_DAYS) {
+		const paid = notes.indexOf(oldPayment(paidOn))
+		if (paid === -1) {
+			notes.unshift(text('The receipt date {date} is more than a year ago. Is that right?'))
+		} else {
+			notes[paid] = text('The receipt date {date} and the payment date {paid} are more than a year ago. Is that right?')
+		}
+	}
+	return notes
 }
 
 /**
