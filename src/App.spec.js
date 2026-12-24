@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Klaus Fischer
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { enableAutoUnmount, flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { api } from './api.js'
@@ -62,6 +62,16 @@ describe('App', () => {
 		expect(api.customers.list).toHaveBeenCalledWith(7, undefined, false)
 		expect(wrapper.text()).toContain('Beispiel GmbH')
 		expect(wrapper.text()).toContain('1010 Wien')
+	})
+
+	it('opens the bank view for a transaction, not a document with its number', async () => {
+		api.companies.list.mockResolvedValue([{ id: 7, name: 'Muster IT', countryCode: 'AT', currency: 'EUR', role: 'owner' }])
+		api.companies.options.mockResolvedValue({ vatRates: [], units: {} })
+		window.location.hash = '#/bank/5'
+		const wrapper = shallowMount(App, { global: { stubs: { NcContent: { template: '<div><slot /></div>' }, NcAppContent: { template: '<div><slot /></div>' } } } })
+		await flushPromises()
+		expect(wrapper.findComponent({ name: 'DocumentEditor' }).exists()).toBe(false)
+		expect(wrapper.findComponent({ name: 'BankImport' }).props('entryId')).toBe(5)
 	})
 
 	it('starts with the overview', async () => {

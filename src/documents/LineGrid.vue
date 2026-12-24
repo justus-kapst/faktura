@@ -52,6 +52,7 @@
 					v-if="editable || line.description"
 					v-model="line.description"
 					class="linegrid__details"
+					:class="{ invalid: errors[`lines.${i}.description`] }"
 					:disabled="!editable"
 					rows="1"
 					:placeholder="t('faktura', 'Details (optional)')"
@@ -110,7 +111,11 @@
 			</label>
 			<label v-if="!smallBusiness" class="linegrid__cell">
 				<span class="linegrid__label">{{ t('faktura', 'VAT') }}</span>
-				<select v-model="line.vatRateKey" :disabled="!editable" :aria-label="t('faktura', 'VAT rate of line {n}', { n: i + 1 })">
+				<select
+					v-model="line.vatRateKey"
+					:disabled="!editable"
+					:aria-label="t('faktura', 'VAT rate of line {n}', { n: i + 1 })"
+					:class="{ invalid: errors[`lines.${i}.vatRateKey`] }">
 					<option v-for="rate in vatRates" :key="rate.key" :value="rate.key">
 						{{ rate.category === 'S' ? formatDecimal(rate.rate, 0) + ' %' : rate.label }}
 					</option>

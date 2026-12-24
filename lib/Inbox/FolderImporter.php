@@ -46,9 +46,12 @@ class FolderImporter {
 	) {
 	}
 
-	/** @param array<string, mixed> $s normalized settings */
-	public function run(InboxSource $source, array $s): RunResult {
-		$result = new RunResult();
+	/**
+	 * @param array<string, mixed> $s normalized settings
+	 * @param RunResult $result filled along the way, so it is right even if the run ends with an exception
+	 */
+	public function run(InboxSource $source, array $s, RunResult $result): void {
+		$recovered = $this->items->recover($source, $result);
 		$userFolder = $this->rootFolder->getUserFolder($source->getUserId());
 		try {
 			$folder = $userFolder->get((string)$s['path']);
@@ -61,13 +64,16 @@ class FolderImporter {
 		$movePath = $s['afterImport'] === 'move' ? $folder->getPath() . '/' . $s['moveTo'] : null;
 		$files = [];
 		$this->collect($folder, (bool)$s['recursive'], $movePath, $s, $files);
-		usort($files, fn (File $a, File $b) => [$a->getMTime(), $a->getName()] <=> [$b->getMTime(), $b->getName()]);
+		// Oldest first, but recovered files before all others: a later run would not move them any more
+		$order = fn (File $f): array => [!in_array('file:' . $f->getId(), $recovered, true), $f->getMTime(), $f->getName()];
+		usort($files, fn (File $a, File $b) => $order($a) <=> $order($b));
 
 		$used = array_flip($this->expenses->findUsedSourceFiles($source->getCompanyId(), array_map(fn (File $f) => $f->getId(), $files)));
 		$moveTarget = null;
 		foreach ($files as $file) {
 			$key = 'file:' . $file->getId();
-			if ($this->items->seen($source, $key)) {
+			$done = in_array($key, $recovered, true);
+			if (!$done && $this->items->seen($source, $key)) {
 				continue;
 			}
 			if ($result->checked >= (int)$s['maxFilesPerRun']) {
@@ -78,12 +84,15 @@ class FolderImporter {
 			$hash = (string)$file->hash('sha256');
 			$status = isset($used[$file->getId()]) || ($s['skipDuplicateFiles'] && $this->items->isDuplicateContent($source, $hash))
 				? InboxItem::DUPLICATE
-				: InboxItem::IMPORTED;
-			$item = $this->items->claim($source, $key, $hash, $file->getName(), $status);
-			if ($item === null) {
+				: InboxItem::RUNNING;
+			$item = $done ? null : $this->items->claim($source, $key, $hash, $file->getName(), $status);
+			if ($item === null && !$done) {
 				continue;
 			}
-			if ($status === InboxItem::DUPLICATE) {
+			if ($item === null) {
+				// The draft exists, only moving the file is left
+				$result->duplicates++;
+			} elseif ($status === InboxItem::DUPLICATE) {
 				$result->duplicates++;
 			} else {
 				try {
@@ -116,7 +125,6 @@ class FolderImporter {
 				}
 			}
 		}
-		return $result;
 	}
 
 	/**

@@ -10,6 +10,7 @@ namespace OCA\Faktura\Service;
 use OCA\Faktura\Db\BankEntryMapper;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
@@ -34,6 +35,7 @@ class PaymentService {
 	public function __construct(
 		private PaymentMapper $payments,
 		private DocumentMapper $documents,
+		private DocumentLineMapper $lines,
 		private CompanyAccess $access,
 		private AuditLogService $audit,
 		private ITimeFactory $time,
@@ -182,17 +184,71 @@ class PaymentService {
 
 	/**
 	 * Updates paid_total and payment_status of a document. Credit notes that
-	 * correct an invoice count as settled on that invoice.
+	 * correct an invoice count as settled on that invoice; they stay open
+	 * only as far as the customer has paid too much and gets money back.
 	 */
 	public function recalculate(int $companyId, int $documentId): Document {
 		/** @var Document $document */
 		$document = $this->documents->findInCompany($companyId, $documentId);
-		$paid = array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $this->payments->findByDocument($companyId, $documentId)));
-		if ($document->getType() === 'invoice') {
-			foreach ($this->documents->findCorrections($companyId, $documentId) as $credit) {
-				$paid += $credit->getGrossTotal();
-			}
+		if ($document->getType() === 'credit_note' && $document->getReferencedDocumentId() !== null) {
+			$this->recalculate($companyId, $document->getReferencedDocumentId());
+			return $this->documents->findInCompany($companyId, $documentId);
 		}
+		$paid = $this->received($document);
+		$credits = $document->getType() === 'invoice' ? $this->documents->findCorrections($companyId, $documentId) : [];
+		$credited = array_sum(array_map(static fn (Document $c): int => $c->getGrossTotal(), $credits));
+		$excess = $credited - $document->getGrossTotal();
+		if ($excess > 0 && $excess <= $this->splitTolerance($credits)) {
+			// Only rounded, nobody gets these cents
+			$excess = 0;
+		}
+		$refund = max(0, min($credited, $paid + $excess));
+		$offset = $credited - $refund;
+		foreach ($credits as $credit) {
+			$paidOut = $this->received($credit);
+			$share = min($offset, max(0, $credit->getGrossTotal() - $paidOut));
+			$offset -= $share;
+			$this->setPaid($credit, $paidOut + $share);
+		}
+		// Paid back to the customer, who then took the money back as well (returned debit): owed again.
+		// Only up to what once arrived, as a payment on a credit note may be there just to close it.
+		$arrived = $offset > 0 ? array_sum(array_map(static fn (Payment $p): int => max(0, $p->getAmount()), $this->payments->findByDocument($companyId, $documentId))) : 0;
+		return $this->setPaid($document, $paid + $credited - min($offset, $arrived));
+	}
+
+	/**
+	 * Cents by which credit notes may exceed their invoice, because VAT and
+	 * amounts are rounded in each of them: one per line, only if there are several.
+	 *
+	 * @param list<Document> $credits
+	 */
+	public function splitTolerance(array $credits): int {
+		return count($credits) < 2 ? 0 : array_sum(array_map(
+			fn (Document $c): int => count($this->lines->findByDocument($c->getCompanyId(), (int)$c->getId())),
+			$credits,
+		));
+	}
+
+	/**
+	 * Amount in cents that was still open at a time, less what was paid since:
+	 * corrections finalized later do not count, as a direct debit handed in
+	 * before is collected in full.
+	 */
+	public function openWithoutCorrectionsSince(Document $document, int $timestamp): int {
+		$before = array_filter(
+			$this->documents->findCorrections($document->getCompanyId(), (int)$document->getId()),
+			static fn (Document $c): bool => (int)$c->getFinalizedAt() < $timestamp,
+		);
+		$credited = array_sum(array_map(static fn (Document $c): int => $c->getGrossTotal(), $before));
+		return max(0, $document->getGrossTotal() - $credited - $this->received($document));
+	}
+
+	/** Payments of a document in cents, without the credit notes that settle it */
+	public function received(Document $document): int {
+		return array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $this->payments->findByDocument($document->getCompanyId(), (int)$document->getId())));
+	}
+
+	private function setPaid(Document $document, int $paid): Document {
 		$document->setPaidTotal($paid);
 		$document->setPaymentStatus(match (true) {
 			$paid >= $document->getGrossTotal() => 'paid',

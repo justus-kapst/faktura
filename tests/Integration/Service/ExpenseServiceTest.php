@@ -18,6 +18,7 @@ use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\ReceiptScanService;
 use OCA\Faktura\Vendor\Dompdf\Dompdf;
+use OCP\Files\File;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -59,6 +60,50 @@ final class ExpenseServiceTest extends TestCase {
 				$folder->get($name)->delete();
 			}
 		}
+	}
+
+	/** Several browser tabs or users at once: the purchase is taken back only once */
+	public function testConcurrentReversalsReverseOnce(): void {
+		$id = (int)$this->expenses->create(self::USER, $this->companyId, $this->input())->getId();
+		$this->expenses->book(self::USER, $this->companyId, $id);
+		$procs = [];
+		$pipes = [];
+		for ($i = 0; $i < 6; $i++) {
+			$procs[$i] = proc_open([PHP_BINARY, __DIR__ . '/../Fixtures/reverse-expense.php', self::USER, (string)$this->companyId, (string)$id], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$i]);
+		}
+		$reversed = 0;
+		foreach ($procs as $i => $proc) {
+			stream_get_contents($pipes[$i][1]);
+			$error = stream_get_contents($pipes[$i][2]);
+			if (proc_close($proc) === 0) {
+				$reversed++;
+			} else {
+				self::assertMatchesRegularExpression('/already been reversed|database is locked/', $error);
+			}
+		}
+		self::assertSame(1, $reversed);
+		self::assertSame(1, Server::get(ExpenseMapper::class)->countReversals($this->companyId, $id));
+	}
+
+	/** Somebody saves the draft while its receipt is copied: what was not seen is not booked */
+	public function testBookRefusesADraftThatWasChangedMeanwhile(): void {
+		Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFile('receipt-test.pdf', '%PDF-1.4');
+		$id = (int)$this->expenses->create(self::USER, $this->companyId, $this->input(['filePath' => '/receipt-test.pdf']))->getId();
+		$export = $this->createMock(DocumentExportService::class);
+		$export->expects(self::once())->method('storeNew')->willReturnCallback(function (mixed ...$file) use ($id): File {
+			$this->expenses->update(self::USER, $this->companyId, $id, $this->input(['lines' => [['category' => 'office', 'description' => 'Papier', 'amount' => '1800.00', 'vatRate' => '20']]]));
+			return Server::get(DocumentExportService::class)->storeNew(...$file);
+		});
+		$slow = clone $this->expenses;
+		(new \ReflectionProperty(ExpenseService::class, 'export'))->setValue($slow, $export);
+		try {
+			$slow->book(self::USER, $this->companyId, $id);
+			self::fail('Booked although it was changed');
+		} catch (FinalizationException $e) {
+			self::assertSame('changed', $e->reason);
+		}
+		$booked = $this->expenses->book(self::USER, $this->companyId, $id);
+		self::assertSame(['booked', 180000], [$booked->getStatus(), $booked->getGrossTotal()]);
 	}
 
 	/** @return array<string, mixed> */
@@ -265,5 +310,14 @@ final class ExpenseServiceTest extends TestCase {
 
 		$this->expectException(ValidationException::class);
 		$this->expenses->travelAllowance(self::USER, $this->companyId, '2026-12-02T07:30', '2026-12-01T16:45', 0, '', '');
+	}
+
+	public function testAReversedExpenseIsNoDuplicate(): void {
+		$wrong = $this->expenses->create(self::USER, $this->companyId, $this->input());
+		$this->expenses->book(self::USER, $this->companyId, $wrong->getId());
+		$again = $this->expenses->create(self::USER, $this->companyId, $this->input());
+		$this->assertTrue($this->expenses->get(self::USER, $this->companyId, $again->getId())['duplicate']);
+		$this->expenses->reverse(self::USER, $this->companyId, $wrong->getId());
+		$this->assertFalse($this->expenses->get(self::USER, $this->companyId, $again->getId())['duplicate']);
 	}
 }

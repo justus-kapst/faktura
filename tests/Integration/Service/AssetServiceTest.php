@@ -191,6 +191,67 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame('EUER-2026.pdf', $reports->pdf(self::USER, $this->companyId, 2026)['filename']);
 	}
 
+	private function smallGermanCompany(): void {
+		$this->tearDown();
+		$this->companyId = Server::get(CompanyService::class)->create(self::USER, [
+			'name' => 'Klein', 'countryCode' => 'DE', 'taxNumber' => '12/345/67890', 'smallBusiness' => true,
+			'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin',
+		])->getId();
+	}
+
+	/** The VAT is part of the cost, but the limit of 800 EUR is meant without it */
+	public function testLowValueLimitIsNetForAGermanSmallBusiness(): void {
+		$this->smallGermanCompany();
+		$expenses = Server::get(ExpenseService::class);
+		$e = $expenses->create(self::USER, $this->companyId, [
+			'supplierName' => 'Elektro GmbH', 'receiptDate' => '2026-08-20', 'paidOn' => '2026-08-20', 'amountsAreGross' => true,
+			'lines' => [['category' => 'low_value_assets', 'description' => 'Monitor', 'amount' => '940.10', 'vatRate' => '19']],
+		]);
+		$expenses->book(self::USER, $this->companyId, $e->getId());
+		$candidate = $this->assets->candidates(self::USER, $this->companyId)[0];
+		self::assertSame([79000, 94010], [$candidate['net'], $candidate['cost']]);
+		$input = ['name' => 'Monitor', 'acquiredOn' => '2026-08-20', 'category' => 'low_value_assets', 'method' => 'immediate'];
+		$asset = $this->assets->create(self::USER, $this->companyId, $input + ['cost' => '940.10', 'expenseLineId' => $candidate['expenseLineId']]);
+		self::assertSame(94010, $asset['schedule'][0]['amount']);
+		$this->assets->create(self::USER, $this->companyId, $input + ['cost' => '952']);
+		$this->expectException(ValidationException::class);
+		$this->assets->create(self::USER, $this->companyId, $input + ['cost' => '960']);
+	}
+
+	/** The cost of a taken over receipt line can be changed: the VAT in it changes along */
+	public function testLowValueLimitCountsForTheEnteredCost(): void {
+		$this->smallGermanCompany();
+		$expenses = Server::get(ExpenseService::class);
+		foreach ([['2 Stühle', '2142'], ['Tisch', '833']] as [$text, $amount]) {
+			$e = $expenses->create(self::USER, $this->companyId, [
+				'supplierName' => 'Möbel GmbH', 'receiptDate' => '2026-08-20', 'paidOn' => '2026-08-20', 'amountsAreGross' => true,
+				'lines' => [['category' => 'low_value_assets', 'description' => $text, 'amount' => $amount, 'vatRate' => '19']],
+			]);
+			$expenses->book(self::USER, $this->companyId, $e->getId());
+		}
+		$lines = array_column($this->assets->candidates(self::USER, $this->companyId), 'expenseLineId', 'description');
+		$input = ['acquiredOn' => '2026-08-20', 'category' => 'low_value_assets', 'method' => 'immediate'];
+		// 798.32 net with accessories
+		$table = $this->assets->create(self::USER, $this->companyId, $input + ['name' => 'Tisch', 'cost' => '950', 'expenseLineId' => $lines['Tisch']]);
+		self::assertSame(95000, $table['schedule'][0]['amount']);
+		// One of the two chairs is 900 net
+		$this->expectException(ValidationException::class);
+		$this->assets->create(self::USER, $this->companyId, $input + ['name' => 'Stuhl', 'cost' => '1071', 'expenseLineId' => $lines['2 Stühle']]);
+	}
+
+	/** An asset written off at once can still be sold after the change to regular taxation */
+	public function testLowValueAssetStaysEditableAfterTheSmallBusiness(): void {
+		$this->smallGermanCompany();
+		$input = ['name' => 'Monitor', 'acquiredOn' => '2026-08-20', 'category' => 'low_value_assets', 'method' => 'immediate', 'cost' => '940.10'];
+		$id = $this->assets->create(self::USER, $this->companyId, $input)['id'];
+		$companies = Server::get(CompanyService::class);
+		$companies->update(self::USER, $this->companyId, ['smallBusiness' => false] + $companies->get(self::USER, $this->companyId)->jsonSerialize());
+		$asset = $this->assets->update(self::USER, $this->companyId, $id, ['disposedOn' => '2026-12-01'] + $input);
+		self::assertSame('2026-12-01', $asset['disposedOn']);
+		$this->expectException(ValidationException::class);
+		$this->assets->update(self::USER, $this->companyId, $id, ['cost' => '941'] + $input);
+	}
+
 	public function testByFieldMergesKennzahlen(): void {
 		self::assertSame([
 			['field' => '9130 Abschreibungen auf das Anlagevermögen', 'amount' => 150],

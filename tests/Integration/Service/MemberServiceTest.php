@@ -120,7 +120,7 @@ final class MemberServiceTest extends TestCase {
 	public function testExportsOfMembersGoToTheArchiveUser(): void {
 		$this->members->add(self::OWNER, $this->companyId, self::OTHER, 'member');
 		$customerId = Server::get(CustomerService::class)->create(self::OTHER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020',
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020',
 		])->getId();
 		$documents = Server::get(DocumentService::class);
 		$draft = $documents->create(self::OTHER, $this->companyId, [

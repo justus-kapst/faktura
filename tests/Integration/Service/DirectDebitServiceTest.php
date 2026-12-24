@@ -53,7 +53,7 @@ final class DirectDebitServiceTest extends TestCase {
 			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien', 'sepaCreditorId' => 'de98 zzz0 9999 9999 99',
 		])->getId();
 		$this->customerId = Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'kind' => 'business', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020',
+			'name' => 'Beispiel GmbH', 'kind' => 'business', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020',
 		])->getId();
 	}
 
@@ -646,5 +646,116 @@ final class DirectDebitServiceTest extends TestCase {
 		$this->mandate();
 		$this->expectException(ValidationException::class);
 		$this->collect($this->invoice('10', 'transfer'));
+	}
+
+	private function correct(Document $invoice, ?string $net = null): Document {
+		$draft = $this->documents->derive(self::USER, $this->companyId, $invoice->getId(), 'credit_note');
+		if ($net !== null) {
+			$this->documents->update(self::USER, $this->companyId, $draft->getId(), [
+				'customerId' => $this->customerId, 'referencedDocumentId' => $invoice->getId(),
+				'lines' => [['name' => 'Wartung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => $net, 'vatRateKey' => 'standard']],
+			]);
+		}
+		return $this->documents->finalize(self::USER, $this->companyId, $draft->getId());
+	}
+
+	private function pay(Document $d, string $amount): void {
+		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $d->getId(), ['amount' => $amount, 'paidOn' => '2026-12-15']);
+	}
+
+	private function received(Document $d): int {
+		return Server::get(PaymentService::class)->received($this->reload($d));
+	}
+
+	private function openAmount(Document $d): int {
+		return PaymentService::openAmount($this->reload($d));
+	}
+
+	public function testCollectedInFullAlthoughCorrectedMeanwhile(): void {
+		$this->mandate();
+		[$a, $b] = [$this->invoice('100'), $this->invoice('50')];
+		$run = $this->collect($a, $b);
+		$full = $this->correct($a);
+		$part = $this->correct($b, '20');
+		self::assertSame([0, 0], [$this->openAmount($full), $this->openAmount($part)], 'nothing was collected yet');
+
+		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		self::assertSame([12000, 6000], [$this->received($a), $this->received($b)]);
+		self::assertSame([12000, 2400], [$this->openAmount($full), $this->openAmount($part)], 'to be paid back');
+
+		$this->pay($full, '120');
+		$this->pay($part, '24');
+		foreach ([$a, $b, $full, $part] as $d) {
+			self::assertSame('paid', $this->reload($d)->getPaymentStatus());
+		}
+	}
+
+	public function testReturnOfACorrectedInvoiceLeavesNothingToPayBack(): void {
+		$this->mandate();
+		$a = $this->invoice('100');
+		$run = $this->collect($a);
+		$credit = $this->correct($a, '40');
+		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		self::assertSame(4800, $this->openAmount($credit));
+		$bank = Server::get(BankImportService::class);
+		$bank->import(self::USER, $this->companyId, 'a.xml', self::statement(['2026-12-14', '120.00', 'DBIT', $run['e2e'], 'RUECKLASTSCHRIFT']));
+		self::assertSame([0, 0], [$this->received($a), $this->openAmount($credit)]);
+		self::assertSame(7200, $this->openAmount($a));
+	}
+
+	public function testReturnAfterTheRefundIsOwedAgain(): void {
+		$this->mandate();
+		[$a, $b] = [$this->invoice('100'), $this->invoice('50')];
+		[$first, $second] = [$this->collect($a), $this->collect($b)];
+		$full = $this->correct($a);
+		$part = $this->correct($b, '20');
+		$bank = Server::get(BankImportService::class);
+		foreach ([$first, $second] as $run) {
+			$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		}
+		$this->pay($full, '120');
+		$this->pay($part, '24');
+		$bank->import(self::USER, $this->companyId, 'a.xml', self::statement(['2026-12-14', '120.00', 'DBIT', $first['e2e'], 'RUECKLASTSCHRIFT']));
+		$bank->import(self::USER, $this->companyId, 'b.xml', self::statement(['2026-12-14', '60.00', 'DBIT', $second['e2e'], 'RUECKLASTSCHRIFT']));
+		self::assertSame([12000, 6000], [$this->openAmount($a), $this->openAmount($b)]);
+
+		// Nothing ever arrived: the payment on the credit note only closed it
+		$c = $this->invoice('10');
+		$credit = $this->correct($c);
+		$this->pay($credit, '12');
+		self::assertSame('paid', $this->reload($c)->getPaymentStatus());
+	}
+
+	public function testReturnBeforeBookedAsPaidTakesNothingFromTheCorrection(): void {
+		$this->mandate();
+		$a = $this->invoice('100');
+		$run = $this->collect($a);
+		$credit = $this->correct($a);
+		Server::get(BankImportService::class)->import(self::USER, $this->companyId, 'a.xml', self::statement(['2026-12-14', '120.00', 'DBIT', $run['e2e'], 'RUECKLASTSCHRIFT']));
+		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		self::assertSame([0, 0, 0], [$this->received($a), $this->openAmount($a), $this->openAmount($credit)]);
+	}
+
+	public function testMoneyThatIsBookedAlreadyIsNotBookedAgain(): void {
+		$this->mandate();
+		// Corrected before the file: only the rest is collected
+		$a = $this->invoice('100');
+		$this->correct($a, '40');
+		$db = Server::get(IDBConnection::class);
+		$qb = $db->getQueryBuilder();
+		$qb->update('faktura_documents')->set('finalized_at', $qb->createNamedParameter(time() - 60))
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+		$first = $this->collect($a);
+		$this->pay($a, '72');
+		$this->debits->markPaid(self::USER, $this->companyId, $first['id'], []);
+		self::assertSame(7200, $this->received($a));
+
+		// Corrected after the file, and the bank import was faster
+		$b = $this->invoice('50');
+		$second = $this->collect($b);
+		$this->pay($b, '60');
+		$credit = $this->correct($b);
+		$this->debits->markPaid(self::USER, $this->companyId, $second['id'], []);
+		self::assertSame([6000, 6000], [$this->received($b), $this->openAmount($credit)]);
 	}
 }

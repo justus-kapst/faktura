@@ -87,6 +87,18 @@ class BankConnection extends Entity {
 		}
 	}
 
+	/**
+	 * When transactions were last fetched without an error; lastSyncAt is the
+	 * last attempt. Kept in lastResult ("successAt"), null if unknown.
+	 */
+	public function lastSuccessAt(): ?int {
+		$result = json_decode($this->lastResult ?? '', true);
+		if (is_array($result) && array_key_exists('successAt', $result)) {
+			return is_int($result['successAt']) ? $result['successAt'] : null;
+		}
+		return $this->lastError === null ? $this->lastSyncAt : null;
+	}
+
 	/** @return list<array{uid: string, iban: ?string, name: string, currency: ?string, bankAccountId: ?int, syncedUntil: ?string}> */
 	public function accountList(): array {
 		$data = json_decode($this->accounts ?? '[]', true);

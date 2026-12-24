@@ -21,13 +21,15 @@ use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\DocumentFinalizer;
 use OCA\Faktura\Service\NumberRangeService;
+use OCA\Faktura\Service\PaymentService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\DB\QueryBuilder\IQueryBuilder;
 use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 final class FinalizationTest extends TestCase {
-	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents',
+	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
 		'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log'];
 
 	private DocumentFinalizer $finalizer;
@@ -271,5 +273,180 @@ final class FinalizationTest extends TestCase {
 		self::assertNotEmpty($numbers);
 		self::assertSame(array_map(static fn (int $n) => sprintf('RE-2026-%04d', $n), range(1, count($numbers))), $numbers);
 		self::assertNull($this->audit->verify($company->getId()));
+	}
+
+	/**
+	 * Finalizes a document in another process while $change is under way here.
+	 *
+	 * @param callable(): void $change runs in a transaction that is committed when the other process waits
+	 * @return array{0: int, 1: string} exit code, output
+	 */
+	private function finalizeDuring(Company $company, Document $doc, callable $change, string ...$args): array {
+		if ($this->db->getDatabaseProvider() === IDBConnection::PLATFORM_SQLITE) {
+			$this->markTestSkipped('SQLite has no concurrent writers');
+		}
+		$this->db->beginTransaction();
+		try {
+			$change();
+			$proc = proc_open([PHP_BINARY, __DIR__ . '/../Fixtures/finalize.php', (string)$company->getId(), (string)$doc->getId(), ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+			sleep(3);
+			self::assertTrue(proc_get_status($proc)['running'], 'The other process did not wait');
+		} finally {
+			$this->db->commit();
+		}
+		$output = trim(stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]));
+		return [proc_close($proc), $output];
+	}
+
+	public function testSameDraftIsFinalizedOnlyOnce(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$line = [['1', '100', 'S', '20']];
+		// The number range exists already
+		$this->finalizer->finalize($company->getId(), $this->draft($company, $customer, $line)->getId(), 'u');
+		$doc = $this->draft($company, $customer, $line);
+		[$code, $output] = $this->finalizeDuring($company, $doc, function () use ($company, $doc): void {
+			$this->finalizer->finalize($company->getId(), $doc->getId(), 'u');
+		});
+		self::assertSame(1, $code, $output);
+		self::assertSame('RE-2026-0002', $this->documents->findInCompany($company->getId(), $doc->getId())->getNumber());
+		self::assertCount(1, Server::get(DocumentTaxMapper::class)->findByDocument($company->getId(), $doc->getId()));
+		self::assertSame('RE-2026-0003', $this->finalizer->finalize($company->getId(), $this->draft($company, $customer, $line)->getId(), 'u')->getNumber());
+	}
+
+	public function testManyRequestsForTheSameDraftGiveOneNumber(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$id = $this->draft($company, $customer, [['1', '100', 'S', '20']])->getId();
+		$procs = [];
+		$pipes = [];
+		for ($i = 0; $i < 6; $i++) {
+			$procs[$i] = proc_open([PHP_BINARY, __DIR__ . '/../Fixtures/finalize.php', (string)$company->getId(), (string)$id], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$i]);
+		}
+		$numbers = [];
+		foreach ($procs as $i => $proc) {
+			$out = trim(stream_get_contents($pipes[$i][1]));
+			stream_get_contents($pipes[$i][2]);
+			if (proc_close($proc) === 0) {
+				$numbers[] = $out;
+			}
+		}
+		self::assertSame(['RE-2026-0001'], $numbers);
+		self::assertCount(1, Server::get(DocumentTaxMapper::class)->findByDocument($company->getId(), $id));
+	}
+
+	public function testFinalizationSeesAChangeMadeMeanwhile(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$doc = $this->draft($company, $customer, [['1', '100', 'S', '20']]);
+		$seen = DocumentFinalizer::revision($this->documents->findInCompany($company->getId(), $doc->getId()), $this->lines->findByDocument($company->getId(), $doc->getId()));
+		[$code, $output] = $this->finalizeDuring($company, $doc, function () use ($company, $doc): void {
+			$this->audit->lock($company->getId());
+			$line = $this->lines->findByDocument($company->getId(), $doc->getId())[0];
+			$line->setUnitPriceE6(ScaledDecimal::toInt('200'));
+			$this->lines->update($line);
+		}, $seen);
+		self::assertSame(1, $code, $output);
+		self::assertStringContainsString('changed in the meantime', $output);
+		self::assertSame('draft', $this->documents->findInCompany($company->getId(), $doc->getId())->getStatus());
+	}
+
+	public function testCreditNotesAreLimitedToTheInvoice(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$id = $company->getId();
+		$invoice = $this->finalizer->finalize($id, $this->draft($company, $customer, [['1', '100', 'S', '20']])->getId(), 'u');
+		$credit = fn (string $price, ?Customer $to = null): Document => $this->draft($company, $to ?? $customer, [['1', $price, 'S', '20']], type: 'credit_note', ref: $invoice->getId());
+
+		$this->assertFinalizationFails('over_credit', $company, $credit('100.01'));
+		$new = new Customer();
+		foreach (['CompanyId' => $id, 'CustomerNumber' => 'K-2', 'Kind' => 'business', 'Name' => 'Andere GmbH', 'CountryCode' => 'AT', 'CreatedAt' => time(), 'UpdatedAt' => time()] as $field => $value) {
+			$new->{'set' . $field}($value);
+		}
+		$this->assertFinalizationFails('reference', $company, $credit('10', Server::get(CustomerMapper::class)->insert($new)));
+
+		$this->finalizer->finalize($id, $credit('60')->getId(), 'u');
+		// The invoice is settled in the same step
+		self::assertSame(7200, $this->documents->findInCompany($id, $invoice->getId())->getPaidTotal());
+		$this->assertFinalizationFails('over_credit', $company, $credit('41'));
+		$this->finalizer->finalize($id, $credit('40')->getId(), 'u');
+		self::assertSame('paid', $this->documents->findInCompany($id, $invoice->getId())->getPaymentStatus());
+	}
+
+	public function testDraftWithAnotherTaxSettingIsRefused(): void {
+		[$company, $customer] = $this->companyWithCustomer(smallBusiness: true);
+		$old = $this->draft($company, $customer, [['1', '100', 'E', '0']]);
+		$invoice = $this->finalizer->finalize($company->getId(), $this->draft($company, $customer, [['1', '100', 'E', '0']])->getId(), 'u');
+		$credit = $this->draft($company, $customer, [['1', '100', 'E', '0']], type: 'credit_note', ref: $invoice->getId());
+		$company->setSmallBusiness(false);
+		Server::get(CompanyMapper::class)->update($company);
+		$this->assertFinalizationFails('tax_status', $company, $old);
+		// A correction follows the invoice, not the present setting
+		self::assertSame(10000, $this->finalizer->finalize($company->getId(), $credit->getId(), 'u')->getGrossTotal());
+	}
+
+	public function testNothingToPayIsPaid(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$doc = $this->draft($company, $customer, [['1', '100', 'S', '20'], ['-1', '100', 'S', '20']]);
+		self::assertSame('paid', $this->finalizer->finalize($company->getId(), $doc->getId(), 'u')->getPaymentStatus());
+	}
+
+	public function testCorrectionInPartsMayDifferByRounding(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$id = $company->getId();
+		$payments = Server::get(PaymentService::class);
+		$line = ['1', '10.03', 'S', '20'];
+		foreach ([false, true] as $paid) {
+			$invoice = $this->finalizer->finalize($id, $this->draft($company, $customer, [$line, $line, $line])->getId(), 'u');
+			self::assertSame(3611, $invoice->getGrossTotal());
+			if ($paid) {
+				$payments->record($id, $invoice->getId(), 3611, '2026-12-10', 'transfer', null, null, 'u');
+			}
+			$paidBack = 0;
+			$credits = [];
+			for ($i = 0; $i < 3; $i++) {
+				$credits[] = $credit = $this->finalizer->finalize($id, $this->draft($company, $customer, [$line], type: 'credit_note', ref: $invoice->getId())->getId(), 'u');
+				self::assertSame(1204, $credit->getGrossTotal());
+				if ($paid && PaymentService::openAmount($credit) > 0) {
+					$paidBack += PaymentService::openAmount($credit);
+					$payments->record($id, $credit->getId(), PaymentService::openAmount($credit), '2026-12-11', 'transfer', null, null, 'u');
+				}
+			}
+			self::assertSame($paid ? 3611 : 0, $paidBack, 'never more than was received');
+			foreach ([$invoice, ...$credits] as $d) {
+				self::assertSame('paid', $this->documents->findInCompany($id, $d->getId())->getPaymentStatus());
+			}
+			$this->assertFinalizationFails('over_credit', $company, $this->draft($company, $customer, [['1', '0.05', 'S', '20']], type: 'credit_note', ref: $invoice->getId()));
+		}
+	}
+
+	public function testConcurrentCreditNotesDoNotExceedTheInvoice(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$id = $company->getId();
+		$line = [['1', '100', 'S', '20']];
+		$invoice = $this->finalizer->finalize($id, $this->draft($company, $customer, $line)->getId(), 'u');
+		$first = $this->draft($company, $customer, $line, type: 'credit_note', ref: $invoice->getId());
+		$second = $this->draft($company, $customer, $line, type: 'credit_note', ref: $invoice->getId());
+		Server::get(NumberRangeService::class)->prepare($id, 'credit_note', new \DateTimeImmutable('2026-12-09'));
+		[$code, $output] = $this->finalizeDuring($company, $second, function () use ($id, $first): void {
+			$this->finalizer->finalize($id, $first->getId(), 'u');
+		});
+		self::assertSame(1, $code, $output);
+		self::assertStringContainsString('exceed the total', $output);
+		self::assertSame(12000, $this->documents->findInCompany($id, $invoice->getId())->getPaidTotal());
+	}
+
+	public function testIssueDateIsTheLocalDay(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$doc = $this->draft($company, $customer, [['1', '100', 'S', '20']]);
+		$doc->setIssueDate(null);
+		$this->documents->update($doc);
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn((new \DateTimeImmutable('2027-01-01 00:30', new \DateTimeZone('Europe/Vienna')))->getTimestamp());
+		$property = new \ReflectionProperty(DocumentFinalizer::class, 'time');
+		$before = $property->getValue($this->finalizer);
+		$property->setValue($this->finalizer, $time);
+		try {
+			$final = $this->finalizer->finalize($company->getId(), $doc->getId(), 'u');
+		} finally {
+			$property->setValue($this->finalizer, $before);
+		}
+		self::assertSame(['2027-01-01', 'RE-2027-0001'], [$final->getIssueDate(), $final->getNumber()]);
 	}
 }

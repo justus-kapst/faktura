@@ -47,9 +47,11 @@ export function missingDataText(keys, purpose = 'finalize') {
 		'seller.postal_code': t('faktura', 'postal code of your company'),
 		'seller.city': t('faktura', 'city of your company'),
 		'seller.country_code': t('faktura', 'country of your company'),
+		'seller.iban': t('faktura', 'IBAN of your company'),
 		'seller.email': t('faktura', 'e-mail of your company'),
 		'seller.phone': t('faktura', 'phone number of your company'),
 		'buyer.name': t('faktura', 'customer name'),
+		'buyer.street': t('faktura', 'street of the customer'),
 		'buyer.postal_code': t('faktura', 'postal code of the customer'),
 		'buyer.city': t('faktura', 'city of the customer'),
 		'buyer.country_code': t('faktura', 'country of the customer'),
@@ -64,9 +66,11 @@ export function missingDataText(keys, purpose = 'finalize') {
 		: t('faktura', 'Before finalizing, please add: {list}.', { list })
 }
 
-/** @return {string} today as "YYYY-MM-DD" in local time */
-export function localToday() {
-	const d = new Date()
+/**
+ * @param {Date} d moment, now by default
+ * @return {string} its day as "YYYY-MM-DD" in local time
+ */
+export function localToday(d = new Date()) {
 	return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
 }
 

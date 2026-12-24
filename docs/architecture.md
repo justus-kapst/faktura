@@ -49,12 +49,23 @@ lookups together with a `company_id`.
 
 `DocumentFinalizer::finalize()` runs in a single transaction:
 
-1. re-validate (customer, lines, VAT category/rate, small business, credit note reference),
+1. lock the company row, then re-read and re-validate (customer, lines, VAT
+   category/rate, small business, credit note reference and total),
 2. recalculate line nets and the VAT breakdown,
 3. freeze company and customer data as JSON snapshots,
 4. take the next number from `NumberRangeService`,
 5. compute the SHA-256 content hash,
-6. append an audit entry.
+6. append an audit entry,
+7. for a credit note: update the payment status of the corrected invoice.
+
+Everything that checks a document before writing it (saving and deleting drafts,
+quote status, payments, reminders, export, sending) takes the same lock first,
+`AuditLogService::lock()`. It is not held while files are written or mail is sent.
+
+Reading a document returns a `revision`, a short hash of its stored header and
+lines. Update, delete and finalize accept it optionally and answer 409 with the
+code `changed` if the stored document is no longer in that state. Repeating the
+finalize request with the revision of the draft works (to retry a failed export).
 
 Numbers are gapless because the counter increment happens inside that
 transaction: the UPDATE locks the range row (PostgreSQL, MariaDB) or the
@@ -169,7 +180,8 @@ scoped libraries and validating it with Mustang.
   `PaymentService::record()` is the single entry point for manual and imported
   payments; it recalculates `documents.paid_total` and `payment_status`
   (`open`, `partial`, `paid`) in the same transaction. Finalized credit notes
-  that reference an invoice count as paid on that invoice.
+  that reference an invoice count as paid on that invoice; the credit note
+  itself stays open only for the part the customer has paid too much.
 - Payments are mutable bookkeeping data, not part of the immutable invoice:
   adding or deleting one is recorded in the audit log, the invoice itself is
   never touched.

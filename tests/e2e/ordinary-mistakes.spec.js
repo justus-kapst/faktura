@@ -502,3 +502,45 @@ test('the cash book can be turned off and on in the settings without losing entr
 	}
 	expect(await entries(page)).toEqual(before)
 })
+
+test('an invoice and a quote can be downloaded instead of sent', async ({ page }) => {
+	const customer = await api(page, 'POST', `/${companyId}/customers`, { name: 'Abholer GmbH', street: 'Weg 1', postalCode: '1010', city: 'Wien', countryCode: 'AT' })
+	const lines = [{ name: 'Arbeit', quantity: '1', unitCode: 'C62', unitPrice: '100', vatRateKey: 'standard' }]
+	const invoice = await api(page, 'POST', `/${companyId}/documents`, { type: 'invoice', customerId: customer.id, lines })
+	const quote = await api(page, 'POST', `/${companyId}/documents`, { type: 'quote', customerId: customer.id, lines })
+	/** @param {import('@playwright/test').Locator} trigger that starts the download */
+	const saved = async (trigger) => {
+		// The browser of the tests also "downloads" the preview, which it cannot show
+		const [download] = await Promise.all([page.waitForEvent('download', (d) => d.url().endsWith('?download=1')), trigger.click()])
+		const chunks = await (await download.createReadStream()).toArray()
+		expect(Buffer.concat(chunks).subarray(0, 5).toString()).toBe('%PDF-')
+		return download.suggestedFilename()
+	}
+
+	await page.goto(app + '#/invoices/' + invoice.id)
+	await page.getByRole('button', { name: 'Festschreiben', exact: true }).click()
+	await saved(dialog(page, 'Beleg festschreiben').getByRole('button', { name: 'Festschreiben & herunterladen' }))
+	const { number } = await api(page, 'GET', `/${companyId}/documents/${invoice.id}`)
+	expect(await saved(page.getByRole('link', { name: 'PDF herunterladen' }))).toContain(number)
+
+	// An empty quote must not use up a number
+	const empty = await api(page, 'POST', `/${companyId}/documents`, { type: 'quote', lines: [] })
+	await page.goto(app + '#/quotes/' + empty.id)
+	await page.getByRole('button', { name: 'PDF herunterladen' }).click()
+	await expect(page.getByText('Bitte zuerst einen Kunden wählen und mindestens eine Position eingeben.')).toBeVisible()
+	expect((await api(page, 'GET', `/${companyId}/documents/${empty.id}`)).number).toBeNull()
+
+	// A quote has no number yet: asked first, "Cancel" leaves the draft as it is
+	await page.goto(app + '#/quotes/' + quote.id)
+	const button = page.getByRole('button', { name: 'PDF herunterladen' })
+	const question = dialog(page, 'Dieses Angebot herunterladen')
+	await button.click()
+	await question.getByRole('button', { name: 'Abbrechen' }).click()
+	expect((await api(page, 'GET', `/${companyId}/documents/${quote.id}`)).status).toBe('draft')
+	await button.click()
+	const fileName = await saved(question.getByRole('button', { name: 'Markieren & herunterladen' }))
+	const sent = await api(page, 'GET', `/${companyId}/documents/${quote.id}`)
+	expect(sent.status).toBe('sent')
+	expect(sent.number).toBeTruthy()
+	expect(fileName).toContain(sent.number)
+})

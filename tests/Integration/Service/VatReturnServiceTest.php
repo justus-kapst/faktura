@@ -58,7 +58,7 @@ final class VatReturnServiceTest extends TestCase {
 			: ['name' => 'Muster IT', 'countryCode' => 'DE', 'vatId' => 'DE123456789', 'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin'],
 		)->getId();
 		$customers = Server::get(CustomerService::class);
-		$local = $customers->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => $country, 'city' => 'Linz', 'postalCode' => '4020'])->getId();
+		$local = $customers->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => $country, 'street' => 'Ring 5', 'city' => 'Linz', 'postalCode' => '4020'])->getId();
 		$eu = $customers->create(self::USER, $this->companyId, ['name' => 'Exemple SARL', 'countryCode' => 'FR', 'vatId' => 'FR40303265045', 'city' => 'Paris', 'postalCode' => '75001', 'street' => 'Rue 1'])->getId();
 		$documents = Server::get(DocumentService::class);
 		$invoice = $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [

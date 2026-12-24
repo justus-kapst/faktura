@@ -20,6 +20,9 @@ use DateTimeImmutable;
  * - not while the last reminder has not been sent (it needs a look),
  * - only when the waiting days of the level have passed AND the payment
  *   deadline of the previous reminder is over,
+ * - not while an incoming bank transaction that may pay the invoice waits
+ *   to be assigned (looked up by DunningService only for invoices that
+ *   would be reminded otherwise),
  * - only when the customer has an e-mail address.
  */
 final class AutoPolicy {
@@ -32,6 +35,7 @@ final class AutoPolicy {
 	public const LAST_UNSENT = 'last_unsent';
 	public const NOT_DUE = 'not_due';
 	public const DEADLINE_OPEN = 'deadline_open';
+	public const PAYMENT_TO_ASSIGN = 'payment_to_assign';
 	public const NO_EMAIL = 'no_email';
 
 	/** At most this many reminders are sent per company and run; the rest follow the next day. */
@@ -79,6 +83,6 @@ final class AutoPolicy {
 
 	/** Reasons that need someone to act (shown in the summary notification). */
 	public static function needsAttention(?string $reason): bool {
-		return in_array($reason, [self::LAST_UNSENT, self::NO_EMAIL], true);
+		return in_array($reason, [self::LAST_UNSENT, self::PAYMENT_TO_ASSIGN, self::NO_EMAIL], true);
 	}
 }

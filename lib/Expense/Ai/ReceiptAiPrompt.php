@@ -145,6 +145,14 @@ final class ReceiptAiPrompt {
 		$credit = ($a['creditNote'] ?? false) === true;
 		if ($credit) {
 			$warnings[] = 'credit_note';
+			// Printed as positive amounts; an expense that brings money back is negative
+			if ((float)($total ?? array_sum(array_column($lines, 'amount'))) > 0) {
+				$negate = static fn (string $amount): string => str_starts_with($amount, '-') ? substr($amount, 1) : '-' . $amount;
+				$total = $total !== null ? $negate($total) : null;
+				foreach ($lines as $i => $line) {
+					$lines[$i]['amount'] = $negate($line['amount']);
+				}
+			}
 		}
 		$method = $a['paymentMethod'] ?? null;
 		return [

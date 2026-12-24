@@ -110,6 +110,18 @@ SHA-256 of the attachment; `file:<id>` for folders. With "skip files that were
 already imported" (default) the SHA-256 is also compared across all sources of
 the company. Files that are already the receipt of an expense are skipped.
 
+A row is `running` until its draft exists. If a run dies (out of memory, server
+restart), a later run finds such rows: with a draft they are done, otherwise
+the file is taken once more; if that run dies too, the file is listed as
+failed, the user is notified, and the source goes on with the others. Until
+then the source waits (a run counts as dead after 10 minutes). A mail with a
+failed attachment is not marked or moved.
+
+If the mail server refuses to deliver a single mail, the check stops before it
+and the next one tries again. Refused a second time, the mail is listed as
+failed and the others go on. A mail that was moved or deleted in the meantime
+is skipped.
+
 "Check all mails again" forgets the position in the mailbox and failed items;
 imported items stay, so nothing is imported twice.
 

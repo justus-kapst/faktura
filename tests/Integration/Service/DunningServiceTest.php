@@ -18,7 +18,9 @@ use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DesignService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningService;
+use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -49,7 +51,7 @@ final class DunningServiceTest extends TestCase {
 			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
 		])->getId();
 		$this->customerId = Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'email' => 'buchhaltung@example.org',
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020', 'email' => 'buchhaltung@example.org',
 		])->getId();
 	}
 
@@ -67,9 +69,28 @@ final class DunningServiceTest extends TestCase {
 		}
 	}
 
+	public function testCreditNoteIsOnlyOpenForMoneyToPayBack(): void {
+		$paid = $this->invoice();
+		$this->payments->add(self::USER, $this->companyId, $paid->getId(), ['amount' => '50', 'paidOn' => '2026-12-01']);
+		$draft = $this->documents->derive(self::USER, $this->companyId, $paid->getId(), 'credit_note');
+		$credit = $this->documents->finalize(self::USER, $this->companyId, $draft->getId());
+		// 50 of 120 were paid, so 50 go back
+		self::assertSame('partial', $credit->getPaymentStatus());
+		self::assertSame(5000, PaymentService::openAmount($credit));
+		$this->payments->add(self::USER, $this->companyId, $credit->getId(), ['amount' => '50', 'paidOn' => '2026-12-05']);
+		self::assertSame('paid', $this->reload($credit)->getPaymentStatus());
+
+		// Nothing was paid: nothing to pay back, until money arrives after all
+		$unpaid = $this->invoice();
+		$credit = $this->documents->finalize(self::USER, $this->companyId, $this->documents->derive(self::USER, $this->companyId, $unpaid->getId(), 'credit_note')->getId());
+		self::assertSame('paid', $credit->getPaymentStatus());
+		$this->payments->add(self::USER, $this->companyId, $unpaid->getId(), ['amount' => '120', 'paidOn' => '2026-12-05']);
+		self::assertSame(12000, PaymentService::openAmount($this->reload($credit)));
+	}
+
 	/** Final invoice over 120.00 gross (100 net + 20 % VAT), due $overdueDays ago. */
 	private function invoice(int $overdueDays = 40): Document {
-		$due = (new DateTimeImmutable('today'))->modify(sprintf('-%d days', $overdueDays))->format('Y-m-d');
+		$due = (new DateTimeImmutable('today'))->modify(sprintf('%+d days', -$overdueDays))->format('Y-m-d');
 		$draft = $this->documents->create(self::USER, $this->companyId, [
 			'type' => 'invoice', 'customerId' => $this->customerId, 'dueDate' => $due,
 			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
@@ -162,6 +183,7 @@ final class DunningServiceTest extends TestCase {
 		self::assertFalse($row['reminderDue']);
 		self::assertSame(1, $this->reload($invoice)->getDunningLevel());
 
+		$this->yesterday();
 		$second = $this->dunning->create(self::USER, $this->companyId, $invoice->getId());
 		self::assertSame(2, $second->getLevel());
 		self::assertCount(2, $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
@@ -193,6 +215,7 @@ final class DunningServiceTest extends TestCase {
 		self::assertSame('4', $settings['interestRate']);
 		$invoice = $this->invoice(73);
 		$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+		$this->yesterday();
 		$second = $this->dunning->create(self::USER, $this->companyId, $invoice->getId());
 		self::assertSame(550, $second->getFee());
 		// 120.00 × 4 % × 73 / 365 = 0.96
@@ -204,6 +227,7 @@ final class DunningServiceTest extends TestCase {
 		self::assertStringContainsString((string)$invoice->getNumber(), $snapshot['letter']);
 
 		// Highest level is repeated, never exceeded
+		$this->yesterday();
 		self::assertSame(2, $this->dunning->create(self::USER, $this->companyId, $invoice->getId())->getLevel());
 
 		$this->expectException(ValidationException::class);
@@ -215,5 +239,39 @@ final class DunningServiceTest extends TestCase {
 		$this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '120', 'paidOn' => '2026-12-01']);
 		$this->expectException(FinalizationException::class);
 		$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+	}
+
+	/** Moves the reminders of the company one day back: only one a day is possible */
+	private function yesterday(): void {
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('faktura_dunnings')->set('issue_date', $qb->createNamedParameter((new DateTimeImmutable(LocalDate::today(Server::get(ITimeFactory::class))))->modify('-1 day')->format('Y-m-d')))
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($this->companyId)))->executeStatement();
+	}
+
+	public function testARepeatedRequestDoesNotIssueTheNextLevel(): void {
+		$invoice = $this->invoice(40);
+		$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+		try {
+			$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+			self::fail('A second reminder on the same day');
+		} catch (FinalizationException $e) {
+			self::assertStringContainsString('already got a reminder today', $e->getMessage());
+		}
+		self::assertCount(1, $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
+		$this->yesterday();
+		self::assertSame(2, $this->dunning->create(self::USER, $this->companyId, $invoice->getId())->getLevel());
+	}
+
+	public function testAnInvoiceThatIsNotDueYetIsNotReminded(): void {
+		foreach ([0, -5] as $overdueDays) {
+			$invoice = $this->invoice($overdueDays);
+			try {
+				$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+				self::fail('Reminded before the due date');
+			} catch (FinalizationException $e) {
+				self::assertStringContainsString('not due yet', $e->getMessage());
+			}
+			self::assertSame([], $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
+		}
 	}
 }

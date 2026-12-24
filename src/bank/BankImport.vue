@@ -96,7 +96,7 @@
 					</tr>
 				</thead>
 				<tbody>
-					<tr v-for="entry in entries" :key="entry.id">
+					<tr v-for="entry in shown" :key="entry.id" :class="{ bank__wanted: entry.id === entryId }">
 						<td>{{ formatDate(entry.bookingDate) }}</td>
 						<td>
 							{{ entry.counterpartyName || '–' }}
@@ -212,6 +212,9 @@
 					</tr>
 				</tbody>
 			</table>
+			<NcButton v-if="shown.length < entries.length" class="bank__more" @click="limit += PAGE">
+				{{ t('faktura', 'Show more ({count})', { count: entries.length - shown.length }) }}
+			</NcButton>
 		</div>
 
 		<CsvMappingDialog
@@ -273,6 +276,8 @@ import { returnReasonLabel } from '../sepa.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
+	/** open transaction to look at first, e.g. from the overdue invoices */
+	entryId: { type: Number, default: null },
 	/** read-only member: no import, no booking */
 	viewer: { type: Boolean, default: false },
 	/** owners manage the bank accounts */
@@ -287,6 +292,13 @@ const tabs = [
 ]
 const status = ref('open')
 const entries = ref([])
+/** Rows drawn at once: thousands would freeze the browser */
+const PAGE = 200
+const limit = ref(PAGE)
+const shown = computed(() => {
+	const wanted = entries.value.filter((e) => e.id === props.entryId)
+	return [...wanted, ...entries.value.filter((e) => e.id !== props.entryId)].slice(0, limit.value)
+})
 const loading = ref(true)
 const error = ref('')
 const busy = ref(null)
@@ -390,7 +402,10 @@ async function load() {
 		loading.value = false
 	}
 }
-watch(status, load)
+watch(status, () => {
+	limit.value = PAGE
+	load()
+})
 onMounted(load)
 
 /** @param {Event} event file input change */
@@ -647,6 +662,14 @@ function onBooked() {
 
 .bank__table a {
 	text-decoration: underline;
+}
+
+.bank__wanted {
+	background-color: var(--color-primary-element-light);
+}
+
+.bank__more {
+	margin: 12px 0;
 }
 
 .bank__text {

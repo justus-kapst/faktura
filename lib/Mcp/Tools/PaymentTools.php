@@ -64,7 +64,7 @@ class PaymentTools implements ToolProvider {
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}, destructive: true),
 			new Tool('create_reminder', 'payments', 'Issue reminder',
-				'Issues the next reminder level (payment reminder, then dunning letters with fees/interest as configured) for an overdue invoice. It is not sent; use send_reminder.',
+				'Issues the next reminder level (payment reminder, then dunning letters with fees/interest as configured) for an overdue invoice, at most one per invoice and day. It is not sent; use send_reminder.',
 				Schema::company($document, ['id']),
 				fn (Args $a, string $u) => $this->dunning->create($u, $a->companyId(), $a->int('id'))),
 			new Tool('get_reminder_pdf', 'payments', 'Get reminder PDF', 'PDF of a reminder letter.',

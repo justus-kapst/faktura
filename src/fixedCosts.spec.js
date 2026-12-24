@@ -36,6 +36,12 @@ describe('prefills', () => {
 		expect(prefill).toMatchObject({ supplierName: 'Post', frequency: 'quarterly', counterpartyIban: 'AT61', startDate: '2027-02-10' })
 		expect(fixedCostInput(prefill).lines[0].amount).toBe('15.00')
 	})
+	it('starts with the usual VAT rate of the country', () => {
+		const suggestion = { name: 'Post', frequency: 'monthly', last: '2027-01-10', amount: 1190 }
+		expect(fixedCostFromSuggestion(suggestion, '19').lines[0].vatRate).toBe('19')
+		expect(fixedCostInput(null, '19').lines[0].vatRate).toBe('19')
+	})
+
 	it('trims stored decimals for the form', () => {
 		const form = fixedCostInput({ lines: [{ category: 'phone', amount: '29.900000', vatRate: '20.000000', privatePercent: '0' }] })
 		expect(form.lines[0]).toMatchObject({ amount: '29.90', vatRate: '20', privatePercent: '0' })

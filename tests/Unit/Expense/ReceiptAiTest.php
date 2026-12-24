@@ -146,4 +146,19 @@ final class ReceiptAiTest extends TestCase {
 		// Unknown file type and no text: nothing to send
 		$this->assertNull($reader->read('PK', 'application/zip', '', 'i'));
 	}
+
+	public function testACreditNoteIsNegative(): void {
+		$answer = ['creditNote' => true, 'total' => '100.00', 'lines' => [['amount' => '120.00', 'vatRate' => '20'], ['amount' => '-20.00', 'vatRate' => '20']]];
+		$s = ReceiptAiPrompt::normalize($answer, self::AT_RATES);
+		$this->assertSame('-100.00', $s['total']);
+		$this->assertSame(['-120.00', '20.00'], array_column($s['lines'], 'amount'));
+		$this->assertContains('credit_note', $s['warnings']);
+		$this->assertSame($s, ReceiptAiPrompt::checked($s, null));
+		// The model already gave negative amounts
+		$s = ReceiptAiPrompt::normalize(['creditNote' => true, 'total' => '-100.00', 'lines' => [['amount' => '-100.00', 'vatRate' => '20']]], self::AT_RATES);
+		$this->assertSame('-100.00', $s['total']);
+		$this->assertSame('-100.00', $s['lines'][0]['amount']);
+		$s = ReceiptAiPrompt::normalize(['creditNote' => true, 'lines' => [['amount' => '5.00', 'vatRate' => '20']]], self::AT_RATES);
+		$this->assertSame('-5.00', $s['lines'][0]['amount']);
+	}
 }

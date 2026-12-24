@@ -67,7 +67,8 @@ class DocumentMapper extends CompanyScopedMapper {
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('referenced_document_id', $qb->createNamedParameter($invoiceId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('credit_note')))
-			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')));
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
 	}
 

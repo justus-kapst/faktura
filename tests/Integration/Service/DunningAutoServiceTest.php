@@ -9,7 +9,10 @@ namespace OCA\Faktura\Tests\Integration\Service;
 
 use DateTimeImmutable;
 use OCA\Faktura\Db\AuditLogEntryMapper;
+use OCA\Faktura\Db\BankConnection;
 use OCA\Faktura\Db\BankConnectionMapper;
+use OCA\Faktura\Db\BankEntry;
+use OCA\Faktura\Db\BankEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\CompanyUserMapper;
 use OCA\Faktura\Db\CustomerMapper;
@@ -20,6 +23,7 @@ use OCA\Faktura\EInvoice\InvoiceDataFactory;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AuditLogService;
+use OCA\Faktura\Service\BankImportService;
 use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
@@ -30,6 +34,8 @@ use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningAutoService;
 use OCA\Faktura\Service\DunningService;
+use OCA\Faktura\Service\LocalDate;
+use OCA\Faktura\Service\OpenItems;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
@@ -41,12 +47,14 @@ use OCP\Mail\IMessage;
 use OCP\Notification\IManager as INotificationManager;
 use OCP\Notification\INotification;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
 final class DunningAutoServiceTest extends TestCase {
 	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
-		'faktura_dunnings', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+		'faktura_dunnings', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users',
+		'faktura_bank_connections', 'faktura_bank_entries'];
 	private const USER = 'faktura-dunning-auto-test';
 
 	private DocumentService $documents;
@@ -81,12 +89,7 @@ final class DunningAutoServiceTest extends TestCase {
 			Server::get(DocumentPreviewService::class), Server::get(InvoiceDataFactory::class), $mailer,
 			Server::get(AuditLogService::class), Server::get(ITimeFactory::class), Server::get(IDBConnection::class), new NullLogger(),
 		);
-		$this->dunning = new DunningService(
-			Server::get(DunningMapper::class), Server::get(DocumentMapper::class), Server::get(CompanyMapper::class),
-			Server::get(CustomerMapper::class), Server::get(CompanyAccess::class), Server::get(DesignService::class),
-			Server::get(InvoicePdfRenderer::class), Server::get(DocumentExportService::class), $mail,
-			Server::get(AuditLogService::class), Server::get(ITimeFactory::class), Server::get(IDBConnection::class),
-		);
+		$this->dunning = $this->dunning($mail, Server::get(ITimeFactory::class));
 		$realNotifications = Server::get(INotificationManager::class);
 		$notifications = $this->createMock(INotificationManager::class);
 		$notifications->method('createNotification')->willReturnCallback(fn () => $realNotifications->createNotification());
@@ -106,6 +109,16 @@ final class DunningAutoServiceTest extends TestCase {
 		$this->customerId = $this->customer('buchhaltung@example.org');
 	}
 
+	private function dunning(DocumentMailService $mail, ITimeFactory $time): DunningService {
+		return new DunningService(
+			Server::get(DunningMapper::class), Server::get(DocumentMapper::class), Server::get(CompanyMapper::class),
+			Server::get(CustomerMapper::class), Server::get(CompanyAccess::class), Server::get(DesignService::class),
+			Server::get(InvoicePdfRenderer::class), Server::get(DocumentExportService::class), $mail,
+			Server::get(AuditLogService::class), $time, Server::get(IDBConnection::class),
+			Server::get(BankEntryMapper::class), Server::get(OpenItems::class), new NullLogger(),
+		);
+	}
+
 	protected function tearDown(): void {
 		$db = Server::get(IDBConnection::class);
 		foreach (self::TABLES as $table) {
@@ -123,7 +136,7 @@ final class DunningAutoServiceTest extends TestCase {
 
 	private function customer(?string $email, string $kind = 'business'): int {
 		return Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'email' => $email, 'kind' => $kind,
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020', 'email' => $email, 'kind' => $kind,
 		])->getId();
 	}
 
@@ -264,5 +277,161 @@ final class DunningAutoServiceTest extends TestCase {
 
 		$this->expectException(ValidationException::class);
 		$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels'], 'auto' => ['mode' => 'always']]);
+	}
+
+	private function connection(string $status, int $lastSyncAt, ?string $error, ?int $successAt = null, array $accounts = []): void {
+		$c = new BankConnection();
+		$c->setCompanyId($this->companyId);
+		$c->setUserId(self::USER);
+		$c->setProvider('enablebanking');
+		$c->setInstitution('Testbank ' . bin2hex(random_bytes(3)));
+		$c->setCountry('AT');
+		$c->setStatus($status);
+		$c->setLastSyncAt($lastSyncAt);
+		$c->setLastError($error);
+		$c->setLastResult($successAt !== null ? json_encode(['successAt' => $successAt]) : null);
+		$c->setAccountList($accounts);
+		$c->setCreatedAt(time());
+		$c->setUpdatedAt(time());
+		Server::get(BankConnectionMapper::class)->insert($c);
+	}
+
+	/** @return array<string, array{list<array<int, mixed>>, ?string}> connections, hold reason */
+	public static function connections(): array {
+		$account = static fn (int $id): array => [['uid' => 'u' . $id, 'iban' => null, 'name' => 'Konto', 'currency' => 'EUR', 'bankAccountId' => $id, 'syncedUntil' => null]];
+		return [
+			'works' => [[['active', 0, null]], null],
+			'failing for days, tried just now' => [[['active', 0, 'Bank down', 3]], 'bank_stale'],
+			'failing since today' => [[['active', 0, 'Bank down', 1]], null],
+			'failing, last success unknown' => [[['active', 0, 'Bank down']], 'bank_stale'],
+			'one of two is dead' => [[['active', 0, null], ['active', 0, 'Bank down', 3]], 'bank_stale'],
+			'never finished setting up' => [[['active', 0, null], ['pending', 0, null], ['failed', 0, 'No access']], null],
+			'expired' => [[['expired', 3, 'Expired', 3, $account(1)]], 'bank_stale'],
+			'expired and replaced' => [[['expired', 3, 'Expired', 3, $account(1)], ['active', 0, null, null, $account(1)]], null],
+		];
+	}
+
+	/** @param list<array<int, mixed>> $connections status, days since the last attempt, error, days since the last success, accounts */
+	#[DataProvider('connections')]
+	public function testHeldUnlessEveryBankConnectionWorks(array $connections, ?string $held): void {
+		$this->mode('send');
+		$this->invoice(40);
+		foreach ($connections as $c) {
+			$this->connection($c[0], time() - $c[1] * 86400, $c[2], isset($c[3]) ? time() - $c[3] * 86400 : null, $c[4] ?? []);
+		}
+		$run = $this->auto->runAll($this->companyId, true)[0];
+		self::assertSame($held, $run['held']);
+		self::assertCount($held === null ? 1 : 0, $this->sent);
+	}
+
+	/** @param array{date?: string, iban?: string, bookedFor?: int} $more bookedFor: booked before for this customer */
+	private function bankEntry(int $amount, string $remittance, string $name = 'Jemand Anders', array $more = []): int {
+		$entry = new BankEntry();
+		$entry->setCompanyId($this->companyId);
+		$entry->setImportId(1);
+		$entry->setFingerprint('dun-test-' . bin2hex(random_bytes(6)));
+		$entry->setSource('camt');
+		$entry->setBookingDate($more['date'] ?? LocalDate::today(Server::get(ITimeFactory::class)));
+		$entry->setCounterpartyIban($more['iban'] ?? null);
+		$entry->setCustomerId($more['bookedFor'] ?? null);
+		$entry->setAmount($amount);
+		$entry->setCurrency('EUR');
+		$entry->setCounterpartyName($name);
+		$entry->setRemittance($remittance);
+		$entry->setStatus(isset($more['bookedFor']) ? BankEntry::STATUS_BOOKED : BankEntry::STATUS_OPEN);
+		$entry->setCreatedAt(time());
+		return (int)Server::get(BankEntryMapper::class)->insert($entry)->getId();
+	}
+
+	public function testNoReminderWhileAnUnassignedPaymentFits(): void {
+		$this->mode('send');
+		$named = $this->invoice(40);
+		$this->bankEntry(5000, 'Danke', 'Beispiel GmbH');
+		$payment = $this->bankEntry(5000, 'Rechnung ' . $named->getNumber());
+		$run = $this->auto->runAll($this->companyId, true)[0];
+		self::assertSame([], $run['sent']);
+		self::assertSame([['documentId' => $named->getId(), 'number' => $named->getNumber(), 'reason' => 'payment_to_assign']], $run['attention']);
+		self::assertSame([], $this->sent);
+		self::assertFalse($this->dunning->approve(self::USER, $this->companyId, [$named->getId()])[0]['sent']);
+		// The payment that fits best is shown, to be found in the bank view
+		self::assertSame([
+			'id' => $payment, 'bookingDate' => LocalDate::today(Server::get(ITimeFactory::class)), 'amount' => 5000, 'currency' => 'EUR', 'counterpartyName' => 'Jemand Anders',
+		], $this->dunning->overdue(self::USER, $this->companyId)[0]['waitingPayment']);
+
+		// By hand it stays possible
+		self::assertSame(1, $this->dunning->create(self::USER, $this->companyId, $named->getId())->getLevel());
+	}
+
+	public function testAPaymentOfTheSameAmountHoldsTheReminderAnotherDoesNot(): void {
+		$this->mode('send');
+		$this->invoice(40);
+		$this->bankEntry(777, 'Kleinbetrag');
+		$this->bankEntry(-12000, 'Abbuchung');
+		self::assertCount(1, $this->auto->runAll($this->companyId, true)[0]['sent']);
+		$this->invoice(40);
+		$this->bankEntry(12000, 'Danke');
+		self::assertSame([], $this->auto->runAll($this->companyId, true)[0]['sent']);
+	}
+
+	public function testMoneyFromBeforeTheInvoiceDoesNotHoldTheReminder(): void {
+		$this->mode('send');
+		$this->invoice(40);
+		$this->bankEntry(12000, 'Danke', 'Beispiel GmbH', ['date' => (new DateTimeImmutable('today'))->modify('-3 days')->format('Y-m-d')]);
+		self::assertCount(1, $this->auto->runAll($this->companyId, true)[0]['sent']);
+
+		// Paid in advance: it names the invoice
+		$prepaid = $this->invoice(40);
+		$this->bankEntry(12000, 'Rechnung ' . $prepaid->getNumber(), 'Beispiel GmbH', ['date' => (new DateTimeImmutable('today'))->modify('-3 days')->format('Y-m-d')]);
+		self::assertSame([], $this->auto->runAll($this->companyId, true)[0]['sent']);
+	}
+
+	public function testAPaymentFromAKnownIbanHoldsTheReminder(): void {
+		$this->mode('send');
+		$this->invoice(40);
+		$this->bankEntry(5000, 'Anzahlung', 'Holding', ['iban' => 'AT022050302101023600']);
+		self::assertCount(1, $this->auto->runAll($this->companyId, true)[0]['sent']);
+
+		$this->bankEntry(9900, 'Rechnung vom Vorjahr', 'Holding', ['iban' => 'AT022050302101023600', 'bookedFor' => $this->customerId]);
+		$this->invoice(40);
+		self::assertSame([], $this->auto->runAll($this->companyId, true)[0]['sent']);
+	}
+
+	public function testHeldInvoicesAreToldOnce(): void {
+		$this->mode('approve');
+		$first = $this->invoice(40);
+		$this->bankEntry(5000, 'Rechnung ' . $first->getNumber());
+		$this->auto->runAll($this->companyId, true);
+		$this->auto->runAll($this->companyId, true);
+		self::assertSame(['dunning_auto_payment'], $this->notified);
+
+		$second = $this->invoice(40);
+		$this->bankEntry(5000, 'Rechnung ' . $second->getNumber());
+		$this->auto->runAll($this->companyId, true);
+		self::assertSame(['dunning_auto_payment', 'dunning_auto_payment'], $this->notified);
+		// One of them sorted out: nothing new to tell
+		$this->dunning->setBlocked(self::USER, $this->companyId, $second->getId(), true);
+		$this->auto->runAll($this->companyId, true);
+		self::assertCount(2, $this->notified);
+	}
+
+	public function testTheDayOfAReminderIsTheLocalOne(): void {
+		$invoice = $this->invoice(40);
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn((int)strtotime('tomorrow 23:30 UTC'));
+		$dunning = $this->dunning($this->createMock(DocumentMailService::class), $time)->create(self::USER, $this->companyId, $invoice->getId());
+		self::assertSame(gmdate('Y-m-d', (int)strtotime('tomorrow 00:00 UTC') + 86400), substr($dunning->getIssueDate(), 0, 10));
+	}
+
+	public function testTheBankViewReachesOldOpenTransactions(): void {
+		$db = Server::get(IDBConnection::class);
+		$db->beginTransaction();
+		for ($i = 0; $i < 600; $i++) {
+			$this->bankEntry(100 + $i, 'Umsatz ' . $i, 'Kunde ' . $i);
+		}
+		$old = $this->bankEntry(5000, 'Danke', 'Beispiel GmbH', ['date' => '2020-01-01']);
+		$db->commit();
+		$open = Server::get(BankImportService::class)->entries(self::USER, $this->companyId, 'open');
+		self::assertCount(601, $open);
+		self::assertSame($old, $open[600]['id'], 'the oldest one can be reached too');
 	}
 }

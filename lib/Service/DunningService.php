@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
+use OCA\Faktura\Db\BankEntry;
+use OCA\Faktura\Db\BankEntryMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\CustomerMapper;
@@ -25,10 +27,12 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Payment\Matching\PaymentMatcher;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
+use Psr\Log\LoggerInterface;
 
 /**
  * Payment reminders for overdue invoices.
@@ -46,6 +50,7 @@ class DunningService {
 	use TTransactional;
 
 	public const MAX_LEVELS = 5;
+	public const FAILED = 'The reminder could not be completed. Please check the invoice; details are in the Nextcloud log.';
 
 	public function __construct(
 		private DunningMapper $dunnings,
@@ -60,6 +65,9 @@ class DunningService {
 		private AuditLogService $audit,
 		private ITimeFactory $time,
 		private IDBConnection $db,
+		private BankEntryMapper $bankEntries,
+		private OpenItems $openItems,
+		private LoggerInterface $logger,
 	) {
 	}
 
@@ -111,6 +119,7 @@ class DunningService {
 		$settings = self::settingsOf($this->companies->find($companyId));
 		$maxLevel = self::autoMaxLevel($settings);
 		$rows = [];
+		$ready = [];
 		foreach ($this->documents->findOverdue($companyId, $today->format('Y-m-d')) as $document) {
 			$history = $this->dunnings->findByDocument($companyId, (int)$document->getId());
 			$last = $history === [] ? null : $history[count($history) - 1];
@@ -123,7 +132,15 @@ class DunningService {
 			$reminderDue = $dueOn <= $today && ($last === null || $last->getLevel() < count($settings['levels']));
 			$blocked = (bool)$document->getDunningBlocked();
 			$directDebit = is_array($snapshot['sepa_direct_debit'] ?? null);
-			$rows[] = [
+			$reason = AutoPolicy::reason(
+				$blocked, $directDebit, $last?->getLevel() ?? 0, $last?->getSentAt() !== null,
+				$last !== null ? substr($last->getDeadline(), 0, 10) : null, $reminderDue,
+				trim((string)($snapshot['email'] ?? '')) !== '', $maxLevel, $today,
+			);
+			if ($reason === null || $reason === AutoPolicy::NO_EMAIL) {
+				$ready[] = $document;
+			}
+			$rows[(int)$document->getId()] = [
 				'documentId' => $document->getId(),
 				'number' => $document->getNumber(),
 				'customerName' => $snapshot['name'] ?? '',
@@ -142,15 +159,58 @@ class DunningService {
 				'blocked' => $blocked,
 				'directDebit' => $directDebit,
 				// null: the automatic run would issue the next reminder now
-				'autoReason' => AutoPolicy::reason(
-					$blocked, $directDebit, $last?->getLevel() ?? 0, $last?->getSentAt() !== null,
-					$last !== null ? substr($last->getDeadline(), 0, 10) : null, $reminderDue,
-					trim((string)($snapshot['email'] ?? '')) !== '', $maxLevel, $today,
-				),
+				'autoReason' => $reason,
+				// The bank transaction that may pay the invoice, for the reason "payment_to_assign"
+				'waitingPayment' => null,
 				'history' => array_map(static fn (Dunning $d): array => $d->jsonSerialize(), $history),
 			];
 		}
-		return $rows;
+		foreach ($this->waitingPayments($companyId, $ready) as $documentId => $payment) {
+			$rows[$documentId]['autoReason'] = AutoPolicy::PAYMENT_TO_ASSIGN;
+			$rows[$documentId]['waitingPayment'] = $payment;
+		}
+		return array_values($rows);
+	}
+
+	/**
+	 * The unassigned incoming payment that fits each of the invoices best.
+	 * Money that arrived before an invoice was issued counts only if it names the invoice.
+	 *
+	 * @param list<Document> $documents
+	 * @return array<int, array{id: int, bookingDate: string, amount: int, currency: string, counterpartyName: ?string}> keyed by document id
+	 */
+	private function waitingPayments(int $companyId, array $documents): array {
+		$entries = $documents === [] ? [] : array_filter(
+			$this->bankEntries->findByStatus($companyId, BankEntry::STATUS_OPEN),
+			static fn (BankEntry $e): bool => $e->getAmount() > 0,
+		);
+		if ($entries === []) {
+			return [];
+		}
+		$items = array_values($this->openItems->find($companyId, $documents));
+		$issued = [];
+		foreach ($documents as $document) {
+			$issued[(int)$document->getId()] = substr((string)$document->getIssueDate(), 0, 10);
+		}
+		$matcher = new PaymentMatcher();
+		$found = $score = [];
+		foreach ($entries as $entry) {
+			$tx = $entry->toTransaction();
+			foreach ($matcher->match($tx, $items)->proposals as $proposal) {
+				foreach ($proposal->allocations as $allocation) {
+					$id = $allocation->item->documentId;
+					$fits = $tx->bookingDate >= $issued[$id] || in_array('number', $proposal->reasons, true);
+					if ($fits && $proposal->score > ($score[$id] ?? 0)) {
+						$score[$id] = $proposal->score;
+						$found[$id] = [
+							'id' => (int)$entry->getId(), 'bookingDate' => $tx->bookingDate, 'amount' => $entry->getAmount(),
+							'currency' => $entry->getCurrency(), 'counterpartyName' => $entry->getCounterpartyName(),
+						];
+					}
+				}
+			}
+		}
+		return $found;
 	}
 
 	/** @return list<Dunning> */
@@ -173,6 +233,8 @@ class DunningService {
 		$today = $this->today();
 
 		$dunning = $this->atomic(function () use ($userId, $companyId, $documentId, $company, $settings, $today, $automatic): Dunning {
+			// Two requests at once (a retry, two users, the automatic run) must not issue two levels
+			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getType() !== 'invoice' || $document->getStatus() !== 'final') {
@@ -182,7 +244,15 @@ class DunningService {
 			if ($openCents <= 0) {
 				throw new FinalizationException('dunning', 'The invoice is paid.');
 			}
+			if ($document->getDueDate() !== null && substr($document->getDueDate(), 0, 10) >= $today->format('Y-m-d')) {
+				throw new FinalizationException('dunning', 'The invoice is not due yet.');
+			}
 			$history = $this->dunnings->findByDocument($companyId, $documentId);
+			foreach ($history as $earlier) {
+				if (substr($earlier->getIssueDate(), 0, 10) === $today->format('Y-m-d')) {
+					throw new FinalizationException('dunning', 'This invoice already got a reminder today. The next one is possible from tomorrow.');
+				}
+			}
 			$level = min(count($settings['levels']), count($history) === 0 ? 1 : $history[count($history) - 1]->getLevel() + 1);
 			$config = $settings['levels'][$level - 1];
 
@@ -342,6 +412,10 @@ class DunningService {
 				$results[] = ['documentId' => $id, 'number' => $row['number'], 'dunningId' => (int)$r['dunning']->getId(), 'sent' => $r['sent'], 'error' => $r['error']];
 			} catch (FinalizationException $e) {
 				$results[] = ['documentId' => $id, 'number' => $row['number'], 'dunningId' => null, 'sent' => false, 'error' => $e->getMessage()];
+			} catch (\Throwable $e) {
+				// The others are still sent, and the user sees which one was not
+				$this->logger->error('Payment reminder failed', ['exception' => $e, 'documentId' => $id]);
+				$results[] = ['documentId' => $id, 'number' => $row['number'], 'dunningId' => null, 'sent' => false, 'error' => self::FAILED];
 			}
 		}
 		return $results;
@@ -351,6 +425,7 @@ class DunningService {
 	public function setBlocked(string $userId, int $companyId, int $documentId, bool $blocked): array {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $documentId, $blocked): array {
+			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getType() !== 'invoice') {
@@ -545,6 +620,6 @@ class DunningService {
 	}
 
 	private function today(): DateTimeImmutable {
-		return new DateTimeImmutable('@' . $this->time->getTime());
+		return new DateTimeImmutable(LocalDate::today($this->time));
 	}
 }

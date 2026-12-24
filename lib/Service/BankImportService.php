@@ -84,6 +84,7 @@ class BankImportService {
 		private FixedCostService $fixedCosts,
 		private ExpenseMapper $expenseMapper,
 		private AuditLogService $audit,
+		private OpenItems $openItems,
 	) {
 	}
 
@@ -199,7 +200,7 @@ class BankImportService {
 		}
 		$similar = $this->possibleDuplicates($companyId, $statement, $fingerprints, $known, $accountIds);
 		$skip = array_flip($skip);
-		$openItems = $this->openItems($companyId);
+		$openItems = $this->openItems->find($companyId);
 		$collected = $this->runItems->findCollectedByEndToEndId($companyId);
 		$matcher = new PaymentMatcher();
 		$new = 0;
@@ -244,7 +245,7 @@ class BankImportService {
 				$booked++;
 				$row['booked'] = true;
 				$rows[$i] = $row;
-				$openItems = $this->openItems($companyId);
+				$openItems = $this->openItems->find($companyId);
 				continue;
 			}
 			// A debit of a fixed cost (phone contract, rent): linked to its expense
@@ -369,7 +370,7 @@ class BankImportService {
 			throw new ValidationException(['status' => 'Invalid value']);
 		}
 		$entries = $this->entries->findByStatus($companyId, $status);
-		$openItems = $status === BankEntry::STATUS_OPEN ? array_values($this->openItems($companyId)) : [];
+		$openItems = $status === BankEntry::STATUS_OPEN ? array_values($this->openItems->find($companyId)) : [];
 		$matcher = new PaymentMatcher();
 		$collected = null;
 		$rows = [];
@@ -476,7 +477,7 @@ class BankImportService {
 				}
 				$cents = intdiv((int)$amountE6, 10000);
 				$sum += $cents;
-				$item = $this->openItem($document, [], []);
+				$item = OpenItems::of($document);
 				$items[] = new Allocation($item, Money::ofMinor($cents, $entry->getCurrency()));
 			}
 			if ($sum > $available) {
@@ -963,7 +964,7 @@ class BankImportService {
 		foreach ($items as $item) {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $item->getDocumentId());
-			$amount = min($item->getAmount(), max(0, $document->getPaidTotal()));
+			$amount = min($item->getAmount(), max(0, $this->paymentService->received($document)));
 			if ($amount > 0) {
 				$this->paymentService->record($companyId, $document->getId(), -$amount, $date, 'direct_debit',
 					'SEPA return ' . $item->getEndToEndId(), $entry->getFingerprint(), $userId, $entry->getBankAccountId());
@@ -1018,46 +1019,6 @@ class BankImportService {
 		$entry->setResolvedBy($userId);
 		$entry->setResolvedAt($this->time->getTime());
 		$this->entries->update($entry);
-	}
-
-	/**
-	 * @return array<int, OpenItem> keyed by document id
-	 */
-	private function openItems(int $companyId): array {
-		$ibans = $this->entries->knownIbansByCustomer($companyId);
-		foreach ($this->mandates->findAllInCompany($companyId, 5000) as $mandate) {
-			if ($mandate->getStatus() === MandateState::STATUS_ACTIVE) {
-				$ibans[$mandate->getCustomerId()][] = $mandate->getDebtorIban();
-			}
-		}
-		$items = [];
-		foreach ($this->documents->findUnpaid($companyId) as $document) {
-			if (PaymentService::openAmount($document) <= 0 || $document->getNumber() === null) {
-				continue;
-			}
-			$items[(int)$document->getId()] = $this->openItem($document, $ibans[(int)$document->getCustomerId()] ?? [], []);
-		}
-		return $items;
-	}
-
-	/**
-	 * @param list<string> $ibans
-	 * @param list<string> $extraNames
-	 */
-	private function openItem(Document $document, array $ibans, array $extraNames): OpenItem {
-		$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
-		$names = array_values(array_filter(array_merge([$snapshot['name'] ?? null, $snapshot['contact_name'] ?? null], $extraNames)));
-		$open = PaymentService::openAmount($document);
-		return new OpenItem(
-			documentId: (int)$document->getId(),
-			documentNumber: (string)$document->getNumber(),
-			// confirm() books on fully paid documents too (overpayment); the matcher needs a positive amount
-			openAmount: Money::ofMinor(max(1, $open), $document->getCurrency()),
-			type: $document->getType() === 'credit_note' ? OpenItem::TYPE_CREDIT_NOTE : OpenItem::TYPE_INVOICE,
-			customerNames: $names,
-			customerIbans: array_values(array_unique($ibans)),
-			dueDate: $document->getDueDate() !== null ? substr($document->getDueDate(), 0, 10) : null,
-		);
 	}
 
 	/**

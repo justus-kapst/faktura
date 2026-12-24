@@ -6,6 +6,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Documents have a `revision` in the API. Sent back when saving, deleting or finalizing, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
+- German companies: invoices above EUR 250 gross are only finalized with name and address of the customer, as the VAT act requires. A PO box goes into the street field; outside of the EU and Switzerland the postal code may be missing. Before, such an invoice could be issued without the address. This also applies to recurring invoices: they stay drafts until the address is complete.
+- Austrian companies: the same applies above EUR 400 gross, except for small businesses and for invoices to consumers.
+- Drafts: if someone else, or another window, has changed a draft in the meantime, Faktura no longer overwrites those changes. It says so and offers to load the current version.
+- Expenses and fixed costs: a hint appears when the VAT rate is not usual in the country of the company, for example 20 % in Germany.
+- Expenses: a draft shows a warning if another expense with the same supplier and receipt number exists. Before, a receipt that arrived twice by e-mail gave two drafts without any hint.
+- Expenses: receipts that arrive by themselves carry a note in the draft if they are in a foreign currency, a credit note, reverse charge, or name several totals. Before, these warnings were lost.
+- Invoices, credit notes and quotes: "Download PDF" next to "Send by e-mail", in the "…" menu of the lists, and "Finalize and download" when finalizing. For documents that are not sent by e-mail from Faktura.
+
+### Changed
+- A credit note is only finalized if it has the customer of the invoice and all corrections together do not exceed the total of the invoice. Several partial corrections may differ from it by rounding, at most one cent per line.
+- Invoices to public buyers (XRechnung) need the IBAN of the company, unless they are paid by direct debit. Before, a file was created that the receiver rejects.
+- An invoice with a total of 0.00 counts as paid at once and never becomes overdue.
+- Reminders: an invoice gets at most one reminder a day, and none before it is due. Before, repeating a request issued the next level with its fee.
+- Automatic reminders: an invoice is skipped while a bank payment that may belong to it is not assigned yet. The overdue list shows the payment and links to it in the bank view, and a notification says when an invoice is held for this reason.
+- Bank: the list "To assign" now shows up to 5000 transactions, before it was 500.
+
+### Fixed
+- Finalizing the same draft twice at the same moment (double click, two windows) could use up two invoice numbers. Now it is finalized once.
+- A draft from before a change of the "Small business" setting could be finalized with the wrong VAT. Now it has to be saved again first.
+- A credit note uses the VAT of the corrected invoice, even if the small business setting or the VAT rate has changed since.
+- A credit note for an unpaid invoice stayed open although nothing had to be paid back. Now only the amount to pay back is open. Credit notes issued before this version are updated with the next payment or correction of their invoice.
+- When a direct debit file is marked as paid, an invoice that was corrected in the meantime is booked with the full amount that was collected, so the amount to pay back is open on the credit note. If it is returned, only what was really paid is taken back, and a correction that was already paid out is owed again.
+- An invoice without a date that is finalized shortly after midnight gets the date of that day, not of the day before.
+- Setting a quote dated in another year to sent failed if there was no number range for that year yet.
+- Invoice drafts: the line that is wrong is marked, also with an empty line above it. When a draft cannot be saved, it is said why, and the page can be left without saving.
+- An invoice without items is reported before finalizing, in plain words.
+- A document that cannot be loaded shows a message instead of loading forever.
+- New expenses and fixed costs start with the usual VAT rate of the country of the company. German companies got 20 % instead of 19 %. Fixed costs that are already saved keep their rate: please check them once.
+- Asset register, Germany: the limit for low-value assets is compared with the price without VAT for small businesses too.
+- Expenses: an expense could be reversed twice when two users did it at the same moment. A draft that is changed while it is being booked is no longer booked without a new check.
+- Dunning: the day of the last check is shown in local time.
+- Receipts: credit notes read by AI now get negative amounts.
+- Automatic reminders: a bank connection that fails every day now stops them after two days. Before, only the last attempt counted, so customers who had paid could be reminded.
+- Receipt inbox: if the server stops during an import, the receipt is imported at a later check. Before, it was lost and the e-mail was marked as read.
+- Receipt inbox: an unreadable e-mail no longer keeps the others waiting, and an e-mail whose attachment failed is not marked or moved. If the mail server refuses an e-mail, it is tried once more at the next check.
+- Receipt inbox: files that failed are reported even if the check itself ends with an error.
+
 ## [0.9.0] - 2026-12-24
 
 Thanks to @justus-kapst for most of the work in this release.

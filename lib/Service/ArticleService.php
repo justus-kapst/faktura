@@ -63,6 +63,12 @@ class ArticleService {
 		return $this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable('@' . $this->time->getTime()));
 	}
 
+	/** @return list<string> see CountryModule::getKnownVatRates() */
+	public function knownVatRates(string $userId, int $companyId): array {
+		$this->access->requireMember($userId, $companyId);
+		return $this->countries->get($this->companies->find($companyId)->getCountryCode())->getKnownVatRates();
+	}
+
 	/**
 	 * @param array<string, mixed> $input
 	 * @throws ValidationException

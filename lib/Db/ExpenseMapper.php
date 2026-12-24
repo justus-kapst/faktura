@@ -162,6 +162,21 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $used;
 	}
 
+	/** Id of the expense made from this file of the user, null if there is none. */
+	public function findBySourceFile(int $companyId, int $fileId): ?int {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('source_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC')
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$id = $result->fetchOne();
+		$result->closeCursor();
+		return $id !== false ? (int)$id : null;
+	}
+
 	/** Whether an expense with this supplier receipt number exists (same VAT ID or name). */
 	/**
 	 * The newest expense of a supplier that a person has checked: booked,
@@ -194,7 +209,7 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $found[0] ?? null;
 	}
 
-	public function existsReceipt(int $companyId, string $receiptNumber, ?string $supplierVatId, ?string $supplierName): bool {
+	public function existsReceipt(int $companyId, string $receiptNumber, ?string $supplierVatId, ?string $supplierName, ?int $exceptId = null): bool {
 		$qb = $this->db->getQueryBuilder();
 		$e = $qb->expr();
 		$supplier = [];
@@ -207,13 +222,23 @@ class ExpenseMapper extends CompanyScopedMapper {
 		if ($supplier === []) {
 			return false;
 		}
+		$reversed = $this->db->getQueryBuilder();
+		$reversed->select('reverses_id')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($e->isNotNull('reverses_id'));
 		$qb->select('id')
 			->from($this->getTableName())
 			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($e->eq('receipt_number', $qb->createNamedParameter($receiptNumber)))
 			->andWhere($e->isNull('reverses_id'))
+			// A reversed expense no longer counts: its receipt may be booked again
+			->andWhere($e->notIn('id', $qb->createFunction($reversed->getSQL())))
 			->andWhere($e->orX(...$supplier))
 			->setMaxResults(1);
+		if ($exceptId !== null) {
+			$qb->andWhere($e->neq('id', $qb->createNamedParameter($exceptId, IQueryBuilder::PARAM_INT)));
+		}
 		$result = $qb->executeQuery();
 		$found = $result->fetchOne() !== false;
 		$result->closeCursor();

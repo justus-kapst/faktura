@@ -22,7 +22,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setFileHash(?string $fileHash)
  * @method string getFileName()
  * @method void setFileName(string $fileName)
- * @method string getStatus() imported | duplicate | failed
+ * @method string getStatus() running | retry | imported | duplicate | failed | reminded
  * @method void setStatus(string $status)
  * @method ?int getExpenseId()
  * @method void setExpenseId(?int $expenseId)
@@ -30,12 +30,16 @@ use OCP\AppFramework\Db\Entity;
  * @method void setSender(?string $sender)
  * @method ?string getSubject()
  * @method void setSubject(?string $subject)
- * @method ?string getMessage() reason of a failure
+ * @method ?string getMessage() reason of a failure; while running: "again" and the stored file, see ItemRecorder
  * @method void setMessage(?string $message)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  */
 class InboxItem extends Entity implements \JsonSerializable {
+	/** being imported; still there after the run ended: the run died */
+	public const RUNNING = 'running';
+	/** left over by a run that died before the draft was created, or a mail the server refused: taken once more */
+	public const RETRY = 'retry';
 	public const IMPORTED = 'imported';
 	public const DUPLICATE = 'duplicate';
 	public const FAILED = 'failed';

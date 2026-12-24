@@ -43,7 +43,7 @@
 						:modelValue="currentCompany"
 						label="name"
 						:clearable="false"
-						@update:modelValue="(c) => selectCompany(c.id)" />
+						@update:modelValue="switchCompany" />
 					<NcAppNavigationItem
 						:name="t('faktura', 'Company settings')"
 						:active="view === 'settings'"
@@ -119,6 +119,7 @@
 				:viewer="!canEdit"
 				:smallBusiness="!!currentCompany.smallBusiness"
 				:currency="currentCompany.currency || 'EUR'"
+				:options="state.options"
 				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
 				@close="back('expenses')"
 				@open="(id) => go('expenses', id, cashMonth)"
@@ -156,8 +157,19 @@
 				:viewer="!canEdit"
 				:smallBusiness="!!currentCompany.smallBusiness"
 				:currency="currentCompany.currency || 'EUR'"
+				:vatRate="usualVatRate(state.options)"
+				:options="state.options"
 				@openExpense="(id) => go('expenses', id)"
 				@changed="loadCounters" />
+			<BankImport
+				v-else-if="view === 'bank'"
+				:key="'bank-' + state.companyId"
+				:companyId="state.companyId"
+				:entryId="documentId"
+				:viewer="!canEdit"
+				:owner="currentCompany.role === 'owner'"
+				@openDocument="(id) => go('invoices', id)"
+				@openExpense="(id) => go('expenses', id)" />
 			<DocumentEditor
 				v-else-if="documentId"
 				:id="documentId"
@@ -179,14 +191,6 @@
 				:key="'dunning-' + state.companyId"
 				:companyId="state.companyId"
 				@open="(id) => go('dunning', id)" />
-			<BankImport
-				v-else-if="view === 'bank'"
-				:key="'bank-' + state.companyId"
-				:companyId="state.companyId"
-				:viewer="!canEdit"
-				:owner="currentCompany.role === 'owner'"
-				@openDocument="(id) => go('invoices', id)"
-				@openExpense="(id) => go('expenses', id)" />
 			<CashBook
 				v-else-if="view === 'cash-book'"
 				:key="'cash-book-' + state.companyId"
@@ -267,6 +271,7 @@ import CompanySettings from './views/CompanySettings.vue'
 import MasterDataView from './views/MasterDataView.vue'
 import OverviewView from './views/OverviewView.vue'
 import { api, errorText } from './api.js'
+import { usualVatRate } from './expenses.js'
 import { articleFields, articlePreview, customerFields, customerPreview, vehicleFields } from './fields.js'
 import { formatDecimal } from './format.js'
 import { canLeave, currentCompany, loadCompanies, returnTo, selectCompany, state } from './store.js'
@@ -379,6 +384,19 @@ async function go(name, id = null, fromCashBook = null) {
 	subView.value = name === 'settings' ? (id ?? 'company') : ''
 	documentId.value = name === 'settings' ? null : id
 	loadCounters()
+}
+
+/**
+ * Switches the company. A saved expense belongs to the old one, so its list is
+ * shown; a new one stays with what was typed.
+ *
+ * @param {object} company chosen company
+ */
+async function switchCompany(company) {
+	if (view.value === 'expenses' && typeof documentId.value === 'number') {
+		await go('expenses')
+	}
+	await selectCompany(company.id)
 }
 
 /**

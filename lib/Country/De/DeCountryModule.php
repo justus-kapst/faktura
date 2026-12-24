@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use OCA\Faktura\Asset\DepreciationRules;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
+use OCA\Faktura\EInvoice\InvoiceData;
 
 /**
  * Germany.
@@ -195,6 +196,8 @@ final class DeCountryModule extends AbstractCountryModule {
 			],
 			'§ 6 Abs. 2 EStG',
 			'§ 7 Abs. 1 EStG',
+			// Without the VAT even if it cannot be deducted (R 9b Abs. 2 EStR)
+			true,
 		);
 	}
 
@@ -210,6 +213,18 @@ final class DeCountryModule extends AbstractCountryModule {
 			// Own health and pension insurance is no business expense, but belongs into the income tax return
 			'social_insurance' => ['percent' => 0, 'law' => 'Sonderausgaben, § 10 EStG'],
 		];
+	}
+
+	/**
+	 * § 14 Abs. 4 Nr. 1 UStG: name and full address of the recipient, except
+	 * on invoices up to EUR 250 gross (§ 33 UStDV). Corrections refer to
+	 * the invoice and are not held up.
+	 */
+	public function checkInvoice(InvoiceData $invoice): array {
+		if ($invoice->type !== 'invoice' || $invoice->grossTotal->getMinor() <= 25000) {
+			return [];
+		}
+		return self::missingBuyerAddress($invoice, 'required above EUR 250 gross, § 14 Abs. 4 UStG');
 	}
 
 	public function getRetentionYears(): int {

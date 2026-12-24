@@ -20,6 +20,12 @@ describe('assets', () => {
 		expect(gwg.method).toBe('immediate')
 	})
 
+	it('compares the net price where the limit is without VAT', () => {
+		const monitor = { description: 'Monitor', receiptDate: '2026-08-20', net: 79000, cost: 94010, privatePercent: '0', category: 'low_value_assets', expenseLineId: 8 }
+		expect(applyCandidate(emptyAsset(), monitor, 80000, true).method).toBe('immediate')
+		expect(applyCandidate(emptyAsset(), monitor, 80000).method).toBe('linear')
+	})
+
 	it('turns an asset into form values', () => {
 		const form = assetToForm({ name: 'X', cost: 123456, acquiredOn: '2026-01-02', inServiceOn: '2026-01-02', method: 'linear', decliningRate: '0', disposedOn: null, note: null })
 		expect(form.cost).toBe('1234.56')
