@@ -77,6 +77,9 @@ export function exportWarning(w) {
 	if (w.code === 'no_tax_key') {
 		return t('faktura', '{document}: no tax key for this rate. The input tax is missing in the DATEV file, please tell your tax advisor.', { document: w.document })
 	}
+	if (w.code === 'foreign_vat_rate') {
+		return t('faktura', '{document}: this is not an Austrian VAT rate. VAT of another country cannot be deducted as input tax in Austria. Exception: 19 % in Jungholz and Mittelberg.', { document: w.document })
+	}
 	if (w.code === 'overpaid') {
 		return t('faktura', '{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.', { document: w.document })
 	}

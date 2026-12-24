@@ -78,13 +78,6 @@ interface CountryModule {
 	 */
 	public function getCashBasisRules(bool $smallBusiness): array;
 
-	/**
-	 * Flat travel allowances for business trips of the owner, valid on the
-	 * trip date: mileage per km by car and the per diem for the absence.
-	 *
-	 * @return array{kmRateCents: int, perDiemCents: int, note: string}
-	 *                                                                  perDiemCents is the computed allowance for the whole trip
-	 */
 	/** @return list<string> domestic VAT rates in percent, today's and recent former ones */
 	public function getKnownVatRates(): array;
 
@@ -103,6 +96,13 @@ interface CountryModule {
 	 */
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string;
 
+	/**
+	 * Flat travel allowances for business trips of the owner, valid on the
+	 * trip date: mileage per km by car and the per diem for the absence.
+	 *
+	 * @return array{kmRateCents: int, perDiemCents: int, note: string}
+	 *                                                                  perDiemCents is the computed allowance for the whole trip
+	 */
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array;
 
 	/**

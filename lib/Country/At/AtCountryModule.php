@@ -96,7 +96,8 @@ final class AtCountryModule extends AbstractCountryModule {
 				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => '000',
-			'invoiceDateFields' => [],
+			// Art. 21 Abs. 11 UStG, UStR 2000 Rz 4226: by the invoice, not by the payment
+			'invoiceDateFields' => ['017'],
 			'inputTaxField' => '060',
 			'payableField' => '095',
 		];

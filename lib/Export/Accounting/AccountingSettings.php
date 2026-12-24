@@ -62,7 +62,7 @@ final class AccountingSettings {
 			'bu_input_19' => '9', 'bu_input_7' => '8',
 		],
 		'EKR' => [
-			'debtors' => '20000', 'bank' => '2800', 'cash' => '2700', 'private' => '9600',
+			'debtors' => '20000', 'bank' => '2800', 'cash' => '2700', 'private' => '9600', 'fixed_assets' => '0600',
 			'private_deposit' => '9600', 'cash_transit' => '2880', 'cash_surplus' => '4880', 'cash_shortage' => '7890',
 			'revenue_20' => '4000', 'revenue_13' => '4013', 'revenue_10' => '4010', 'revenue_4_9' => '4049', 'revenue_ic_supply' => '4150',
 			'revenue_export' => '4100', 'revenue_rc_eu' => '4160', 'revenue_rc_domestic' => '4170',

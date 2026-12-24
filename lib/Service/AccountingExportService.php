@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
+use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Creditor;
@@ -61,6 +62,7 @@ class AccountingExportService {
 		private DocumentExportService $files,
 		private ITempManager $temp,
 		private LateRecordMapper $late,
+		private CountryRegistry $countries,
 	) {
 	}
 
@@ -251,6 +253,20 @@ class AccountingExportService {
 				if (strlen((string)$account) !== $settings['accountLength'] + 1) {
 					$warnings[] = ['code' => 'creditor_length', 'document' => (string)$account];
 				}
+			}
+		}
+		if ($format === 'rzl') {
+			// VAT of another country is no input tax here
+			$known = $this->countries->get($company->getCountryCode())->getKnownVatRates();
+			$foreign = [];
+			foreach ($result['bookings'] as $b) {
+				$rate = ScaledDecimal::toString($b->rateE6);
+				if ($b->taxType === Booking::INPUT_TAX && !in_array($rate, $known, true)) {
+					$foreign[$b->number . ' (' . $rate . ' %)'] = true;
+				}
+			}
+			foreach (array_keys($foreign) as $document) {
+				$warnings[] = ['code' => 'foreign_vat_rate', 'document' => $document];
 			}
 		}
 		if ($newCreditors !== []) {

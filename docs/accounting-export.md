@@ -18,7 +18,7 @@ to the audit log with its SHA-256.
 |---|---|
 | Finalized invoice | debtors (Soll) to the revenue account of each VAT line (rate or VAT case) |
 | Finalized credit note | the same, Haben on the debtor side |
-| Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; purchases taken into the asset register to the fixed assets account (Germany); reversals with the opposite sign |
+| Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; purchases taken into the asset register to the fixed assets account; reversals with the opposite sign |
 | Payment received | bank or cash to debtors (credit-note refunds the other way round); payments with a bank account (bank import, chosen on a manual payment, or the account a direct debit file collects to) use the G/L account of that bank account if one is set (Bank → Bank accounts) |
 | Cash income without an invoice (cash book) | cash to the revenue account, one booking per VAT rate; no debtor |
 | Other cash book entry made by hand, cash difference | cash to private deposits, private withdrawals, cash in transit (from/to the bank) or cash surplus/shortage; only with a [cash book](cash-book.md) |
@@ -80,15 +80,14 @@ The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
 one account per key: money accounts, revenue per rate and per VAT case
 (intra-community supply, export, EU services, domestic reverse charge, small
 business, exempt, German zero rate, not taxable) and one expense account per category.
-"Fixed assets" (default SKR03 0490, SKR04 0690) takes purchases that are in
+"Fixed assets" (default SKR03 0490, SKR04 0690, EKR 0600) takes purchases that are in
 the asset register; their depreciation is not exported, the tax advisor books
 it from the register. Low-value assets written off at once stay on the
 account of their category. A purchase that is not in the register yet goes to
-the account of its category, so enter it before the export. In Austria there
-is no such key: the account of the category is used.
+the account of its category, so enter it before the export.
 
-Germany: reverse charge services go to "EU services" for customers in the
-EU, to "not taxable" (8338 / 4338) for customers outside (Northern Ireland
+Reverse charge services go to "EU services" for customers in the
+EU, to "not taxable" (SKR03 8338, SKR04 4338, EKR 4195) for customers outside (Northern Ireland
 counts as outside, it belongs to the EU for goods only).
 
 Switching the chart resets the accounts to its defaults. Only owners can
@@ -119,6 +118,11 @@ change the settings.
   intra-community supply, 03 EU services; special codes 14 (domestic reverse
   charge), 22 (small business), 13 (exempt); 99 clears the open item on
   payments. Belegkreise AR (invoices), ER (expenses), BA (payments).
+- Services to businesses outside the EU have no VAT key: which one RZL expects
+  is open.
+- Input tax at a rate that does not exist in Austria is reported as a warning
+  (`foreign_vat_rate`): VAT of another country cannot be deducted here. 19 %
+  is right in Jungholz and Mittelberg.
 
 ## Open questions
 

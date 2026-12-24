@@ -287,8 +287,8 @@ class BookingCollector {
 			'G' => 'export',
 			'AE' => match (true) {
 				$buyerCountry === $company->getCountryCode() => 'rc_domestic',
-				// Germany has an account of its own for services outside the EU
-				$company->getCountryCode() === 'DE' && !AbstractCountryModule::isEuCountry($buyerCountry) => 'not_taxable',
+				// Services outside the EU are not in the EC sales list and have an account of their own
+				!AbstractCountryModule::isEuCountry($buyerCountry) => 'not_taxable',
 				default => 'rc_eu',
 			},
 			'E' => $company->getSmallBusiness() ? 'small_business' : 'exempt',

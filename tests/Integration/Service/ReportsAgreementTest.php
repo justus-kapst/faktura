@@ -24,7 +24,7 @@ use OCP\IUserManager;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
-/** VAT return, yearly summary and booking export of a German company tell the same story. */
+/** VAT return, yearly summary and booking export of a company tell the same story (Germany, last test Austria). */
 final class ReportsAgreementTest extends TestCase {
 	private const USER = 'faktura-reports-test';
 
@@ -194,6 +194,40 @@ final class ReportsAgreementTest extends TestCase {
 		$warnings = array_values(array_filter($this->warnings(), static fn (array $w): bool => $w['code'] === 'no_tax_key'));
 		self::assertCount(1, $warnings);
 		self::assertStringEndsWith('(20 %)', $warnings[0]['document']);
+	}
+
+	public function testAustria(): void {
+		$this->change(static function ($c): void {
+			$c->setCountryCode('AT');
+			$c->setVatId('ATU12345678');
+			$c->setAccountingSettings(null);
+		});
+		$this->document($this->customer('FR'), [['300', 'reverse_charge']]);
+		$this->document($this->customer('FR'), [['500', 'intra_community']]);
+		$this->document($this->customer('CH'), [['200', 'reverse_charge']]);
+		self::assertSame(50000, $this->vatReturn()['fields']['017']['base'], 'by invoice date, although nothing is paid');
+
+		$this->expense(['category' => 'depreciation', 'amount' => '2400', 'vatRate' => '20']);
+		$this->expense(['category' => 'office', 'amount' => '119', 'vatRate' => '19']);
+		$assets = Server::get(AssetService::class);
+		$assets->create(self::USER, $this->companyId, ['name' => 'Laptop', 'acquiredOn' => $this->today, 'cost' => '2000', 'usefulLifeYears' => 3, 'method' => 'linear',
+			'expenseLineId' => $assets->candidates(self::USER, $this->companyId)[0]['expenseLineId']]);
+
+		$export = Server::get(AccountingExportService::class);
+		$content = $export->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['content'];
+		$net = [];
+		foreach (explode("\r\n", rtrim((string)$content)) as $line) {
+			$f = explode(';', $line);
+			$net[$f[0]] = [$f[6], $f[7], $f[16]];
+		}
+		self::assertSame(['0,00', '300,00', '03'], $net['4160'], 'services in the EU');
+		self::assertSame(['0,00', '200,00', ''], $net['4195'], 'services outside the EU');
+		self::assertSame('2000,00', $net['0600'][0], 'fixed asset');
+
+		$warnings = array_values(array_filter($export->preview(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['warnings'],
+			static fn (array $w): bool => $w['code'] === 'foreign_vat_rate'));
+		self::assertCount(1, $warnings);
+		self::assertStringEndsWith('(19 %)', $warnings[0]['document']);
 	}
 
 	public function testRecordsBookedAfterTheExportAreListed(): void {
