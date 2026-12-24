@@ -237,63 +237,91 @@ class DunningService {
 			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
-			if ($document->getType() !== 'invoice' || $document->getStatus() !== 'final') {
-				throw new FinalizationException('dunning', 'Reminders can only be created for issued invoices.');
-			}
-			$openCents = PaymentService::openAmount($document);
-			if ($openCents <= 0) {
-				throw new FinalizationException('dunning', 'The invoice is paid.');
-			}
-			if ($document->getDueDate() !== null && substr($document->getDueDate(), 0, 10) >= $today->format('Y-m-d')) {
-				throw new FinalizationException('dunning', 'The invoice is not due yet.');
-			}
-			$history = $this->dunnings->findByDocument($companyId, $documentId);
-			foreach ($history as $earlier) {
-				if (substr($earlier->getIssueDate(), 0, 10) === $today->format('Y-m-d')) {
-					throw new FinalizationException('dunning', 'This invoice already got a reminder today. The next one is possible from tomorrow.');
-				}
-			}
-			$level = min(count($settings['levels']), count($history) === 0 ? 1 : $history[count($history) - 1]->getLevel() + 1);
-			$config = $settings['levels'][$level - 1];
-
-			$currency = $document->getCurrency();
-			$open = Money::ofMinor($openCents, $currency);
-			$charges = !$automatic || self::isBusiness($document);
-			$fee = $charges ? Money::of($config['fee'], $currency) : Money::zero($currency);
-			$previousFees = array_sum(array_map(static fn (Dunning $d): int => $d->getFee(), $history));
-			$rateE6 = $charges && $settings['interestRate'] !== null ? ScaledDecimal::toInt($settings['interestRate']) : 0;
-			$due = new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10));
-			$days = Interest::days($due, $today);
-			$interest = Interest::amount($open, $rateE6, $days);
-			$deadline = $today->modify(sprintf('+%d days', $config['deadlineDays']));
-
-			$snapshot = $this->letter($company, $document, $level, $config, $open, Money::ofMinor($previousFees + $fee->getMinor(), $currency), $interest, $rateE6, $days, $today, $deadline);
-
-			$dunning = new Dunning();
-			$dunning->setCompanyId($companyId);
-			$dunning->setDocumentId($documentId);
-			$dunning->setLevel($level);
-			$dunning->setIssueDate($today->format('Y-m-d'));
-			$dunning->setDeadline($deadline->format('Y-m-d'));
-			$dunning->setOpenAmount($openCents);
-			$dunning->setFee($fee->getMinor());
-			$dunning->setInterest($interest->getMinor());
-			$dunning->setInterestRateE6($rateE6);
-			$dunning->setSnapshot(json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
-			$dunning->setCreatedBy($userId);
-			$dunning->setCreatedAt($this->time->getTime());
+			$dunning = $this->draft($userId, $company, $document, $settings, $today, $automatic);
+			$level = $dunning->getLevel();
 			$dunning = $this->dunnings->insert($dunning);
 
 			$document->setDunningLevel(max($document->getDunningLevel(), $level));
 			$this->documents->update($document);
 			$this->audit->record($companyId, $userId, 'document', $documentId, 'dunning', [
-				'dunning_id' => $dunning->getId(), 'level' => $level, 'open' => $openCents,
-				'fee' => $fee->getMinor(), 'interest' => $interest->getMinor(), 'deadline' => $deadline->format('Y-m-d'),
+				'dunning_id' => $dunning->getId(), 'level' => $level, 'open' => $dunning->getOpenAmount(),
+				'fee' => $dunning->getFee(), 'interest' => $dunning->getInterest(), 'deadline' => $dunning->getDeadline(),
 			] + ($automatic ? ['automatic' => true] : []));
 			return $dunning;
 		}, $this->db);
 
 		$this->archive($userId, $companyId, $dunning);
+		return $dunning;
+	}
+
+	/**
+	 * The letter create() would issue now, without issuing it.
+	 *
+	 * @return array{pdf: string, filename: string}
+	 */
+	public function preview(string $userId, int $companyId, int $documentId): array {
+		$this->access->requireEditor($userId, $companyId);
+		$company = $this->companies->find($companyId);
+		/** @var Document $document */
+		$document = $this->documents->findInCompany($companyId, $documentId);
+		$dunning = $this->draft($userId, $company, $document, self::settingsOf($company), $this->today(), false);
+		return ['pdf' => $this->render($companyId, $dunning), 'filename' => $this->fileName($dunning)];
+	}
+
+	/**
+	 * The next reminder of an invoice, not stored yet.
+	 *
+	 * @param array<string, mixed> $settings see settingsOf()
+	 * @throws FinalizationException if no reminder is possible now
+	 */
+	private function draft(string $userId, Company $company, Document $document, array $settings, DateTimeImmutable $today, bool $automatic): Dunning {
+		$companyId = (int)$company->getId();
+		$documentId = (int)$document->getId();
+		if ($document->getType() !== 'invoice' || $document->getStatus() !== 'final') {
+			throw new FinalizationException('dunning', 'Reminders can only be created for issued invoices.');
+		}
+		$openCents = PaymentService::openAmount($document);
+		if ($openCents <= 0) {
+			throw new FinalizationException('dunning', 'The invoice is paid.');
+		}
+		if ($document->getDueDate() !== null && substr($document->getDueDate(), 0, 10) >= $today->format('Y-m-d')) {
+			throw new FinalizationException('dunning', 'The invoice is not due yet.');
+		}
+		$history = $this->dunnings->findByDocument($companyId, $documentId);
+		foreach ($history as $earlier) {
+			if (substr($earlier->getIssueDate(), 0, 10) === $today->format('Y-m-d')) {
+				throw new FinalizationException('dunning', 'This invoice already got a reminder today. The next one is possible from tomorrow.');
+			}
+		}
+		$level = min(count($settings['levels']), count($history) === 0 ? 1 : $history[count($history) - 1]->getLevel() + 1);
+		$config = $settings['levels'][$level - 1];
+
+		$currency = $document->getCurrency();
+		$open = Money::ofMinor($openCents, $currency);
+		$charges = !$automatic || self::isBusiness($document);
+		$fee = $charges ? Money::of($config['fee'], $currency) : Money::zero($currency);
+		$previousFees = array_sum(array_map(static fn (Dunning $d): int => $d->getFee(), $history));
+		$rateE6 = $charges && $settings['interestRate'] !== null ? ScaledDecimal::toInt($settings['interestRate']) : 0;
+		$due = new DateTimeImmutable(substr((string)$document->getDueDate(), 0, 10));
+		$days = Interest::days($due, $today);
+		$interest = Interest::amount($open, $rateE6, $days);
+		$deadline = $today->modify(sprintf('+%d days', $config['deadlineDays']));
+
+		$snapshot = $this->letter($company, $document, $level, $config, $open, Money::ofMinor($previousFees + $fee->getMinor(), $currency), $interest, $rateE6, $days, $today, $deadline);
+
+		$dunning = new Dunning();
+		$dunning->setCompanyId($companyId);
+		$dunning->setDocumentId($documentId);
+		$dunning->setLevel($level);
+		$dunning->setIssueDate($today->format('Y-m-d'));
+		$dunning->setDeadline($deadline->format('Y-m-d'));
+		$dunning->setOpenAmount($openCents);
+		$dunning->setFee($fee->getMinor());
+		$dunning->setInterest($interest->getMinor());
+		$dunning->setInterestRateE6($rateE6);
+		$dunning->setSnapshot(json_encode($snapshot, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+		$dunning->setCreatedBy($userId);
+		$dunning->setCreatedAt($this->time->getTime());
 		return $dunning;
 	}
 

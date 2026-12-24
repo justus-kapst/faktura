@@ -100,7 +100,7 @@ class ExpenseTools implements ToolProvider {
 			'description' => Schema::string('Description'),
 			'amount' => Schema::decimal('Amount (gross or net, see amountsAreGross).'),
 			'vatRate' => Schema::decimal('VAT rate in percent, e.g. "20".'),
-			'deductible' => Schema::bool('Input tax deductible, default true'),
+			'deductible' => Schema::bool('Input tax deductible. Default true, except vehicle costs of Austrian companies: there only for exceptions such as trucks, "Fiskal-LKW" and electric cars, ask the user.'),
 			'privatePercent' => Schema::decimal('Private share in percent.'),
 			'vehicle' => Schema::string('Licence plate of the vehicle the cost belongs to, from list_vehicles. Set it for vehicle costs (fuel, repair, washing); ask when unknown.'),
 		], ['category', 'amount']);

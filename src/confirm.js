@@ -13,6 +13,7 @@ import QuestionDialog from './components/QuestionDialog.vue'
  * @param {string} question.action label of the confirming button
  * @param {{name: string, details?: string, amount?: string}} [question.subject] what it is about
  * @param {string[]} [question.lines] what happens, one paragraph each
+ * @param {{href: string, label: string}} [question.link] something to look at before answering, opened in a new tab
  * @param {string} [question.icon] icon of the button (path of @mdi/js)
  * @param {boolean} [question.destructive] red button
  * @return {Promise<boolean>} false as well when the dialog is closed with Escape or ×

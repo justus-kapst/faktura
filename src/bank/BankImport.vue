@@ -658,6 +658,7 @@ function onBooked() {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
 	vertical-align: top;
+	white-space: normal;
 }
 
 .bank__table a {
@@ -670,6 +671,11 @@ function onBooked() {
 
 .bank__more {
 	margin: 12px 0;
+}
+
+.bank__table td:first-child,
+.bank__table td.num {
+	white-space: nowrap;
 }
 
 .bank__text {

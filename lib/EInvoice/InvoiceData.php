@@ -54,4 +54,13 @@ final class InvoiceData {
 	public function typeCode(): string {
 		return $this->type === 'credit_note' ? '381' : '380';
 	}
+
+	/**
+	 * German authorities get an XRechnung, with its extra mandatory fields
+	 * (Leitweg-ID, phone of the seller). Those rules do not apply to
+	 * authorities elsewhere: they get the EN 16931 invoice.
+	 */
+	public function needsXrechnung(): bool {
+		return ($this->buyer['kind'] ?? null) === 'public' && ($this->buyer['country_code'] ?? null) === 'DE';
+	}
 }

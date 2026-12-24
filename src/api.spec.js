@@ -18,6 +18,11 @@ describe('errorText', () => {
 		expect(errorText(new Error(''))).not.toBe('')
 	})
 
+	it('translates the messages of the fields instead of listing their names', () => {
+		const e = new ApiError('Invalid input: lines.0.amount', 422, 'validation', { 'lines.0.amount': 'Invalid number' }, [], { message: 'Invalid input: lines.0.amount' })
+		expect(errorText(e)).toBe('Please check the input: Invalid number')
+	})
+
 	it('treats an empty field list as no field errors', () => {
 		// ApiError always has fields = {}; a truthy check made mail errors silent
 		expect(hasFieldErrors(new ApiError('x', 409, 'mail'))).toBe(false)

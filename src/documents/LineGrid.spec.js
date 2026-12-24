@@ -5,6 +5,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ref } from 'vue'
 import LineGrid from './LineGrid.vue'
+import { formatDecimal } from '../format.js'
 
 enableAutoUnmount(afterEach)
 
@@ -34,6 +35,12 @@ describe('LineGrid', () => {
 	it('shows the net amount of each line', () => {
 		const { wrapper } = mountGrid([line('A', '95', { quantity: '3,5' })])
 		expect(wrapper.find('.linegrid__amount').text()).toMatch(/332[.,]50/)
+	})
+
+	it('reads a price with thousands separator', () => {
+		const { wrapper } = mountGrid([line('A', formatDecimal('1200.50'))])
+		expect(wrapper.find('.linegrid__amount').text()).toBe(formatDecimal('1200.50'))
+		expect(wrapper.find('.invalid').exists()).toBe(false)
 	})
 
 	it('adds a line on Enter in the last line', async () => {

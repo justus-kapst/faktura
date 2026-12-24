@@ -230,6 +230,22 @@ final class EInvoiceRendererTest extends TestCase {
 		$this->writeSample('credit-note.pdf', $this->renderer->render(InvoiceFixtures::invoice('credit_note'))->pdf);
 	}
 
+	public function testAuthorityOutsideGermanyGetsNoXrechnung(): void {
+		$data = InvoiceFixtures::invoice('invoice', ['buyer' => InvoiceFixtures::buyer(['kind' => 'public', 'country_code' => 'AT'])]);
+		$this->assertNull($this->renderer->render($data)->xrechnungXml);
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('layouts')]
+	public function testQuoteShowsTheServiceDateOnlyIfEntered(string $layout): void {
+		$quote = InvoiceFixtures::invoice('quote', ['serviceDateFrom' => null, 'serviceDateTo' => null, 'dueDate' => null]);
+		$this->assertStringNotContainsString('Leistungsdatum', $this->pdf->renderHtml($quote, ['layout' => $layout]));
+		$dated = InvoiceFixtures::invoice('quote', ['serviceDateTo' => null, 'dueDate' => null]);
+		$this->assertStringContainsString('Leistungsdatum', $this->pdf->renderHtml($dated, ['layout' => $layout]));
+		// An invoice always says when; without a date it is the invoice date
+		$invoice = InvoiceFixtures::invoice('invoice', ['serviceDateFrom' => null, 'serviceDateTo' => null]);
+		$this->assertStringContainsString('Leistungsdatum', $this->pdf->renderHtml($invoice, ['layout' => $layout]));
+	}
+
 	private function writeSample(string $name, string $content): void {
 		$dir = dirname(__DIR__, 3) . '/build/samples';
 		if (!is_dir($dir)) {

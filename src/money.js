@@ -32,15 +32,15 @@ export function parseE6(value) {
 }
 
 /**
- * Amount of money as people type it: "1.234,50", "1 234,50 €", "12.5", "5,-".
- * A single separator followed by three digits groups thousands, unless it is
- * the decimal separator of the user's language: then the input is not clear.
+ * Splits a number as people type it into its parts. A single separator
+ * followed by three digits groups thousands, unless it is the decimal
+ * separator of the user's language: that is marked as unclear.
  *
  * @param {string|number|null|undefined} value typed text
  * @param {string} locale BCP 47 locale
- * @return {string|null} decimal string for the server, null if it is no amount or not clear
+ * @return {{sign: string, int: string, frac: string, unclear: boolean}|null} null if it is no number
  */
-export function parseAmount(value, locale = getCanonicalLocale()) {
+function readTyped(value, locale) {
 	const text = String(value ?? '').replace(/[\s\u00a0\u202f']|€|EUR/gi, '').replace(/[.,][-–]+$/, '').replace(/^[−–]/, '-')
 	const match = /^(-?)([\d.,]+)$/.exec(text)
 	if (!match || !/\d/.test(text)) {
@@ -52,6 +52,7 @@ export function parseAmount(value, locale = getCanonicalLocale()) {
 	const count = digits.replace(/\d/g, '').length
 	let int = digits
 	let frac = ''
+	let unclear = false
 	if (used.size === 2 || (count === 1 && !/^[1-9]\d{0,2}[.,]\d{3}$/.test(digits))) {
 		int = digits.slice(0, last)
 		frac = digits.slice(last + 1)
@@ -61,13 +62,67 @@ export function parseAmount(value, locale = getCanonicalLocale()) {
 	} else if (count === 1) {
 		const decimal = new Intl.NumberFormat(locale).formatToParts(1.5).find((p) => p.type === 'decimal')?.value
 		if (digits[last] === decimal) {
-			return null
+			int = digits.slice(0, last)
+			frac = digits.slice(last + 1)
+			unclear = true
 		}
 	}
-	if (frac.length > 2 || !/^(\d*|\d{1,3}([.,]\d{3})+)$/.test(int)) {
+	if (!/^(\d*|\d{1,3}([.,]\d{3})+)$/.test(int)) {
 		return null
 	}
-	return sign + (int.replace(/[.,]/g, '') || '0') + (frac ? '.' + frac : '')
+	return { sign, int: int.replace(/[.,]/g, '') || '0', frac, unclear }
+}
+
+/**
+ * Amount of money as people type it: "1.234,50", "1 234,50 €", "12.5", "5,-".
+ * "1,200" in a language with a decimal comma may mean 1200 or 1.20 and is
+ * refused, so that nobody pays a thousandth.
+ *
+ * @param {string|number|null|undefined} value typed text
+ * @param {string} locale BCP 47 locale
+ * @return {string|null} decimal string for the server, null if it is no amount or not clear
+ */
+export function parseAmount(value, locale = getCanonicalLocale()) {
+	const typed = readTyped(value, locale)
+	if (!typed || typed.unclear || typed.frac.length > 2) {
+		return null
+	}
+	return typed.sign + typed.int + (typed.frac ? '.' + typed.frac : '')
+}
+
+/**
+ * Price, quantity or percentage as people type it. Like parseAmount(), but
+ * with up to six decimals, so "1,125" is a price with three decimals.
+ *
+ * @param {string|number|null|undefined} value typed text
+ * @param {string} locale BCP 47 locale
+ * @return {string|null} decimal string, null if it is no number
+ */
+export function parseDecimal(value, locale = getCanonicalLocale()) {
+	const typed = readTyped(String(value ?? '').replace('%', ''), locale)
+	if (!typed || typed.frac.length > 6) {
+		return null
+	}
+	return typed.sign + typed.int + (typed.frac ? '.' + typed.frac : '')
+}
+
+/**
+ * Typed number for a request. What cannot be read is sent as it is, so that
+ * the server names the wrong field.
+ *
+ * @param {string|number|null|undefined} value typed text
+ * @return {string}
+ */
+export function sendDecimal(value) {
+	return parseDecimal(value) ?? String(value ?? '').trim()
+}
+
+/**
+ * @param {string|number|null|undefined} value typed number, see parseDecimal()
+ * @return {bigint|null} value × 10^6
+ */
+export function typedE6(value) {
+	return parseE6(parseDecimal(value))
 }
 
 /**
@@ -110,6 +165,18 @@ export function lineNetCents(quantity, unitPrice, discountPercent = '0') {
 	// q·p·(100 − d)/100 in euros = exact / (10^18 · 100); in cents: exact / 10^18
 	const exact = q * p * (100n * E6 - d)
 	return divRound(exact, E6 * E6 * E6)
+}
+
+/**
+ * Net amount of a line whose numbers are still as the user typed them.
+ *
+ * @param {string} quantity typed quantity
+ * @param {string} unitPrice typed price
+ * @param {string} discountPercent typed discount, may be empty
+ * @return {bigint|null} cents
+ */
+export function typedLineNet(quantity, unitPrice, discountPercent) {
+	return lineNetCents(parseDecimal(quantity), parseDecimal(unitPrice), parseDecimal(discountPercent || '0') ?? 'x')
 }
 
 /**

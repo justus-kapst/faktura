@@ -512,7 +512,7 @@ import { confirmAction } from '../confirm.js'
 import { listStatus, localToday, missingDataText, openCents, statusLabel, typeLabel } from '../documents.js'
 import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
-import { centsToDecimal, lineNetCents, totals } from '../money.js'
+import { centsToDecimal, sendDecimal, totals, typedLineNet } from '../money.js'
 import { frequencyLabel, modeLabel } from '../recurring.js'
 import { isViewer, returnTo, setLeaveGuard } from '../store.js'
 
@@ -673,10 +673,10 @@ function payload() {
 				articleId,
 				name,
 				description,
-				quantity,
+				quantity: sendDecimal(quantity),
 				unitCode,
-				unitPrice,
-				discountPercent,
+				unitPrice: sendDecimal(unitPrice),
+				discountPercent: sendDecimal(discountPercent),
 				vatRateKey,
 				orderPosition: orderPosition || null,
 			})),
@@ -694,7 +694,7 @@ function isBlankLine(line) {
 
 /** @param {object} line editor line */
 function lineNet(line) {
-	return lineNetCents(line.quantity, line.unitPrice, line.discountPercent || '0')
+	return typedLineNet(line.quantity, line.unitPrice, line.discountPercent)
 }
 
 /**

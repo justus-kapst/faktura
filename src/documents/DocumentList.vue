@@ -110,9 +110,11 @@
 						<tr v-for="row in visible" :key="row.id" @click="$emit('open', row.id)">
 							<td>
 								<a :href="'#/' + kind + '/' + row.id" @click.prevent>{{ row.number ?? t('faktura', 'Draft') }}</a>
-								<span v-if="row.type === 'credit_note'" class="muted"> · {{ typeLabel(row.type) }}</span>
+								<span v-if="row.type === 'credit_note'" class="document-list__detail">{{ typeLabel(row.type) }}</span>
 							</td>
-							<td>{{ row.customerName ?? '' }}</td>
+							<td class="document-list__customer">
+								{{ row.customerName ?? '' }}
+							</td>
 							<td>{{ formatDate(row.issueDate) }}</td>
 							<td v-if="kind === 'invoices'">
 								{{ row.status === 'final' && row.type === 'invoice' ? formatDate(row.dueDate) : '' }}
@@ -124,7 +126,8 @@
 								{{ row.type === 'invoice' && row.status === 'final' ? money(openCents(row), row.currency) : '' }}
 							</td>
 							<td>
-								<span class="badge" :class="'badge--' + row.listStatus.key">{{ row.listStatus.label }}</span>
+								<span class="badge" :class="'badge--' + row.listStatus.key">{{ row.listStatus.label.split(' · ')[0] }}</span>
+								<span v-if="row.listStatus.label.includes(' · ')" class="document-list__detail">{{ row.listStatus.label.split(' · ')[1] }}</span>
 							</td>
 							<td class="document-list__actions" @click.stop>
 								<NcActions :ariaLabel="t('faktura', 'Actions')">
@@ -482,6 +485,19 @@ onMounted(() => {
 	padding: 4px 8px;
 	border-bottom: 1px solid var(--color-border);
 	white-space: nowrap;
+}
+
+/* A long name wraps instead of pushing the amounts out of the view */
+.document-list__table .document-list__customer {
+	min-width: 140px;
+	white-space: normal;
+	overflow-wrap: break-word;
+}
+
+.document-list__detail {
+	display: block;
+	color: var(--color-text-maxcontrast);
+	font-size: 0.9em;
 }
 
 .document-list__table td a {

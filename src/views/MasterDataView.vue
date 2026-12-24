@@ -96,6 +96,8 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import EntityDialog from '../components/EntityDialog.vue'
 import { errorText } from '../api.js'
+import { inputDecimal } from '../format.js'
+import { sendDecimal } from '../money.js'
 import { isViewer } from '../store.js'
 
 const props = defineProps({
@@ -123,6 +125,9 @@ const editing = ref(null)
 const errors = ref({})
 const saveError = ref('')
 const saving = ref(false)
+
+/** Fields with a number that is typed with the separators of the user's language */
+const decimalFields = computed(() => props.fields.filter((f) => f.inputmode === 'decimal'))
 
 const dialogButtons = computed(() => [
 	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { editing.value = null } },
@@ -181,6 +186,9 @@ function edit(row) {
 	errors.value = {}
 	saveError.value = ''
 	editing.value = row ? { ...row } : { ...props.defaults }
+	for (const { key } of decimalFields.value) {
+		editing.value[key] = inputDecimal(editing.value[key])
+	}
 }
 
 /**
@@ -191,7 +199,10 @@ async function save() {
 	errors.value = {}
 	saveError.value = ''
 	try {
-		const data = editing.value
+		const data = { ...editing.value }
+		for (const { key } of decimalFields.value) {
+			data[key] = sendDecimal(data[key])
+		}
 		if (data.id) {
 			await props.service.update(data.id, data)
 		} else {
@@ -260,7 +271,14 @@ async function remove(row) {
 
 .master-data__table td {
 	padding: 8px;
+	/* Nextcloud keeps table cells on one line; long names and addresses may wrap */
+	white-space: normal;
+	overflow-wrap: break-word;
 	border-bottom: 1px solid var(--color-border);
+}
+
+.master-data__table td:first-child {
+	white-space: nowrap;
 }
 
 .master-data__table tbody tr {
@@ -278,6 +296,7 @@ async function remove(row) {
 .num {
 	text-align: end !important;
 	font-variant-numeric: tabular-nums;
+	white-space: nowrap !important;
 }
 
 .actions {

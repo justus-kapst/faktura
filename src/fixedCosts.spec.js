@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { cancelByDate, fixedCostFromExpense, fixedCostFromSuggestion, fixedCostInput, nextMonthSameDay, setPrefill, takePrefill } from './fixedCosts.js'
+import { inputDecimal } from './format.js'
 
 describe('cancelByDate', () => {
 	it('subtracts months, keeping the end of the month', () => {
@@ -34,7 +35,7 @@ describe('prefills', () => {
 	it('takes amount and rhythm of a suggestion', () => {
 		const prefill = fixedCostFromSuggestion({ name: 'Post', frequency: 'quarterly', last: '2027-01-10', amount: 1500, iban: 'AT61', vatId: null })
 		expect(prefill).toMatchObject({ supplierName: 'Post', frequency: 'quarterly', counterpartyIban: 'AT61', startDate: '2027-02-10' })
-		expect(fixedCostInput(prefill).lines[0].amount).toBe('15.00')
+		expect(fixedCostInput(prefill).lines[0].amount).toBe(inputDecimal('15.00'))
 	})
 	it('starts with the usual VAT rate of the country', () => {
 		const suggestion = { name: 'Post', frequency: 'monthly', last: '2027-01-10', amount: 1190 }
@@ -44,7 +45,7 @@ describe('prefills', () => {
 
 	it('trims stored decimals for the form', () => {
 		const form = fixedCostInput({ lines: [{ category: 'phone', amount: '29.900000', vatRate: '20.000000', privatePercent: '0' }] })
-		expect(form.lines[0]).toMatchObject({ amount: '29.90', vatRate: '20', privatePercent: '0' })
+		expect(form.lines[0]).toMatchObject({ amount: inputDecimal('29.90'), vatRate: '20', privatePercent: '0' })
 	})
 	it('hands a prefill over once', () => {
 		setPrefill({ supplierName: 'X' })

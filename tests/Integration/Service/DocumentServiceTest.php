@@ -381,6 +381,16 @@ final class DocumentServiceTest extends TestCase {
 		self::assertStringContainsString('2031', (string)$sent->getNumber());
 	}
 
+	public function testAustrianAuthorityNeedsNoGermanFields(): void {
+		[$company] = $this->setUpCompany();
+		$public = Server::get(CustomerService::class)->create('alice', $company->getId(), [
+			'name' => 'Gemeinde Musterdorf', 'kind' => 'public', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Musterdorf', 'postalCode' => '4020',
+		]);
+		// No Leitweg-ID, no phone and no IBAN of the company
+		$draft = $this->documents->create('alice', $company->getId(), $this->draftInput($public->getId()));
+		self::assertSame('final', $this->documents->finalize('alice', $company->getId(), $draft->getId())->getStatus());
+	}
+
 	public function testXrechnungNeedsAnIban(): void {
 		[$company] = $this->setUpCompany();
 		$company->setEmail('office@muster.example');

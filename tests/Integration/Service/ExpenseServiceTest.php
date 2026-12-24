@@ -302,6 +302,14 @@ final class ExpenseServiceTest extends TestCase {
 		$this->assertStringStartsWith('9160', $categories['travel']);
 	}
 
+	public function testInputTaxOfCarsIsOnlyDeductedInAustriaWhenSaidSo(): void {
+		$line = ['category' => 'vehicle', 'amount' => '120', 'vatRate' => '20'];
+		self::assertSame(0, $this->expenses->create(self::USER, $this->companyId, $this->input(['lines' => [$line]]))->getDeductibleTax());
+		self::assertSame(2000, $this->expenses->create(self::USER, $this->companyId, $this->input(['lines' => [$line + ['deductible' => true]]]))->getDeductibleTax());
+		$laws = array_column($this->expenses->categories(self::USER, $this->companyId), 'noInputTaxLaw', 'key');
+		self::assertSame(['vehicle'], array_keys(array_filter($laws)));
+	}
+
 	public function testTravelAllowanceLines(): void {
 		$result = $this->expenses->travelAllowance(self::USER, $this->companyId, '2026-12-01T07:30', '2026-12-01T16:45', 370, 'Wien – Linz – Wien', 'Kunde');
 		$this->assertSame(['185.00', '25.00'], array_column($result['lines'], 'amount'));

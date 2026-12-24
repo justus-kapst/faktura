@@ -229,7 +229,7 @@ class ExpenseImportService {
 		}
 		$lines = [];
 		foreach ($s['lines'] ?? [] as $line) {
-			$lines[] = $line + ['privatePercent' => '0', 'deductible' => true];
+			$lines[] = $line + ['privatePercent' => '0'];
 		}
 		return array_filter([
 			'supplierName' => $s['supplierName'] ?? null,

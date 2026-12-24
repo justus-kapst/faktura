@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
+import { inputDecimal } from '../format.js'
 import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate } from './assets.js'
 
 const de = { declining: [{ from: '2025-07-01', to: '2027-12-31', maxPercent: 30, maxFactor: 3 }] }
@@ -15,7 +16,7 @@ describe('assets', () => {
 
 	it('takes a receipt line over', () => {
 		const form = applyCandidate(emptyAsset(), { description: 'Laptop', receiptDate: '2026-08-20', cost: 180000, privatePercent: '0', category: 'depreciation', expenseLineId: 7 }, 100000)
-		expect(form).toMatchObject({ name: 'Laptop', acquiredOn: '2026-08-20', cost: '1800.00', expenseLineId: 7, method: 'linear' })
+		expect(form).toMatchObject({ name: 'Laptop', acquiredOn: '2026-08-20', cost: inputDecimal('1800.00'), expenseLineId: 7, method: 'linear' })
 		const gwg = applyCandidate(emptyAsset(), { description: 'Monitor', receiptDate: '2026-08-20', cost: 40000, privatePercent: '0', category: 'low_value_assets', expenseLineId: 8 }, 100000)
 		expect(gwg.method).toBe('immediate')
 	})
@@ -28,7 +29,7 @@ describe('assets', () => {
 
 	it('turns an asset into form values', () => {
 		const form = assetToForm({ name: 'X', cost: 123456, acquiredOn: '2026-01-02', inServiceOn: '2026-01-02', method: 'linear', decliningRate: '0', disposedOn: null, note: null })
-		expect(form.cost).toBe('1234.56')
+		expect(form.cost).toBe(inputDecimal('1234.56'))
 		expect(form.inServiceOn).toBe('')
 		expect(form.decliningRate).toBe('')
 	})

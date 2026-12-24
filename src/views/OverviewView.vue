@@ -330,7 +330,7 @@ a.kpi:hover {
 	width: 100%;
 	min-height: 2px;
 	border-radius: var(--border-radius) var(--border-radius) 0 0;
-	background-color: var(--color-primary-element-light);
+	background-color: color-mix(in srgb, var(--color-primary-element) 55%, var(--color-main-background));
 }
 
 .bars__bar--current {

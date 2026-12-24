@@ -25,6 +25,13 @@
 		<p v-for="line in lines" :key="line">
 			{{ line }}
 		</p>
+		<p v-if="link">
+			<a
+				:href="link.href"
+				target="_blank"
+				rel="noopener"
+				class="fk-question__link">{{ link.label }} ↗</a>
+		</p>
 	</AppDialog>
 </template>
 
@@ -39,6 +46,8 @@ const props = defineProps({
 	subject: { type: Object, default: null },
 	/** what happens, one paragraph per entry */
 	lines: { type: Array, default: () => [] },
+	/** something to look at before answering: { href, label } */
+	link: { type: Object, default: null },
 	/** label of the confirming button */
 	action: { type: String, required: true },
 	/** path of the icon on the confirming button (@mdi/js) */
@@ -96,6 +105,10 @@ function answer(yes) {
 .fk-question__details {
 	display: block;
 	color: var(--color-text-maxcontrast);
+}
+
+.fk-question__link {
+	text-decoration: underline;
 }
 
 .fk-question__amount {

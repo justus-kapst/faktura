@@ -411,7 +411,8 @@ class InvoicePdfRenderer {
 		$period = $d->serviceDateFrom !== null && $d->serviceDateTo !== null && $d->serviceDateFrom != $d->serviceDateTo;
 		$serviceDate = $period
 			? ['label' => $t['service_period'], 'value' => $f->date($d->serviceDateFrom) . ' – ' . $f->date($d->serviceDateTo)]
-			: ['label' => $t['service_date'], 'value' => $f->date($d->serviceDateFrom ?? $d->issueDate)];
+			// A quote does not say when the work is done unless a date was entered
+			: ($d->type === 'quote' && $d->serviceDateFrom === null ? null : ['label' => $t['service_date'], 'value' => $f->date($d->serviceDateFrom ?? $d->issueDate)]);
 
 		$payment = null;
 		$paymentDetails = null;

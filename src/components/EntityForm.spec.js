@@ -53,6 +53,15 @@ describe('EntityForm sections', () => {
 		expect(items[1].attributes('aria-current')).toBe('true')
 	})
 
+	it('goes to the first wrong field of a long form', async () => {
+		const wrapper = mount(EntityForm, { props: { fields: sectioned, modelValue: { name: 'A' } }, attachTo: document.body })
+		await wrapper.setProps({ errors: { vatId: 'Required' } })
+		await new Promise((resolve) => setTimeout(resolve))
+		const field = wrapper.find('[data-key="vatId"]').element
+		expect(field.contains(document.activeElement)).toBe(true)
+		wrapper.unmount()
+	})
+
 	it('shows a helper text only while its field has the focus', async () => {
 		const wrapper = mount(EntityForm, { props: { fields: sectioned, modelValue: {} } })
 		expect(wrapper.text()).not.toContain('e.g. ATU12345678')

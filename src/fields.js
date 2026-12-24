@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { getCanonicalLocale, t } from '@nextcloud/l10n'
+import { parseDecimal } from './money.js'
 
 /** Countries offered in forms; the server accepts any ISO code. */
 export function countryOptions() {
@@ -182,7 +183,7 @@ export function customerPreview(c) {
 export function articlePreview(a, options, currency) {
 	const rate = options.vatRates.find((r) => r.key === a.vatRateKey)
 	const unit = options.units[a.unitCode] ?? ''
-	const net = Number(String(a.unitPrice ?? '').replace(',', '.'))
+	const net = Number(parseDecimal(a.unitPrice) ?? NaN)
 	const parts = [a.articleNumber]
 	if (String(a.unitPrice ?? '').trim() !== '' && Number.isFinite(net)) {
 		const money = (v) => new Intl.NumberFormat(getCanonicalLocale(), { style: 'currency', currency }).format(v)

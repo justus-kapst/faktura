@@ -14,7 +14,7 @@
 		autocomplete="off"
 		:label="label"
 		:error="!!error"
-		:helperText="error ? t('faktura', error) : understood" />
+		:helperText="error ? t('faktura', error) : (understood || hint)" />
 </template>
 
 <script setup>
@@ -31,6 +31,8 @@ const props = defineProps({
 	currency: { type: String, required: true },
 	/** message of the server or the form for this field */
 	error: { type: String, default: '' },
+	/** shown while there is nothing to say about the amount */
+	hint: { type: String, default: '' },
 })
 
 const understood = computed(() => {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { t } from '@nextcloud/l10n'
+import { inputDecimal } from '../format.js'
 
 /** Depreciation methods for the select */
 export function methodOptions() {
@@ -48,11 +49,12 @@ export function assetToForm(asset) {
 	return {
 		...emptyAsset(),
 		...asset,
-		cost: (asset.cost / 100).toFixed(2),
+		cost: inputDecimal((asset.cost / 100).toFixed(2)),
+		privatePercent: inputDecimal(asset.privatePercent),
 		inServiceOn: asset.inServiceOn === asset.acquiredOn ? '' : asset.inServiceOn,
 		disposedOn: asset.disposedOn ?? '',
 		note: asset.note ?? '',
-		decliningRate: asset.method === 'declining' ? asset.decliningRate : '',
+		decliningRate: asset.method === 'declining' ? inputDecimal(asset.decliningRate) : '',
 	}
 }
 
@@ -69,8 +71,8 @@ export function applyCandidate(form, c, lowValueLimit, net = false) {
 		...form,
 		name: form.name || c.description || c.supplierName,
 		acquiredOn: c.receiptDate,
-		cost: (c.cost / 100).toFixed(2),
-		privatePercent: c.privatePercent,
+		cost: inputDecimal((c.cost / 100).toFixed(2)),
+		privatePercent: inputDecimal(c.privatePercent),
 		category: c.category,
 		method: c.category === 'low_value_assets' && (net ? c.net : c.cost) <= lowValueLimit ? 'immediate' : form.method,
 		expenseLineId: c.expenseLineId,

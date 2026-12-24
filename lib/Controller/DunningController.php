@@ -89,18 +89,28 @@ class DunningController extends Controller {
 		return $this->handle(fn () => $this->dunning->create($this->userId(), $companyId, $id), Http::STATUS_CREATED);
 	}
 
+	/** The letter of the next reminder, without issuing it. */
+	#[NoAdminRequired]
+	#[NoCSRFRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/documents/{id}/dunnings/preview')]
+	public function preview(int $companyId, int $id): Response {
+		return $this->handle(fn (): Response => self::pdfResponse($this->dunning->preview($this->userId(), $companyId, $id), false));
+	}
+
 	#[NoAdminRequired]
 	#[NoCSRFRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/dunnings/{dunningId}/pdf')]
 	public function pdf(int $companyId, int $dunningId, bool $download = false): Response {
-		return $this->handle(function () use ($companyId, $dunningId, $download): Response {
-			$pdf = $this->dunning->pdf($this->userId(), $companyId, $dunningId);
-			$response = new DataDownloadResponse($pdf['pdf'], $pdf['filename'], 'application/pdf');
-			if (!$download) {
-				$response->addHeader('Content-Disposition', 'inline; filename="' . rawurlencode($pdf['filename']) . '"');
-			}
-			return $response;
-		});
+		return $this->handle(fn (): Response => self::pdfResponse($this->dunning->pdf($this->userId(), $companyId, $dunningId), $download));
+	}
+
+	/** @param array{pdf: string, filename: string} $pdf */
+	private static function pdfResponse(array $pdf, bool $download): Response {
+		$response = new DataDownloadResponse($pdf['pdf'], $pdf['filename'], 'application/pdf');
+		if (!$download) {
+			$response->addHeader('Content-Disposition', 'inline; filename="' . rawurlencode($pdf['filename']) . '"');
+		}
+		return $response;
 	}
 
 	#[NoAdminRequired]

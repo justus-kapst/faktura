@@ -6,6 +6,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Reminders: before a reminder is created, Faktura asks and offers a preview of the letter. A reminder cannot be deleted; before, a click on "Create reminder" already issued it, even if the e-mail was cancelled.
+
+### Changed
+- Austrian companies: input tax on vehicle costs is no longer preselected as deductible, with a hint on the exceptions (§ 12 Abs. 2 Z 2 lit. b UStG). This applies to expenses, fixed costs and purchases in the cash book, and in the API and MCP tools when `deductible` is not given. Please check vehicle costs that are already recorded.
+- "Customers" and "Articles" are in the "Sales" section of the navigation, "Vehicles" under "Bookkeeping".
+- Invoice lines: more room for the description.
+
+### Fixed
+- Prices and amounts are read as they are typed. "1.250" as unit price of an invoice line or article became EUR 1.25 without a warning, and "1.200,50" was refused. Amounts that may mean two things are asked for.
+- Invoices to public authorities outside of Germany could only be finalized with a Leitweg-ID and a phone number of the company. Only German authorities need the XRechnung.
+- Quotes no longer show a service date if none was entered.
+- Company settings: after saving with missing fields, the view moves to the first of them.
+- The counters in the navigation are shown right away, not only after a click on the entry.
+- Expenses: wrong fields are named in plain words, and the right line is marked if there is one without an amount above it.
+- Payments: the suggested amount uses the decimal separator of the language.
+- Long customer names no longer push the amounts out of view; the tax column of the advance VAT return is visible again.
+- The bars of past months in the overview are easier to see.
+
 ## [0.10.0] - 2026-12-24
 
 Thanks to @justus-kapst for most of the work in this release.

@@ -214,17 +214,26 @@ async function load() {
 
 /** @param {object} row overdue invoice */
 async function remind(row) {
-	if (!row.reminderDue && !await confirmAction({
-		title: t('faktura', 'Create the reminder already?'),
+	if (!await confirmAction({
+		title: row.reminderDue ? t('faktura', 'Create reminder?') : t('faktura', 'Create the reminder already?'),
 		subject: {
 			name: row.customerName,
 			details: [row.number, t('faktura', 'due {date}', { date: formatDate(row.dueDate) })].join(' · '),
 			amount: formatMoney(row.openAmount, row.currency),
 		},
-		lines: [t('faktura', 'The waiting period has not passed yet: "{level}" is planned from {date}.', {
-			level: row.nextLevelName,
-			date: formatDate(row.nextDueOn),
-		}, undefined, { escape: false })],
+		lines: [
+			...(row.reminderDue
+				? []
+				: [t('faktura', 'The waiting period has not passed yet: "{level}" is planned from {date}.', {
+						level: row.nextLevelName,
+						date: formatDate(row.nextDueOn),
+					}, undefined, { escape: false })]),
+			t('faktura', '"{level}" is recorded for the invoice and stored as PDF. This cannot be undone.', { level: row.nextLevelName }, undefined, { escape: false }),
+			row.customerEmail
+				? t('faktura', 'The e-mail to {email} opens next. It is only sent when you confirm it there.', { email: row.customerEmail }, undefined, { escape: false })
+				: t('faktura', 'The customer has no e-mail address: the letter opens for printing.'),
+		],
+		link: { href: api.dunning.previewUrl(props.companyId, row.documentId), label: t('faktura', 'Preview the letter') },
 		action: t('faktura', 'Create reminder'),
 		icon: mdiEmailOutline,
 	})) {
@@ -233,11 +242,12 @@ async function remind(row) {
 	busy.value = row.documentId
 	try {
 		const created = await api.dunning.create(props.companyId, row.documentId)
-		window.open(api.dunning.pdfUrl(props.companyId, created.id), '_blank')
-		await load()
 		if (row.customerEmail) {
 			mailing.value = created.id
+		} else {
+			window.open(api.dunning.pdfUrl(props.companyId, created.id), '_blank')
 		}
+		await load()
 	} catch (e) {
 		showError(errorText(e))
 	} finally {

@@ -9,6 +9,7 @@ namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
 use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\BankEntry;
 use OCA\Faktura\Db\BankEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
@@ -89,6 +90,7 @@ class FixedCostService {
 		private IDBConnection $db,
 		private LoggerInterface $logger,
 		private VehicleService $vehicles,
+		private CountryRegistry $countries,
 	) {
 	}
 
@@ -716,6 +718,7 @@ class FixedCostService {
 		$lines = [];
 		$gross = 0;
 		$amountsAreGross = (bool)$fc->getAmountsAreGross();
+		$noInputTax = $this->countries->get($this->companies->find($fc->getCompanyId())->getCountryCode())->getNoInputTaxCategories();
 		foreach (array_values($raw) as $i => $rawLine) {
 			$lv = new Validator(is_array($rawLine) ? $rawLine : []);
 			$category = (string)$lv->string('category', true, 32);
@@ -739,7 +742,7 @@ class FixedCostService {
 				$lv->addError('vehicle', 'This vehicle is not in the list. Please add it first.');
 			}
 			$description = $lv->string('description', false, 255);
-			$deductible = $lv->bool('deductible', true);
+			$deductible = $lv->bool('deductible', !isset($noInputTax[$category]));
 			foreach ($lv->errors() as $field => $message) {
 				$v->addError('lines.' . $i . '.' . $field, $message);
 			}

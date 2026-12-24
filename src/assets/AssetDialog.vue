@@ -38,12 +38,12 @@
 				:label="t('faktura', 'Put into service on')"
 				:error="!!errors.inServiceOn"
 				:helperText="errors.inServiceOn ? t('faktura', errors.inServiceOn) : t('faktura', 'Empty: acquisition date')" />
-			<NcTextField
+			<AmountField
 				v-model="form.cost"
-				inputmode="decimal"
+				currency="EUR"
 				:label="t('faktura', 'Acquisition cost')"
-				:error="!!errors.cost"
-				:helperText="errors.cost ? t('faktura', errors.cost) : (smallBusiness ? t('faktura', 'Gross: without input tax deduction the VAT is part of the cost') : t('faktura', 'Net; with input tax not deductible the VAT is part of the cost'))" />
+				:error="errors.cost ?? ''"
+				:hint="smallBusiness ? t('faktura', 'Gross: without input tax deduction the VAT is part of the cost') : t('faktura', 'Net; with input tax not deductible the VAT is part of the cost')" />
 			<NcSelect
 				v-model="form.method"
 				:inputLabel="t('faktura', 'Depreciation')"
@@ -92,9 +92,11 @@ import { computed, onMounted, ref } from 'vue'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
+import { parseAmount, sendDecimal } from '../money.js'
 import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions } from './assets.js'
 
 const props = defineProps({
@@ -145,11 +147,17 @@ function takeOver(c) {
 
 /** Saves; keeps the dialog open on errors */
 async function save() {
-	saving.value = true
 	errors.value = {}
 	message.value = ''
+	const cost = parseAmount(form.value.cost)
+	if (cost === null) {
+		errors.value = { cost: String(form.value.cost).trim() === '' ? 'Required' : 'Invalid number' }
+		message.value = t('faktura', 'Please check the highlighted fields.')
+		return false
+	}
+	saving.value = true
 	try {
-		const data = { ...form.value, usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
+		const data = { ...form.value, cost, decliningRate: sendDecimal(form.value.decliningRate), privatePercent: sendDecimal(form.value.privatePercent), usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
 		const saved = props.asset
 			? await api.assets.update(props.companyId, props.asset.id, data)
 			: await api.assets.create(props.companyId, data)

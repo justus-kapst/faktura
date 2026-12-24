@@ -637,7 +637,7 @@ class CashBookService {
 			}
 			$lines[] = [
 				'category' => (string)($line['category'] ?? $input['category'] ?? ''), 'description' => $v->string('text'),
-				'amount' => ScaledDecimal::toString($sign * $cents * 10000), 'vatRate' => $line['vatRate'] ?? '0', 'deductible' => $line['deductible'] ?? $input['deductible'] ?? true,
+				'amount' => ScaledDecimal::toString($sign * $cents * 10000), 'vatRate' => $line['vatRate'] ?? '0', 'deductible' => $line['deductible'] ?? $input['deductible'] ?? null,
 				'vehicle' => $line['vehicle'] ?? $input['vehicle'] ?? null,
 			];
 		}

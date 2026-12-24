@@ -125,6 +125,8 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { formatDate, localToday } from '../documents.js'
+import { inputDecimal } from '../format.js'
+import { sendDecimal } from '../money.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -165,8 +167,8 @@ const lastRunText = computed(() => {
 /** @param {object} settings settings from the server */
 function toForm(settings) {
 	return {
-		interestRate: settings.interestRate ?? '',
-		levels: settings.levels.map((l) => ({ ...l, days: String(l.days), deadlineDays: String(l.deadlineDays), text: l.text ?? '' })),
+		interestRate: inputDecimal(settings.interestRate),
+		levels: settings.levels.map((l) => ({ ...l, fee: inputDecimal(l.fee), days: String(l.days), deadlineDays: String(l.deadlineDays), text: l.text ?? '' })),
 		auto: {
 			mode: settings.auto?.mode ?? 'off',
 			maxLevel: settings.auto?.maxLevel ?? 0,
@@ -186,8 +188,8 @@ async function save() {
 	message.value = null
 	try {
 		const data = {
-			interestRate: form.value.interestRate === '' ? null : form.value.interestRate,
-			levels: form.value.levels.map((l) => ({ ...l, text: l.text === '' ? null : l.text })),
+			interestRate: form.value.interestRate === '' ? null : sendDecimal(form.value.interestRate),
+			levels: form.value.levels.map((l) => ({ ...l, fee: sendDecimal(l.fee), text: l.text === '' ? null : l.text })),
 			auto: { ...form.value.auto, maxLevel: form.value.auto.maxLevel >= form.value.levels.length ? 0 : form.value.auto.maxLevel },
 		}
 		form.value = toForm(await api.dunning.updateSettings(props.companyId, data))

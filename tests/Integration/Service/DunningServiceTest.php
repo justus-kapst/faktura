@@ -193,6 +193,15 @@ final class DunningServiceTest extends TestCase {
 		self::assertContains('dunning_export', $actions);
 	}
 
+	public function testPreviewIssuesNothing(): void {
+		$invoice = $this->invoice(40);
+		$pdf = $this->dunning->preview(self::USER, $this->companyId, $invoice->getId());
+		self::assertStringStartsWith('%PDF-', $pdf['pdf']);
+		self::assertStringEndsWith('-Mahnstufe-1.pdf', $pdf['filename']);
+		self::assertSame([], $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
+		self::assertSame(0, $this->reload($invoice)->getDunningLevel());
+	}
+
 	public function testReminderRendersInEveryLayout(): void {
 		$design = Server::get(DesignService::class);
 		foreach (InvoicePdfRenderer::LAYOUTS as $layout) {

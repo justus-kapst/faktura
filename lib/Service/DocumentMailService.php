@@ -280,7 +280,7 @@ class DocumentMailService {
 	}
 
 	private function isXrechnung(Document $document, InvoiceData $data): bool {
-		return $document->getStatus() === 'final' && ($data->buyer['kind'] ?? null) === 'public';
+		return $document->getStatus() === 'final' && $data->needsXrechnung();
 	}
 
 	/** @return list<string> */

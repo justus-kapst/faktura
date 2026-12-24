@@ -53,11 +53,12 @@
 			{{ t('faktura', 'Only if money was paid back to the customer: record it here. In cash, it also gets into the cash book.') }}
 		</p>
 		<form v-if="!isViewer && state.openAmount > 0" class="payments__form" @submit.prevent="add">
-			<NcTextField
+			<AmountField
 				v-model="form.amount"
+				:currency="document.currency"
 				:label="t('faktura', 'Amount')"
-				:error="!!fieldErrors.amount"
-				:helperText="fieldErrors.amount ? t('faktura', fieldErrors.amount) : ''" />
+				:error="fieldErrors.amount ?? ''"
+				@update:modelValue="delete fieldErrors.amount" />
 			<NcTextField
 				v-model="form.paidOn"
 				type="date"
@@ -136,20 +137,22 @@
 </template>
 
 <script setup>
-import { mdiTrashCanOutline } from '@mdi/js'
+import { mdiEmailOutline, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AmountField from '../components/AmountField.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
-import { centsToDecimal } from '../money.js'
+import { inputDecimal } from '../format.js'
+import { centsToDecimal, parseAmount } from '../money.js'
 import { isViewer } from '../store.js'
 
 const props = defineProps({
@@ -192,7 +195,7 @@ function apply(result) {
 	if (changed) {
 		emit('changed')
 	}
-	form.value.amount = result.openAmount > 0 ? centsToDecimal(result.openAmount) : ''
+	form.value.amount = result.openAmount > 0 ? inputDecimal(centsToDecimal(result.openAmount)) : ''
 }
 
 async function loadAccounts() {
@@ -220,11 +223,16 @@ async function load() {
 }
 
 async function add() {
-	busy.value = true
 	fieldErrors.value = {}
+	const amount = parseAmount(form.value.amount)
+	if (amount === null) {
+		fieldErrors.value = { amount: String(form.value.amount).trim() === '' ? 'Required' : 'Invalid number' }
+		return
+	}
+	busy.value = true
 	const before = state.value.payments.map((p) => p.id)
 	try {
-		const data = { ...form.value }
+		const data = { ...form.value, amount }
 		if (data.method === 'cash') {
 			data.bankAccountId = null
 		}
@@ -302,6 +310,20 @@ async function reverse() {
 }
 
 async function remind() {
+	if (!await confirmAction({
+		title: t('faktura', 'Create reminder?'),
+		subject: {
+			name: props.document.customerSnapshot?.name ?? '',
+			details: [props.document.number, t('faktura', 'due {date}', { date: formatDate(props.document.dueDate) })].join(' · '),
+			amount: formatMoney(state.value.openAmount, props.document.currency),
+		},
+		lines: [t('faktura', 'The next reminder is recorded for the invoice and stored as PDF. This cannot be undone.')],
+		link: { href: api.dunning.previewUrl(props.companyId, props.document.id), label: t('faktura', 'Preview the letter') },
+		action: t('faktura', 'Create reminder'),
+		icon: mdiEmailOutline,
+	})) {
+		return
+	}
 	busy.value = true
 	try {
 		const created = await api.dunning.create(props.companyId, props.document.id)

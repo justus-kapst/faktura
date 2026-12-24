@@ -70,6 +70,14 @@ interface CountryModule {
 	public function getLimitedExpenseShares(): array;
 
 	/**
+	 * Expense categories whose input tax is usually not deductible, so that
+	 * it is only deducted when the user says so (AT: cars).
+	 *
+	 * @return array<string, string> category key => legal basis
+	 */
+	public function getNoInputTaxCategories(): array;
+
+	/**
 	 * Cash-basis income: form field of the operating income and how VAT is
 	 * treated ("net": VAT is neither income nor expense, AT net method;
 	 * "gross": received VAT is income and paid input tax is an expense, DE EÜR).

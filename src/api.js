@@ -55,6 +55,11 @@ export function errorText(e) {
 	if (e.status === 413) {
 		return t('faktura', 'The file is too large for the server.')
 	}
+	if (hasFieldErrors(e)) {
+		// The message of the server only lists the names of the fields
+		const texts = [...new Set(Object.values(e.fields).map((text) => t('faktura', text)))]
+		return t('faktura', 'Please check the input: {list}', { list: texts.join(', ') }, undefined, { escape: false })
+	}
 	if (!e.body?.message) {
 		return t('faktura', 'The server could not process the request (error {status}). Please try again later.', { status: e.status })
 	}
@@ -234,6 +239,13 @@ export const api = {
 		updateSettings: (companyId, data) => request('put', `/companies/${companyId}/dunning/settings`, data),
 		history: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/dunnings`),
 		create: (companyId, documentId) => request('post', `/companies/${companyId}/documents/${documentId}/dunnings`),
+		/**
+		 * letter of the next reminder, without issuing it
+		 *
+		 * @param companyId
+		 * @param documentId
+		 */
+		previewUrl: (companyId, documentId) => url(`/companies/${companyId}/documents/${documentId}/dunnings/preview`),
 		pdfUrl: (companyId, id) => url(`/companies/${companyId}/dunnings/${id}/pdf`),
 		mailSuggestion: (companyId, id) => request('get', `/companies/${companyId}/dunnings/${id}/mail`),
 		sendMail: (companyId, id, data) => request('post', `/companies/${companyId}/dunnings/${id}/mail`, data),

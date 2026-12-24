@@ -74,6 +74,17 @@ describe('App', () => {
 		expect(wrapper.findComponent({ name: 'BankImport' }).props('entryId')).toBe(5)
 	})
 
+	it('shows how many invoices are overdue right away', async () => {
+		api.companies.list.mockResolvedValue([{ id: 7, name: 'Muster IT', countryCode: 'AT', currency: 'EUR', role: 'owner' }])
+		api.companies.options.mockResolvedValue({ vatRates: [], units: {} })
+		api.documents.list.mockResolvedValue([])
+		api.dunning.overdue.mockResolvedValue([{ documentId: 1, openAmount: 100 }, { documentId: 2, openAmount: 100 }])
+		const wrapper = mountApp()
+		await flushPromises()
+		expect(wrapper.findAllComponents({ name: 'NcCounterBubble' }).map((c) => c.props('count'))).toEqual([2])
+		api.dunning.overdue.mockResolvedValue([])
+	})
+
 	it('starts with the overview', async () => {
 		api.companies.list.mockResolvedValue([{ id: 7, name: 'Muster IT', countryCode: 'AT', currency: 'EUR', role: 'owner' }])
 		api.companies.options.mockResolvedValue({ vatRates: [], units: {} })

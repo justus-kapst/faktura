@@ -175,6 +175,7 @@ onMounted(load)
 
 .vat-return__table td {
 	padding: 8px;
+	white-space: normal;
 	border-bottom: 1px solid var(--color-border);
 }
 
@@ -190,6 +191,6 @@ onMounted(load)
 .num {
 	text-align: end !important;
 	font-variant-numeric: tabular-nums;
-	white-space: nowrap;
+	white-space: nowrap !important;
 }
 </style>

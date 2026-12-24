@@ -202,6 +202,16 @@ final class AtCountryModule extends AbstractCountryModule {
 		return ['entertainment' => ['percent' => 50, 'law' => '§ 20 Abs. 1 Z 3 EStG']];
 	}
 
+	/**
+	 * Purchase, rent and operation of passenger cars, station wagons and
+	 * motorcycles count as not made for the business (§ 12 Abs. 2 Z 2 lit. b
+	 * UStG). Exceptions, e.g. trucks and "Fiskal-LKW" (BMF list), driving
+	 * schools, and vehicles without CO2 emissions (Z 2a), are for the user to tick.
+	 */
+	public function getNoInputTaxCategories(): array {
+		return ['vehicle' => '§ 12 Abs. 2 Z 2 lit. b UStG'];
+	}
+
 	public function getRetentionYears(): int {
 		return 7;
 	}

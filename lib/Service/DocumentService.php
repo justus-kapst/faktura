@@ -213,11 +213,11 @@ class DocumentService {
 		}
 		try {
 			$data = $this->invoiceData->fromDraft($document, $company, $customer, 'PREFLIGHT');
-			$this->xmlBuilder->build($data, $customer->getKind() === 'public' ? CiiXmlBuilder::PROFILE_XRECHNUNG : CiiXmlBuilder::PROFILE_ZUGFERD);
+			$this->xmlBuilder->build($data, $data->needsXrechnung() ? CiiXmlBuilder::PROFILE_XRECHNUNG : CiiXmlBuilder::PROFILE_ZUGFERD);
 		} catch (EInvoiceException $e) {
 			throw new FinalizationException('missing_data', $e->getMessage(), $e->fields);
 		}
-		if ($customer->getKind() === 'public' && (string)$company->getIban() === '' && !isset($data->buyer['sepa_direct_debit'])) {
+		if ($data->needsXrechnung() && (string)$company->getIban() === '' && !isset($data->buyer['sepa_direct_debit'])) {
 			// XRechnung needs payment instructions (BR-DE-1). Checked only here:
 			// documents that are already issued must still get their files
 			throw new FinalizationException('missing_data', 'Missing data for the e-invoice: seller IBAN', ['seller.iban']);

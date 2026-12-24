@@ -76,7 +76,7 @@
 		<table class="meta">
 			<tr><td class="l">{{ t.number }}</td><td>{{ number }}</td></tr>
 			<tr><td class="l">{{ t.issue_date }}</td><td>{{ issueDate }}</td></tr>
-			<tr><td class="l">{{ serviceDate.label }}</td><td>{{ serviceDate.value }}</td></tr>
+			{% if serviceDate %}<tr><td class="l">{{ serviceDate.label }}</td><td>{{ serviceDate.value }}</td></tr>{% endif %}
 			{% if dueDate %}<tr><td class="l">{{ t.due_date }}</td><td>{{ dueDate }}</td></tr>{% endif %}
 			{% if buyer.customer_number|default(null) %}<tr><td class="l">{{ t.customer_number }}</td><td>{{ buyer.customer_number }}</td></tr>{% endif %}
 			{% if buyerReference %}<tr><td class="l">{{ t.buyer_reference }}</td><td>{{ buyerReference }}</td></tr>{% endif %}

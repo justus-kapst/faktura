@@ -50,6 +50,14 @@
 						:error="errors.vehicle || errors['lines.0.vehicle'] || ''"
 						@busy="(value) => { uploading = value }"
 						@update:modelValue="() => { delete errors.vehicle; delete errors['lines.0.vehicle'] }" />
+					<div v-if="noInputTax" class="cash-entry__wide">
+						<NcCheckboxRadioSwitch v-model="form.deductible">
+							{{ t('faktura', 'Input tax deductible') }}
+						</NcCheckboxRadioSwitch>
+						<p class="cash-entry__hint">
+							{{ noInputTaxText(noInputTax) }}
+						</p>
+					</div>
 				</template>
 				<NcTextField
 					v-else-if="form.type === 'income'"
@@ -170,6 +178,7 @@ import { getFilePickerBuilder } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -232,6 +241,8 @@ const dateField = computed(() => {
 })
 /** Purchase or its refund: both are booked as an expense */
 const isExpense = computed(() => ['expense', 'refund'].includes(form.value.type))
+/** Law that usually excludes the input tax of this purchase; without VAT rates (small business) nobody is asked */
+const noInputTax = computed(() => (isExpense.value && props.vatRates.length > 1 ? noInputTaxLaw(categories.value, form.value) : ''))
 const withVat = computed(() => form.value.type === 'income' || isExpense.value)
 const lines = computed(() => withVat.value ? form.value.lines : form.value.lines.slice(0, 1))
 const split = computed(() => lines.value.length > 1)
@@ -305,6 +316,8 @@ function empty(date) {
 		supplierName: '',
 		category: null,
 		vehicle: null,
+		// Only asked, and sent, where the input tax is usually excluded
+		deductible: false,
 		reason: '',
 		filePath: null,
 		lines: [{ amount: '', vatRate: props.vatRates[0] }],
@@ -399,6 +412,9 @@ async function save(next) {
 	} else {
 		data.amount = amount(rows[0].amount)
 		data.vatRate = withVat.value ? rows[0].vatRate : undefined
+	}
+	if (!noInputTax.value) {
+		delete data.deductible
 	}
 	data.requestId = requestId(data)
 	try {

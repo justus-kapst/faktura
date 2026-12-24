@@ -25,8 +25,8 @@
 						:inputLabel="t('faktura', 'Document')"
 						:options="candidates"
 						:getOptionLabel="(d) => d.number + ' · ' + d.customerName + ' · ' + formatMoney(d.openAmount, d.currency)"
-						@update:modelValue="(d) => { if (d && !row.amount) row.amount = centsToDecimal(Math.min(d.openAmount || remaining, remaining)) }" />
-					<NcTextField v-model="row.amount" :label="t('faktura', 'Amount')" inputmode="decimal" />
+						@update:modelValue="(d) => { if (d && !row.amount) row.amount = inputDecimal(centsToDecimal(Math.min(d.openAmount || remaining, remaining))) }" />
+					<AmountField v-model="row.amount" :currency="entry.currency" :label="t('faktura', 'Amount')" />
 					<NcButton
 						v-if="rows.length > 1"
 						variant="tertiary"
@@ -53,11 +53,12 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
-import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
-import { centsToDecimal, parseE6 } from '../money.js'
+import { inputDecimal } from '../format.js'
+import { amountCents, centsToDecimal, parseAmount } from '../money.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -77,14 +78,7 @@ const candidates = computed(() => documents.value.filter((d) => d.type === (prop
 
 /** Cents still unassigned, from the amounts typed so far. */
 const remaining = computed(() => {
-	let left = BigInt(Math.abs(props.entry.amount))
-	for (const row of rows.value) {
-		const e6 = parseE6(row.amount)
-		if (e6 !== null) {
-			left -= e6 / 10000n
-		}
-	}
-	return Number(left)
+	return rows.value.reduce((left, row) => left - (amountCents(row.amount) ?? 0), Math.abs(props.entry.amount))
 })
 
 onMounted(async () => {
@@ -93,7 +87,7 @@ onMounted(async () => {
 		if (props.initial.length) {
 			rows.value = props.initial.map((a) => ({
 				document: documents.value.find((d) => d.id === a.documentId) ?? null,
-				amount: centsToDecimal(a.amount),
+				amount: inputDecimal(centsToDecimal(a.amount)),
 			}))
 		}
 	} catch (e) {
@@ -108,7 +102,7 @@ const buttons = computed(() => [
 	{
 		label: t('faktura', 'Book payment'),
 		variant: 'primary',
-		disabled: busy.value || loading.value || remaining.value < 0 || rows.value.some((r) => !r.document || parseE6(r.amount) === null),
+		disabled: busy.value || loading.value || remaining.value < 0 || rows.value.some((r) => !r.document || amountCents(r.amount) === null),
 		callback: () => {
 			book()
 			return false
@@ -120,7 +114,7 @@ async function book() {
 	busy.value = true
 	error.value = ''
 	try {
-		const allocations = rows.value.map((r) => ({ documentId: r.document.id, amount: String(r.amount).replace(',', '.') }))
+		const allocations = rows.value.map((r) => ({ documentId: r.document.id, amount: parseAmount(r.amount) }))
 		await api.bank.confirm(props.companyId, props.entry.id, allocations)
 		emit('booked')
 	} catch (e) {

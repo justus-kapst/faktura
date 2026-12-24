@@ -51,24 +51,26 @@
 				<NcNoteCard v-if="fields.variableAmount" type="error" :text="t('faktura', fields.variableAmount)" />
 				<div v-for="(line, i) in form.lines" :key="i" class="fc-line">
 					<NcSelect
-						v-model="line.category"
+						:modelValue="line.category"
 						class="fc-line__category"
 						:inputLabel="t('faktura', 'Category')"
 						:options="categories"
 						:reduce="(o) => o.key"
 						:clearable="false"
-						label="text" />
+						label="text"
+						@update:modelValue="(key) => setCategory(line, key, categories)" />
 					<NcTextField
 						v-model="line.description"
 						class="fc-line__description"
 						:label="t('faktura', 'Description')"
 						:helperText="i === 0 ? t('faktura', '{month}, {quarter}, {year} and {period} are filled in', {}, undefined, { escape: false }) : ''" />
-					<NcTextField
+					<AmountField
 						v-model="line.amount"
 						class="fc-line__small"
 						:label="(form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net')) + ' *'"
-						inputmode="decimal"
-						:error="!!fields['lines.' + i + '.amount']" />
+						currency="EUR"
+						:error="fields['lines.' + i + '.amount'] ?? ''"
+						@update:modelValue="delete fields['lines.' + i + '.amount']" />
 					<NcTextField
 						v-model="line.vatRate"
 						class="fc-line__small"
@@ -100,6 +102,9 @@
 						:wanted="wantsVehicle(line.category)"
 						:error="fields['lines.' + i + '.vehicle'] ?? ''"
 						@busy="(value) => { busy = value }" />
+					<p v-if="!smallBusiness && noInputTaxLaw(categories, line)" class="fc-line__note">
+						{{ noInputTaxText(noInputTaxLaw(categories, line)) }}
+					</p>
 					<p v-if="(line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="fc-line__note">
 						{{ t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
 					</p>
@@ -212,14 +217,15 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
-import { emptyExpenseLine, isForeignRate, splitLine } from '../expenses.js'
+import { amountErrors, emptyExpenseLine, isForeignRate, noInputTaxLaw, noInputTaxText, setCategory, splitLine } from '../expenses.js'
 import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
-import { parseE6 } from '../money.js'
+import { parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
 import { frequencyOptions } from '../recurring.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
@@ -264,7 +270,7 @@ const noticeUnit = optionModel('noticeUnit', noticeUnits)
 const paymentMethod = optionModel('paymentMethod', paymentMethods)
 
 const gross = computed(() => form.value.lines.reduce((sum, line) => {
-	const split = splitLine(parseE6(line.amount), parseE6(line.vatRate || '0'), form.value.amountsAreGross)
+	const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross)
 	return sum + (split ? Number(split.gross) : 0)
 }, 0))
 const cancelBy = computed(() => cancelByDate(form.value.contractEnd, form.value.noticeValue, form.value.noticeUnit))
@@ -294,10 +300,14 @@ const buttons = computed(() => [
 
 /** Creates or updates the fixed cost. */
 async function save() {
-	busy.value = true
-	error.value = ''
-	fields.value = {}
 	const f = form.value
+	fields.value = amountErrors(f.lines, true)
+	error.value = ''
+	if (Object.keys(fields.value).length > 0) {
+		error.value = t('faktura', 'Please check the highlighted fields.')
+		return
+	}
+	busy.value = true
 	const data = {
 		...f,
 		variableAmount: f.variableAmount && f.lines.length === 1,
@@ -305,9 +315,9 @@ async function save() {
 		renewalMonths: f.renewalMonths === '' || f.renewalMonths === null ? null : Number(f.renewalMonths),
 		lines: f.lines.map((l) => ({
 			...l,
-			amount: String(l.amount ?? '').replace(',', '.'),
-			vatRate: String(l.vatRate || '0').replace(',', '.'),
-			privatePercent: String(l.privatePercent || '0').replace(',', '.'),
+			amount: parseAmount(l.amount),
+			vatRate: sendDecimal(l.vatRate || '0'),
+			privatePercent: sendDecimal(l.privatePercent || '0'),
 		})),
 	}
 	for (const key of ['name', 'supplierVatId', 'counterpartyIban', 'matchText', 'portalUrl', 'endDate', 'contractEnd', 'note']) {

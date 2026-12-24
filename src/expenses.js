@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { n, t } from '@nextcloud/l10n'
+import { inputDecimal } from './format.js'
+import { parseAmount } from './money.js'
 
 /**
  * Value ×10^6 as a short decimal string, e.g. 20000000 → "20".
@@ -82,6 +84,62 @@ export function splitLine(amountE6, rateE6, gross) {
 	return { net: cents, tax, gross: cents + tax }
 }
 
+/**
+ * Amounts that cannot be read, or may mean two things ("1,200"), are asked for
+ * instead of being sent.
+ *
+ * @param {Array<{amount: string}>} lines lines of the form
+ * @param {boolean} required empty amounts are missing
+ * @return {object} messages keyed like those of the server, "lines.0.amount"
+ */
+export function amountErrors(lines, required = false) {
+	const errors = {}
+	lines.forEach((line, i) => {
+		if (String(line.amount ?? '').trim() === '') {
+			if (required) {
+				errors[`lines.${i}.amount`] = 'Required'
+			}
+		} else if (parseAmount(line.amount) === null) {
+			errors[`lines.${i}.amount`] = 'Invalid number'
+		}
+	})
+	return errors
+}
+
+/**
+ * Law under which the input tax of a category is usually not deductible in the
+ * company's country (Austria: cars).
+ *
+ * @param {Array<{key: string, noInputTaxLaw: ?string}>} categories categories of the server
+ * @param {{category: string, vehicle?: ?string}} line expense line; with a vehicle it counts as vehicle cost
+ * @return {string} empty if there is no such rule
+ */
+export function noInputTaxLaw(categories, line) {
+	const law = (key) => categories.find((c) => c.key === key)?.noInputTaxLaw ?? ''
+	return law(line.category) || (line.vehicle ? law('vehicle') : '')
+}
+
+/**
+ * Changes the category of a line. The input tax is preselected as it usually
+ * is for the category; within the same kind the user's choice stays.
+ *
+ * @param {object} line expense line (changed in place)
+ * @param {string} category new category
+ * @param {Array} categories categories of the server
+ */
+export function setCategory(line, category, categories) {
+	const excluded = (key) => noInputTaxLaw(categories, { category: key }) !== ''
+	if (excluded(line.category) !== excluded(category)) {
+		line.deductible = !excluded(category)
+	}
+	line.category = category
+}
+
+/** @param {string} law see noInputTaxLaw() */
+export function noInputTaxText(law) {
+	return t('faktura', 'In Austria, input tax for passenger cars, station wagons and motorcycles is usually not deductible ({law}). Exceptions are for example trucks and vans on the list of the Ministry of Finance ("Fiskal-LKW") and, up to a price limit, electric cars. Tick the box only for those.', { law })
+}
+
 /** @param {string[]} keys missing fields reported by the server */
 export function missingExpenseText(keys) {
 	const labels = {
@@ -100,9 +158,10 @@ export function missingExpenseText(keys) {
  * @param {object} form editor form (changed in place)
  * @param {object} invoice suggestion of the receipt-scan endpoint
  * @param {string} vatRate usual rate for lines without one
+ * @param {Array} categories categories of the server, for the usual input tax deduction
  * @return {boolean} whether the lines were taken over
  */
-export function applyScan(form, invoice, vatRate = '') {
+export function applyScan(form, invoice, vatRate = '', categories = []) {
 	form.supplierName ||= invoice.supplierName ?? ''
 	form.supplierVatId ||= invoice.supplierVatId ?? ''
 	form.supplierCountry ||= invoice.supplierCountry ?? ''
@@ -112,7 +171,10 @@ export function applyScan(form, invoice, vatRate = '') {
 	if (!empty || invoice.lines.length === 0) {
 		return false
 	}
-	form.lines = invoice.lines.map((l) => ({ ...emptyExpenseLine(vatRate), ...l }))
+	form.lines = invoice.lines.map((l) => {
+		const line = { ...emptyExpenseLine(vatRate), deductible: noInputTaxLaw(categories, l) === '', ...l }
+		return { ...line, amount: inputDecimal(line.amount), vatRate: inputDecimal(line.vatRate), privatePercent: inputDecimal(line.privatePercent) }
+	})
 	form.amountsAreGross = !!invoice.amountsAreGross
 	if (invoice.paymentMethod) {
 		form.paymentMethod = invoice.paymentMethod

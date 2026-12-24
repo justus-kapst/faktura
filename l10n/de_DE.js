@@ -2016,6 +2016,18 @@ OC.L10N.register(
  "{document}: no tax key for this rate. The input tax is missing in the DATEV file, please tell your tax advisor.": "{document}: Für diesen Steuersatz gibt es keinen Steuerschlüssel. Die Vorsteuer fehlt in der DATEV-Datei, bitte die Steuerberatung informieren.",
  "{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.": "{document}: Es wurde mehr bezahlt als berechnet. Der Mehrbetrag enthält keine Umsatzsteuer und bleibt auf dem Kundenkonto offen.",
  "{document}: this is not an Austrian VAT rate. VAT of another country cannot be deducted as input tax in Austria. Exception: 19 % in Jungholz and Mittelberg.": "{document}: Das ist kein österreichischer Steuersatz. Umsatzsteuer eines anderen Landes ist in Österreich nicht als Vorsteuer abziehbar. Ausnahme: 19 % in Jungholz und Mittelberg.",
- "Fixed assets (from the asset register)": "Anlagevermögen (aus dem Anlagenverzeichnis)"
+ "Fixed assets (from the asset register)": "Anlagevermögen (aus dem Anlagenverzeichnis)",
+ "\"{level}\" is recorded for the invoice and stored as PDF. This cannot be undone.": "„{level}“ wird bei der Rechnung eingetragen und als PDF abgelegt. Das lässt sich nicht rückgängig machen.",
+ "Create reminder?": "Mahnung erstellen?",
+ "Enter IBAN under Company": "IBAN unter „Firma“ eintragen",
+ "In Austria, input tax for passenger cars, station wagons and motorcycles is usually not deductible ({law}). Exceptions are for example trucks and vans on the list of the Ministry of Finance (\"Fiskal-LKW\") and, up to a price limit, electric cars. Tick the box only for those.": "In Österreich ist die Vorsteuer für Pkw, Kombis und Motorräder in der Regel nicht abziehbar ({law}). Ausnahmen sind zum Beispiel Lkw, Kastenwagen und Kleinbusse laut Liste des Finanzministeriums („Fiskal-LKW“) und, bis zu einer Preisgrenze, Elektroautos. Das Häkchen bitte nur in diesen Fällen setzen.",
+ "Invoice or credit note": "Rechnung oder Rechnungskorrektur",
+ "Please check the input: {list}": "Bitte die Eingabe prüfen: {list}",
+ "Preview the letter": "Schreiben ansehen",
+ "The QR code only works for payments in euro. Your invoices show the payment box without it.": "Der QR-Code funktioniert nur für Zahlungen in Euro. Die Rechnungen zeigen den Zahlungskasten ohne ihn.",
+ "The customer has no e-mail address: the letter opens for printing.": "Der Kunde hat keine E-Mail-Adresse: Das Schreiben öffnet sich zum Ausdrucken.",
+ "The e-mail to {email} opens next. It is only sent when you confirm it there.": "Danach öffnet sich die E-Mail an {email}. Sie wird erst verschickt, wenn sie dort bestätigt wird.",
+ "The next reminder is recorded for the invoice and stored as PDF. This cannot be undone.": "Die nächste Mahnung wird bei der Rechnung eingetragen und als PDF abgelegt. Das lässt sich nicht rückgängig machen.",
+ "Your company has no IBAN yet, so invoices show neither the payment box nor the QR code.": "Die Firma hat noch keine IBAN, deshalb zeigen Rechnungen weder Zahlungskasten noch QR-Code."
 },
 "nplurals=2; plural=(n != 1);");

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { amountCents, centsToDecimal, lineNetCents, parseAmount, parseE6, totals } from './money.js'
+import { amountCents, centsToDecimal, lineNetCents, parseAmount, parseDecimal, parseE6, sendDecimal, totals, typedLineNet } from './money.js'
 
 describe('money', () => {
 	it('parses decimals exactly', () => {
@@ -66,5 +66,37 @@ describe('money', () => {
 		expect(parseAmount('1,200', 'en-US')).toBe('1200')
 		expect(parseAmount('1.200', 'en-US')).toBeNull()
 		expect(amountCents('19.99')).toBe(1999)
+	})
+
+	it('reads prices and quantities as people type them', () => {
+		for (const [text, value] of [
+			['1.250', '1250'],
+			['1.200,50', '1200.50'],
+			['1 250', '1250'],
+			['1,125', '1.125'],
+			['1.234,567', '1234.567'],
+			['0.123', '0.123'],
+			['0,000001', '0.000001'],
+			['7,5', '7.5'],
+			['95.5', '95.5'],
+			['10 %', '10'],
+			['-1.200', '-1200'],
+		]) {
+			expect(parseDecimal(text, 'de-AT'), text).toBe(value)
+		}
+		for (const text of ['', null, 'abc', '1.23.4', '1,2,3', '1,2345678']) {
+			expect(parseDecimal(text, 'de-AT'), String(text)).toBeNull()
+		}
+		expect(parseDecimal('1,250', 'en-US')).toBe('1250')
+		expect(parseDecimal('1.250', 'en-US')).toBe('1.250')
+		expect(sendDecimal(' abc ')).toBe('abc')
+		expect(sendDecimal(null)).toBe('')
+	})
+
+	it('calculates a line from typed numbers', () => {
+		expect(typedLineNet('2', '1.200,50', '')).toBe(240100n)
+		expect(typedLineNet('1', '100', '10')).toBe(9000n)
+		expect(typedLineNet('1', '100', 'x')).toBeNull()
+		expect(typedLineNet('', '100', '')).toBeNull()
 	})
 })

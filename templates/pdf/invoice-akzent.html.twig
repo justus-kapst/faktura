@@ -124,7 +124,7 @@
 {% block content %}
 <table class="facts"><tr>
 	<td class="first"><div class="k">{{ t.issue_date }}</div><div class="v">{{ issueDate }}</div></td>
-	<td><div class="k">{{ serviceDate.label }}</div><div class="v">{{ serviceDate.value }}</div></td>
+	{% if serviceDate %}<td><div class="k">{{ serviceDate.label }}</div><div class="v">{{ serviceDate.value }}</div></td>{% endif %}
 	{% if dueDate %}<td><div class="k">{{ t.due_date }}</div><div class="v">{{ dueDate }}</div></td>{% endif %}
 	{% if buyer.customer_number|default(null) %}<td><div class="k">{{ t.customer_number }}</div><div class="v">{{ buyer.customer_number }}</div></td>{% endif %}
 	{% if buyerReference %}<td><div class="k">{{ t.buyer_reference }}</div><div class="v">{{ buyerReference }}</div></td>{% endif %}

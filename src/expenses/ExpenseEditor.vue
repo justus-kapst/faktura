@@ -145,14 +145,15 @@
 							class="eline"
 							:class="{ scanned: scannedLines }">
 							<NcSelect
-								v-model="line.category"
+								:modelValue="line.category"
 								class="eline__category"
 								:inputLabel="t('faktura', 'Category')"
 								:options="categories"
 								:reduce="(o) => o.key"
 								:clearable="false"
 								:disabled="readonly"
-								label="text" />
+								label="text"
+								@update:modelValue="(key) => setCategory(line, key, categories)" />
 							<NcTextField
 								v-model="line.description"
 								class="eline__description"
@@ -167,30 +168,36 @@
 								:disabled="readonly"
 								:error="errors['lines.' + i + '.vehicle'] ?? ''"
 								@busy="(value) => { busy = value }" />
-							<NcTextField
+							<AmountField
 								v-model="line.amount"
 								class="eline__amount"
 								:label="form.amountsAreGross ? t('faktura', 'Gross') : t('faktura', 'Net')"
-								inputmode="decimal"
-								:error="!!errors['lines.' + i + '.amount']"
-								:disabled="readonly" />
+								:currency="currency"
+								:error="errors['lines.' + i + '.amount'] ?? ''"
+								:disabled="readonly"
+								@update:modelValue="delete errors['lines.' + i + '.amount']" />
 							<NcTextField
 								v-model="line.vatRate"
 								class="eline__small"
 								:label="t('faktura', 'VAT %')"
 								inputmode="decimal"
+								:error="!!errors['lines.' + i + '.vatRate']"
 								:disabled="readonly" />
 							<NcTextField
 								v-model="line.privatePercent"
 								class="eline__small"
 								:label="t('faktura', 'Private %')"
 								inputmode="decimal"
+								:error="!!errors['lines.' + i + '.privatePercent']"
 								:disabled="readonly" />
 							<NcCheckboxRadioSwitch v-model="line.deductible" class="eline__deductible" :disabled="readonly || smallBusiness">
 								{{ t('faktura', 'Input tax deductible') }}
 							</NcCheckboxRadioSwitch>
 							<p v-if="!readonly && (line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="eline__note">
 								{{ t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
+							</p>
+							<p v-if="!readonly && !smallBusiness && noInputTaxLaw(categories, line)" class="eline__note">
+								{{ noInputTaxText(noInputTaxLaw(categories, line)) }}
 							</p>
 							<p v-if="limitedShare(line)" class="eline__note">
 								{{ limitedShare(line).deductiblePercent === 0 ? t('faktura', 'Does not count as expense in the cash-basis summary ({law}).', { law: limitedShare(line).law }) : t('faktura', 'Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.', { percent: limitedShare(line).deductiblePercent, law: limitedShare(line).law }) }}
@@ -311,6 +318,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AmountField from '../components/AmountField.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
@@ -319,10 +327,10 @@ import { api, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
 import { localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
-import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, scanText, splitLine, usualVatRate } from '../expenses.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
-import { inputDecimal } from '../format.js'
-import { centsToDecimal, parseE6 } from '../money.js'
+import { formatDecimal, inputDecimal } from '../format.js'
+import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
@@ -405,8 +413,8 @@ function blankForm() {
 
 /** @param {object} line form line */
 function preview(line) {
-	const split = splitLine(parseE6(line.amount), parseE6(line.vatRate || '0'), form.value.amountsAreGross)
-	return split ? { ...split, tax: centsToDecimal(split.tax).replace('.', ',') } : null
+	const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross)
+	return split ? { ...split, tax: formatDecimal(centsToDecimal(split.tax)) } : null
 }
 
 /** entry of the cash book made from this expense: { number, date, closed } */
@@ -423,7 +431,7 @@ const totals = computed(() => {
 		return { net: expense.value.netTotal, tax: expense.value.taxTotal, gross: expense.value.grossTotal }
 	}
 	return form.value.lines.reduce((sum, line) => {
-		const split = splitLine(parseE6(line.amount), parseE6(line.vatRate || '0'), form.value.amountsAreGross)
+		const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross)
 		return split ? { net: sum.net + Number(split.net), tax: sum.tax + Number(split.tax), gross: sum.gross + Number(split.gross) } : sum
 	}, { net: 0, tax: 0, gross: 0 })
 })
@@ -483,9 +491,9 @@ function payload() {
 		lines: f.lines.filter((l) => String(l.amount).trim() !== '').map((l) => ({
 			category: l.category,
 			description: l.description || null,
-			amount: String(l.amount).replace(',', '.'),
-			vatRate: String(l.vatRate || '0').replace(',', '.'),
-			privatePercent: String(l.privatePercent || '0').replace(',', '.'),
+			amount: parseAmount(l.amount) ?? String(l.amount),
+			vatRate: sendDecimal(l.vatRate || '0'),
+			privatePercent: sendDecimal(l.privatePercent || '0'),
 			deductible: l.deductible,
 			vehicle: l.vehicle || null,
 		})),
@@ -504,9 +512,15 @@ function payload() {
  * @return {Promise<number|null>} id of the saved draft
  */
 async function save(quiet = false, thenBook = false) {
-	busy.value = true
-	errors.value = {}
 	message.value = null
+	errors.value = amountErrors(form.value.lines)
+	if (Object.keys(errors.value).length > 0) {
+		message.value = { type: 'error', text: t('faktura', 'Please check the highlighted fields.') }
+		return null
+	}
+	busy.value = true
+	// Lines without an amount are not sent, so the server counts differently
+	const sent = form.value.lines.flatMap((l, i) => (String(l.amount).trim() === '' ? [] : [i]))
 	try {
 		const data = isNew.value
 			? await api.expenses.create(props.companyId, payload())
@@ -521,7 +535,7 @@ async function save(quiet = false, thenBook = false) {
 		}
 		return data.expense.id
 	} catch (e) {
-		errors.value = e.fields ?? {}
+		errors.value = Object.fromEntries(Object.entries(e.fields ?? {}).map(([field, text]) => [field.replace(/^lines\.(\d+)/, (_, i) => 'lines.' + (sent[i] ?? i)), text]))
 		message.value = { type: 'error', text: errorText(e) }
 		return null
 	} finally {
@@ -620,7 +634,7 @@ const scanning = ref(false)
 function showScan(suggestion) {
 	const keys = ['supplierName', 'supplierVatId', 'receiptNumber', 'receiptDate']
 	const before = Object.fromEntries(keys.map((k) => [k, form.value[k]]))
-	const linesTaken = applyScan(form.value, suggestion, usualVatRate(props.options))
+	const linesTaken = applyScan(form.value, suggestion, usualVatRate(props.options), categories.value)
 	scanned.value = new Set(keys.filter((k) => form.value[k] !== before[k]))
 	scannedLines.value = linesTaken
 	const warn = suggestion.warnings.length > 0 || !linesTaken
@@ -665,7 +679,7 @@ async function scanReceipt(path) {
 function addTrip(result) {
 	const f = form.value
 	f.lines = f.lines.filter((l) => String(l.amount).trim() !== '')
-	f.lines.push(...result.lines.map((l) => ({ ...l, privatePercent: '0' })))
+	f.lines.push(...result.lines.map((l) => ({ ...l, amount: inputDecimal(l.amount), privatePercent: '0' })))
 	f.amountsAreGross = true
 	f.supplierName ||= t('faktura', 'Own receipt: business trip')
 	f.receiptDate ||= result.date
@@ -863,7 +877,7 @@ a.receipt__name {
 	display: grid;
 	grid-template-columns: repeat(6, minmax(0, 1fr));
 	gap: 10px;
-	align-items: center;
+	align-items: start;
 	position: relative;
 	padding: 12px 28px 12px 0;
 	border-top: 1px solid var(--color-border);

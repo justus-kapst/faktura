@@ -351,19 +351,22 @@ class ExpenseService {
 	/**
 	 * Categories with the tax form field of the company's country.
 	 *
-	 * @return list<array{key: string, label: string, formField: string, deductiblePercent: ?int, law: ?string}>
+	 * @return list<array{key: string, label: string, formField: string, deductiblePercent: ?int, law: ?string, noInputTaxLaw: ?string}>
 	 */
 	public function categories(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
 		$country = $this->countries->get($this->companies->find($companyId)->getCountryCode());
 		$fields = $country->getExpenseFormFields();
 		$limited = $country->getLimitedExpenseShares();
+		$noInputTax = $country->getNoInputTaxCategories();
 		$out = [];
 		foreach (ExpenseCategories::LABELS as $key => $label) {
 			$out[] = [
 				'key' => $key, 'label' => ExpenseCategories::label($key), 'formField' => $fields[$key] ?? '',
 				// Share deductible for income tax when only part counts (entertainment)
 				'deductiblePercent' => $limited[$key]['percent'] ?? null, 'law' => $limited[$key]['law'] ?? null,
+				// Input tax usually not deductible: preselect that, and say why
+				'noInputTaxLaw' => $noInputTax[$key] ?? null,
 			];
 		}
 		return $out;
@@ -473,6 +476,7 @@ class ExpenseService {
 		}
 		$lines = [];
 		$net = $tax = $total = $deductible = 0;
+		$noInputTax = $this->countries->get($this->companies->find($e->getCompanyId())->getCountryCode())->getNoInputTaxCategories();
 		foreach (array_values($raw) as $i => $rawLine) {
 			$lv = new Validator(is_array($rawLine) ? $rawLine : []);
 			$category = (string)$lv->string('category', true, 32);
@@ -499,7 +503,7 @@ class ExpenseService {
 			$line->setPosition($i + 1);
 			$line->setCategory($category);
 			$line->setDescription($lv->string('description', false, 255));
-			$line->setDeductible($lv->bool('deductible', true));
+			$line->setDeductible($lv->bool('deductible', !isset($noInputTax[$category])));
 			$line->setPrivatePercentE6($private);
 			$line->setVatRateE6($rate);
 			$line->setVehicle($vehicle);

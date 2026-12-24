@@ -4,6 +4,7 @@
 import { t } from '@nextcloud/l10n'
 import { localToday } from './documents.js'
 import { e6ToDecimal, emptyExpenseLine } from './expenses.js'
+import { inputDecimal } from './format.js'
 import { centsToDecimal } from './money.js'
 
 /** @return {Array<{value: string, label: string}>} */
@@ -86,9 +87,9 @@ export function fixedCostInput(fc, vatRate = '') {
 		lines: (fc?.lines?.length ? fc.lines : [emptyExpenseLine(vatRate)]).map((l) => ({
 			category: l.category ?? 'other',
 			description: l.description ?? '',
-			amount: moneyDecimal(l.amount ?? ''),
-			vatRate: trimDecimal(l.vatRate ?? vatRate),
-			privatePercent: trimDecimal(l.privatePercent ?? '0'),
+			amount: inputDecimal(moneyDecimal(l.amount ?? '')),
+			vatRate: inputDecimal(trimDecimal(l.vatRate ?? vatRate)),
+			privatePercent: inputDecimal(trimDecimal(l.privatePercent ?? '0')),
 			deductible: l.deductible ?? true,
 			vehicle: l.vehicle ?? null,
 		})),

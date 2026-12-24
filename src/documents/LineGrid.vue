@@ -77,7 +77,7 @@
 					inputmode="decimal"
 					:disabled="!editable"
 					:aria-label="t('faktura', 'Quantity of line {n}', { n: i + 1 })"
-					:class="{ invalid: errors[`lines.${i}.quantity`] || (line.quantity !== '' && parseE6(line.quantity) === null) }">
+					:class="{ invalid: errors[`lines.${i}.quantity`] || (line.quantity !== '' && typedE6(line.quantity) === null) }">
 			</label>
 			<label class="linegrid__cell">
 				<span class="linegrid__label">{{ t('faktura', 'Unit') }}</span>
@@ -95,7 +95,7 @@
 					inputmode="decimal"
 					:disabled="!editable"
 					:aria-label="t('faktura', 'Unit price of line {n}', { n: i + 1 })"
-					:class="{ invalid: errors[`lines.${i}.unitPrice`] || (line.unitPrice !== '' && parseE6(line.unitPrice) === null) }">
+					:class="{ invalid: errors[`lines.${i}.unitPrice`] || (line.unitPrice !== '' && typedE6(line.unitPrice) === null) }">
 				<span class="linegrid__unit" aria-hidden="true">{{ currencySymbol }}</span>
 			</label>
 			<label v-if="discountShown" class="linegrid__cell linegrid__suffix">
@@ -106,7 +106,7 @@
 					inputmode="decimal"
 					:disabled="!editable"
 					:aria-label="t('faktura', 'Discount of line {n}', { n: i + 1 })"
-					:class="{ invalid: errors[`lines.${i}.discountPercent`] }">
+					:class="{ invalid: errors[`lines.${i}.discountPercent`] || (line.discountPercent && typedE6(line.discountPercent) === null) }">
 				<span class="linegrid__unit" aria-hidden="true">%</span>
 			</label>
 			<label v-if="!smallBusiness" class="linegrid__cell">
@@ -171,7 +171,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import { formatDecimal, inputDecimal } from '../format.js'
-import { centsToDecimal, lineNetCents, parseE6 } from '../money.js'
+import { centsToDecimal, typedE6, typedLineNet } from '../money.js'
 
 const lines = defineModel('lines', { type: Array, required: true })
 
@@ -195,7 +195,7 @@ const dragIndex = ref(null)
 const dropIndex = ref(null)
 
 const discountShown = computed(() => discountOn.value
-	|| lines.value.some((l) => l.discountPercent && parseE6(l.discountPercent) !== 0n))
+	|| lines.value.some((l) => l.discountPercent && typedE6(l.discountPercent) !== 0n))
 
 const currencySymbol = computed(() => (props.currency === 'EUR' ? '€' : props.currency))
 
@@ -215,7 +215,7 @@ let keySeq = 1e6
 
 /** @param {object} line editor line */
 function lineAmount(line) {
-	const cents = lineNetCents(line.quantity, line.unitPrice, line.discountPercent || '0')
+	const cents = typedLineNet(line.quantity, line.unitPrice, line.discountPercent)
 	return cents === null || line.unitPrice === '' ? '' : formatDecimal(centsToDecimal(cents))
 }
 
@@ -361,6 +361,9 @@ defineExpose({ add })
 
 .linegrid__head > span {
 	padding-inline: 9px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .linegrid__line {
@@ -523,6 +526,31 @@ defineExpose({ add })
 	flex: 1 1 240px;
 	max-width: 420px;
 	margin: 0 !important;
+}
+
+/* Laptops: the description gets a row of its own, the numbers stay below their headings */
+@container (min-width: 640.02px) and (max-width: 860px) {
+	.linegrid__line::before {
+		content: '';
+		grid-row: 2;
+		grid-column: span 2;
+	}
+
+	.linegrid__line > * {
+		grid-row: 2;
+	}
+
+	.linegrid__handle {
+		grid-area: 1 / 1;
+	}
+
+	.linegrid__name {
+		grid-area: 1 / 2 / 2 / -2;
+	}
+
+	.linegrid__remove {
+		grid-area: 1 / -2;
+	}
 }
 
 /* One card per line when the editor is narrow */

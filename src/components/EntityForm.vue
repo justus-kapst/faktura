@@ -75,6 +75,7 @@
 						<BankAccountsField
 							v-else-if="field.type === 'bankAccounts'"
 							class="entity-form__field entity-form__field--wide"
+							:data-key="field.key"
 							:modelValue="modelValue[field.key] ?? []"
 							:errors="errors"
 							:holder="modelValue.name ?? ''"
@@ -212,8 +213,16 @@ function onScroll() {
 	active.value = current
 }
 
-// After a failed save, show the first section with an error
+// After a failed save, show the first section or field with an error
 watch(() => props.errors, async () => {
+	if (!props.sectioned && Object.keys(props.errors).length > 0) {
+		await nextTick()
+		const first = props.fields.find((f) => groupHasError({ fields: [f] }))
+		const el = scroller.value?.querySelector(`[data-key="${first?.key}"]`)
+		el?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+		;(el?.matches('input, textarea') ? el : el?.querySelector('input, textarea'))?.focus({ preventScroll: true })
+		return
+	}
 	const i = groups.value.findIndex(groupHasError)
 	if (props.sectioned && i >= 0) {
 		await nextTick()

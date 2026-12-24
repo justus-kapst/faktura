@@ -17,7 +17,7 @@ use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdXsdValidator;
  *
  * - a hybrid PDF/A-3 (ZUGFeRD / Factur-X, profile EN 16931) with the CII XML
  *   embedded, readable by humans and machines
- * - for public sector buyers additionally an XRechnung 3 XML, which German
+ * - for German public sector buyers additionally an XRechnung 3 XML, which German
  *   authorities expect as a separate file
  *
  * The XML is schema-checked (XSD) before anything is returned. The full
@@ -36,7 +36,7 @@ class EInvoiceRenderer {
 		self::assertSchemaValid($zugferd);
 
 		$xrechnung = null;
-		if (($d->buyer['kind'] ?? null) === 'public') {
+		if ($d->needsXrechnung()) {
 			$doc = $this->xmlBuilder->build($d, CiiXmlBuilder::PROFILE_XRECHNUNG);
 			self::assertSchemaValid($doc);
 			$xrechnung = $doc->getContent();

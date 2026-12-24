@@ -89,4 +89,8 @@ abstract class AbstractCountryModule implements CountryModule {
 	protected static function date(string $ymd): DateTimeImmutable {
 		return new DateTimeImmutable($ymd);
 	}
+
+	public function getNoInputTaxCategories(): array {
+		return [];
+	}
 }
