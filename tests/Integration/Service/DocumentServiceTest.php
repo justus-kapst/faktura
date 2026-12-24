@@ -283,7 +283,7 @@ final class DocumentServiceTest extends TestCase {
 		[$company] = $this->setUpCompany();
 		$customers = Server::get(CustomerService::class);
 		$customer = $customers->create('alice', $company->getId(), [
-			'name' => 'Kunde GmbH', 'countryCode' => 'DE', 'city' => 'München', 'postalCode' => '80331',
+			'name' => 'Kunde GmbH', 'countryCode' => 'DE', 'street' => 'Marienplatz 1', 'city' => 'München', 'postalCode' => '80331',
 		]);
 		$doc = $this->documents->create('alice', $company->getId(), [
 			'type' => 'invoice', 'customerId' => $customer->getId(), 'issueDate' => '2026-12-09',
@@ -387,7 +387,7 @@ final class DocumentServiceTest extends TestCase {
 		$company->setPhone('+43 1 234567');
 		Server::get(\OCA\Faktura\Db\CompanyMapper::class)->update($company);
 		$public = Server::get(CustomerService::class)->create('alice', $company->getId(), [
-			'name' => 'Stadt Berlin', 'kind' => 'public', 'countryCode' => 'DE', 'city' => 'Berlin', 'postalCode' => '10115',
+			'name' => 'Stadt Berlin', 'kind' => 'public', 'countryCode' => 'DE', 'street' => 'Rathausstraße 15', 'city' => 'Berlin', 'postalCode' => '10115',
 			'email' => 'rechnung@berlin.example', 'buyerReference' => '04011000-12345-67',
 		]);
 		$draft = $this->documents->create('alice', $company->getId(), $this->draftInput($public->getId(), ['buyerReference' => '04011000-12345-67']));
