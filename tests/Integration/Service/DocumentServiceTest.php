@@ -56,7 +56,7 @@ final class DocumentServiceTest extends TestCase {
 		]);
 		$this->companyIds[] = $company->getId();
 		$customer = Server::get(CustomerService::class)->create('alice', $company->getId(), [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'paymentTermsDays' => '30',
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020', 'paymentTermsDays' => '30',
 		]);
 		return [$company, $customer];
 	}
@@ -127,7 +127,7 @@ final class DocumentServiceTest extends TestCase {
 			self::assertSame(['buyer.vat_id'], $e->fields);
 		}
 		Server::get(CustomerService::class)->update('alice', $company->getId(), $customer->getId(), [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'vatId' => 'ATU87654321',
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020', 'vatId' => 'ATU87654321',
 		]);
 		self::assertSame('final', $this->documents->finalize('alice', $company->getId(), $doc->getId())->getStatus());
 	}
@@ -187,7 +187,7 @@ final class DocumentServiceTest extends TestCase {
 	public function testPublicSectorFieldsAreStoredAndFrozen(): void {
 		[$company, $customer] = $this->setUpCompany();
 		Server::get(CustomerService::class)->update('alice', $company->getId(), $customer->getId(), [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'supplierNumber' => '312345',
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020', 'supplierNumber' => '312345',
 		]);
 		$lines = $this->lines();
 		$lines[0]['orderPosition'] = '10';

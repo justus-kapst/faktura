@@ -53,7 +53,7 @@ final class DirectDebitServiceTest extends TestCase {
 			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien', 'sepaCreditorId' => 'de98 zzz0 9999 9999 99',
 		])->getId();
 		$this->customerId = Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'kind' => 'business', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020',
+			'name' => 'Beispiel GmbH', 'kind' => 'business', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020',
 		])->getId();
 	}
 

@@ -51,7 +51,7 @@ final class DunningServiceTest extends TestCase {
 			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
 		])->getId();
 		$this->customerId = Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'email' => 'buchhaltung@example.org',
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020', 'email' => 'buchhaltung@example.org',
 		])->getId();
 	}
 

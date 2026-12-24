@@ -136,7 +136,7 @@ final class DunningAutoServiceTest extends TestCase {
 
 	private function customer(?string $email, string $kind = 'business'): int {
 		return Server::get(CustomerService::class)->create(self::USER, $this->companyId, [
-			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'city' => 'Linz', 'postalCode' => '4020', 'email' => $email, 'kind' => $kind,
+			'name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Hauptplatz 1', 'city' => 'Linz', 'postalCode' => '4020', 'email' => $email, 'kind' => $kind,
 		])->getId();
 	}
 
