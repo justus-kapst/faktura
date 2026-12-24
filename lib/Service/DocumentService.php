@@ -30,6 +30,7 @@ use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Money\VatBreakdown;
 use OCA\Faktura\Validation\Validator;
+use OCA\Faktura\Vendor\Brick\Math\Exception\MathException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -146,7 +147,7 @@ class DocumentService {
 	}
 
 	/**
-	 * Replaces header fields and all lines of a draft.
+	 * Replaces header fields and all lines of a draft. Without "lines" the lines stay.
 	 *
 	 * @param array<string, mixed> $input with "revision", only if the draft is still in that state
 	 * @throws ValidationException
@@ -157,6 +158,7 @@ class DocumentService {
 		$company = $this->companies->find($companyId);
 		return $this->atomic(function () use ($company, $input, $companyId, $id): Document {
 			$document = $this->lockedDraft($companyId, $id, (new Validator($input))->string('revision'));
+			$input['lines'] ??= self::copyInput($document, $this->lines->findByDocument($companyId, $id))['lines'];
 			$document->setUpdatedAt($this->time->getTime());
 			// Drafts follow the current company settings until they are finalized
 			$document->setSmallBusiness((bool)$company->getSmallBusiness());
@@ -551,12 +553,21 @@ class DocumentService {
 			$line->setVatCategory($rate?->category ?? 'S');
 			$line->setVatRateE6($rate === null ? 0 : ScaledDecimal::toInt($rate->rate));
 		}
-		$line->setNetAmount(LineAmount::net(
-			ScaledDecimal::toString($line->getQuantityE6()),
-			ScaledDecimal::toString($line->getUnitPriceE6()),
-			ScaledDecimal::toString($line->getDiscountPercentE6()),
-			$d->getCurrency(),
-		)->getMinor());
+		try {
+			$net = LineAmount::net(
+				ScaledDecimal::toString($line->getQuantityE6()),
+				ScaledDecimal::toString($line->getUnitPriceE6()),
+				ScaledDecimal::toString($line->getDiscountPercentE6()),
+				$d->getCurrency(),
+			)->getMinor();
+		} catch (MathException) {
+			$net = PHP_INT_MAX;
+		}
+		// The sum of 500 such lines with VAT must fit as well
+		if (abs($net) > intdiv(PHP_INT_MAX, 1000)) {
+			$v->addError('unitPrice', 'Out of range');
+		}
+		$line->setNetAmount($net);
 
 		foreach ($v->errors() as $field => $message) {
 			$outer->addError(sprintf('lines.%d.%s', $index, $field), $message);

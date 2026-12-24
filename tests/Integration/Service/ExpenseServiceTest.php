@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Db\AuditLogEntryMapper;
+use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
@@ -131,6 +132,28 @@ final class ExpenseServiceTest extends TestCase {
 			'lines' => [['category' => 'goods', 'amount' => '100', 'vatRate' => '10']]]));
 		$this->assertSame(11000, $updated->getGrossTotal());
 		$this->assertCount(1, $this->expenses->get(self::USER, $this->companyId, $expense->getId())['lines']);
+	}
+
+	/** A request with only some fields must not empty the draft; an empty list still does. */
+	public function testUpdateWithoutLinesKeepsThem(): void {
+		// Entered net: the amounts must come back to the cent
+		$id = $this->expenses->create(self::USER, $this->companyId, $this->input(['amountsAreGross' => false, 'lines' => [
+			['category' => 'office', 'description' => 'Papier', 'amount' => '0.07', 'vatRate' => '20', 'deductible' => false],
+			['category' => 'telecom', 'amount' => '33.33', 'vatRate' => '13', 'privatePercent' => '50'],
+			['category' => 'goods', 'amount' => '-10.02', 'vatRate' => '10'],
+		]]))->getId();
+		$lines = fn (): array => array_map(static fn (ExpenseLine $l): array => array_diff_key($l->jsonSerialize(), ['id' => 0]),
+			$this->expenses->get(self::USER, $this->companyId, $id)['lines']);
+		$before = $lines();
+		$input = $this->input(['note' => 'x']);
+		unset($input['lines'], $input['amountsAreGross']);
+		foreach ([$input, $input + ['lines' => null, 'amountsAreGross' => false]] as $partial) {
+			$updated = $this->expenses->update(self::USER, $this->companyId, $id, $partial);
+			self::assertSame('x', $updated->getNote());
+			self::assertSame($before, $lines());
+		}
+		self::assertSame(0, $this->expenses->update(self::USER, $this->companyId, $id, $input + ['lines' => []])->getGrossTotal());
+		self::assertSame([], $lines());
 	}
 
 	public function testValidation(): void {

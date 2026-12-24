@@ -192,8 +192,16 @@ class McpServer {
 		if (!is_array($arguments)) {
 			throw new McpException(McpException::INVALID_PARAMS, 'arguments must be an object');
 		}
+		if ($tool->readOnly) {
+			// An empty filter is none; automations send their empty fields like that
+			$arguments = array_filter($arguments, static fn (mixed $value): bool => $value !== '');
+		}
 		$args = new Args($arguments, fn (): ?int => $this->defaultCompany($userId));
 		try {
+			$errors = Schema::errors($tool->inputSchema, $arguments);
+			if ($errors !== []) {
+				throw new ValidationException($errors);
+			}
 			$result = ($tool->handler)($args, $userId);
 		} catch (ValidationException $e) {
 			return self::toolError(['error' => 'validation', 'message' => $e->getMessage(), 'fields' => $e->errors]);

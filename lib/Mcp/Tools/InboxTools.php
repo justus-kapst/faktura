@@ -46,7 +46,7 @@ class InboxTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->inbox->defaults($u, $a->companyId(), $a->string('type')),
 				readOnly: true, idempotent: true),
 			new Tool('list_inbox_items', 'inbox', 'List imported inbox items',
-				'Files a source has seen: imported as expense draft, skipped or failed.', Schema::company($id, ['id']),
+				'The latest 50 files a source has seen: imported as expense draft, skipped or failed.', Schema::company($id, ['id']),
 				fn (Args $a, string $u) => $this->inbox->items($u, $a->companyId(), $a->int('id')),
 				readOnly: true, idempotent: true),
 			new Tool('test_inbox_mailbox', 'inbox', 'Test IMAP login',

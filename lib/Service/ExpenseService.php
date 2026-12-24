@@ -22,6 +22,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
+use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
@@ -147,13 +148,22 @@ class ExpenseService {
 		}, $this->db);
 	}
 
-	/** @param array<string, mixed> $input */
+	/** @param array<string, mixed> $input as for create(); without "lines" the lines stay */
 	public function update(string $userId, int $companyId, int $id, array $input): Expense {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $id, $input): Expense {
 			// Nobody books the draft while it is changed
 			$this->audit->lock($companyId);
 			$expense = $this->draft($companyId, $id);
+			if (!isset($input['lines'])) {
+				// Splitting net + tax again gives the same cents, however the line was entered
+				$input['amountsAreGross'] = true;
+				$input['lines'] = array_map(static fn (ExpenseLine $l): array => [
+					'category' => $l->getCategory(), 'description' => $l->getDescription(), 'vehicle' => $l->getVehicle(),
+					'amount' => ScaledDecimal::toString(($l->getNet() + $l->getTax()) * 10000), 'vatRate' => ScaledDecimal::toString($l->getVatRateE6()),
+					'deductible' => $l->getDeductible(), 'privatePercent' => ScaledDecimal::toString($l->getPrivatePercentE6()),
+				], $this->lines->findByExpense($companyId, $id));
+			}
 			$lines = $this->apply($userId, $expense, $input, (bool)$this->companies->find($companyId)->getSmallBusiness());
 			$expense->setUpdatedAt($this->time->getTime());
 			$expense = $this->expenses->update($expense);

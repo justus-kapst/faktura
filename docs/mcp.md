@@ -32,7 +32,7 @@ Admins choose under **Administration settings → Faktura** which groups are off
 | Create drafts | on | create and update drafts of quotes and invoices, check a draft, invoice draft from a quote |
 | Issue and cancel documents | off | finalize, credit note (cancellation) draft, quote status, delete drafts |
 | Send e-mails | off | send documents and reminders |
-| Payments and reminders | off | record/delete payments, reverse cash payments, issue reminders, reminder PDF, dunning settings |
+| Payments and reminders | off | record/delete payments (`requestId` protects against recording twice), reverse cash payments, issue reminders, reminder PDF, dunning settings |
 | Cash book | off | list entries and balance, cash income, purchases, private deposits/withdrawals, transfers from/to the bank, correct and reverse entries, cash count, PDF of a month, daily cash report, CSV; `requestId` protects against recording twice (docs/cash-book.md) |
 | Customers and articles | off | create, change, delete customers, articles and vehicles, VIES check |
 | Expenses | off | create, change, book, reverse, delete expenses, travel allowance, import receipts from Files |
@@ -47,6 +47,12 @@ Admins choose under **Administration settings → Faktura** which groups are off
 The admin page lists the tool names of every group. A disabled tool is not listed and a call returns an error.
 
 Conventions for the tools: money totals in results are integer cents; quantities, prices and percentages in inputs are decimal strings (JSON numbers are accepted and converted exactly); dates are `YYYY-MM-DD`; `companyId` may be left out when the user belongs to exactly one company. Files (PDF, XML, CSV, exports) are returned as embedded resources.
+
+Arguments are checked against the schema of the tool, also inside lists such as `lines`: a missing required field, an unknown one, a value that is not among the allowed ones and an invalid date are refused with a validation error that names the field and lists what is allowed. Nothing is changed in that case. An empty filter of a tool that only reads counts as not given.
+
+`list_documents` returns `{total, documents}` with at most `limit` (default 100) documents; when `total` is larger, the rest comes with `offset`.
+
+`record_payment` (and `POST …/documents/{id}/payments` of the HTTP API) takes an optional `requestId`, any text that is unique for this payment (up to 64 characters). An automation that sends the same request again after a timeout then gets the payment of the first time. The same `requestId` with another document, amount, date or method is refused, so do not use the invoice number alone if an invoice can be paid in parts, and send the date of the first try when repeating. Once a payment has been deleted, its `requestId` is free again; after the reversal of a cash payment, use a new one. When more was paid than due, the result contains `overpaidAmount`.
 
 ## Connecting a client
 

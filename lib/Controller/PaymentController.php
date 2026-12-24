@@ -54,7 +54,7 @@ class PaymentController extends Controller {
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}/documents/{id}/payments/{paymentId}')]
 	public function destroy(int $companyId, int $id, int $paymentId): Response {
 		return $this->handle(function () use ($companyId, $id, $paymentId): array {
-			$this->payments->delete($this->userId(), $companyId, $paymentId);
+			$this->payments->delete($this->userId(), $companyId, $paymentId, documentId: $id);
 			return $this->state($companyId, $id);
 		});
 	}

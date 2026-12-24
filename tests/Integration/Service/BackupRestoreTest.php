@@ -151,7 +151,7 @@ final class BackupRestoreTest extends TestCase {
 
 	public function testRestoreKeepsDocumentsFilesAndAuditChain(): void {
 		$invoice = $this->finalizedInvoice();
-		Server::get(PaymentService::class)->record($this->companyId, $invoice->getId(), 5000, '2026-12-10', 'transfer', 'Teilzahlung', null, self::USER);
+		Server::get(PaymentService::class)->record($this->companyId, $invoice->getId(), 5000, '2026-12-10', 'transfer', 'Teilzahlung', null, self::USER, requestId: 'run-1');
 		$draft = Server::get(DocumentService::class)->derive(self::USER, $this->companyId, $invoice->getId(), 'credit_note');
 		$credit = Server::get(DocumentFinalizer::class)->finalize($this->companyId, $draft->getId(), self::USER);
 		$zip = $this->backup();
@@ -194,6 +194,7 @@ final class BackupRestoreTest extends TestCase {
 		$payments = Server::get(PaymentMapper::class)->findByDocument($newId, $new[0]->getId());
 		self::assertCount(1, $payments);
 		self::assertSame(5000, $payments[0]->getAmount());
+		self::assertSame('run-1', $payments[0]->getRequestKey());
 		self::assertCount(1, Server::get(DocumentLineMapper::class)->findByDocument($newId, $new[0]->getId()));
 
 		// The archived PDF is in the restoring user's files, byte for byte
@@ -229,22 +230,6 @@ final class BackupRestoreTest extends TestCase {
 		self::assertNull(Server::get(AuditLogService::class)->verify($again['companyId']));
 	}
 
-	/** A restored folder source must never read the files of the user it belonged to. */
-	public function testRestoredInboxSourcesBelongToTheRestoringUser(): void {
-		$this->files->newFolder('Faktura-Privat')->newFile('privat.pdf', '%PDF-1.4 private');
-		$inbox = Server::get(InboxService::class);
-		$inbox->create(self::USER, $this->companyId, ['type' => 'folder', 'name' => 'Belege', 'settings' => ['path' => 'Faktura-Privat']]);
-
-		$newId = $this->restore($this->backup(), self::OTHER)['companyId'];
-		$sources = Server::get(InboxSourceMapper::class)->findAllInCompany($newId);
-		self::assertCount(1, $sources);
-		$inbox->runNow(self::OTHER, $newId, (int)$sources[0]->getId());
-
-		self::assertCount(0, Server::get(ExpenseMapper::class)->findAllInCompany($newId));
-		self::assertSame(self::OTHER, $sources[0]->getUserId());
-		self::assertFalse((bool)$sources[0]->getEnabled());
-	}
-
 	public function testRestoredCashBookIsCompleteAndIntact(): void {
 		$cashBook = Server::get(CashBookService::class);
 		$last = (new \DateTimeImmutable('first day of last month'))->format('Y-m');
@@ -268,6 +253,22 @@ final class BackupRestoreTest extends TestCase {
 		self::assertNotSame($before['entries'][0]['documentId'], $after['entries'][0]['documentId']);
 		self::assertSame($cashBook->pdf(self::USER, $this->companyId, $last)['content'], $cashBook->pdf(self::OTHER, $newId, $last)['content']);
 		$cashBook->add(self::OTHER, $newId, ['type' => 'private_deposit', 'amount' => '1']);
+	}
+
+	/** A restored folder source must never read the files of the user it belonged to. */
+	public function testRestoredInboxSourcesBelongToTheRestoringUser(): void {
+		$this->files->newFolder('Faktura-Privat')->newFile('privat.pdf', '%PDF-1.4 private');
+		$inbox = Server::get(InboxService::class);
+		$inbox->create(self::USER, $this->companyId, ['type' => 'folder', 'name' => 'Belege', 'settings' => ['path' => 'Faktura-Privat']]);
+
+		$newId = $this->restore($this->backup(), self::OTHER)['companyId'];
+		$sources = Server::get(InboxSourceMapper::class)->findAllInCompany($newId);
+		self::assertCount(1, $sources);
+		$inbox->runNow(self::OTHER, $newId, (int)$sources[0]->getId());
+
+		self::assertCount(0, Server::get(ExpenseMapper::class)->findAllInCompany($newId));
+		self::assertSame(self::OTHER, $sources[0]->getUserId());
+		self::assertFalse((bool)$sources[0]->getEnabled());
 	}
 
 	public function testDamagedBackupIsRejectedAndNothingIsCreated(): void {

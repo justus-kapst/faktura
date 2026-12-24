@@ -144,7 +144,7 @@ class MasterDataTools implements ToolProvider {
 			'archived' => Schema::bool('Archived'),
 		];
 		return $create
-			? Schema::company($properties, ['name'])
+			? Schema::company($properties, ['name', 'countryCode'])
 			: Schema::company(['id' => Schema::int('ID of the customer')] + $properties, ['id']);
 	}
 
