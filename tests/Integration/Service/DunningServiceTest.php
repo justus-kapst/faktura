@@ -10,6 +10,7 @@ namespace OCA\Faktura\Tests\Integration\Service;
 use DateTimeImmutable;
 use OCA\Faktura\Db\AuditLogEntryMapper;
 use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
@@ -211,6 +212,19 @@ final class DunningServiceTest extends TestCase {
 			$pdf = $this->dunning->pdf(self::USER, $this->companyId, $dunning->getId());
 			self::assertStringStartsWith('%PDF-', $pdf['pdf'], $layout);
 		}
+	}
+
+	public function testVatIdIsCalledAsInTheCountryOfTheCompany(): void {
+		$snapshot = json_decode($this->dunning->create(self::USER, $this->companyId, $this->invoice(10)->getId())->getSnapshot(), true);
+		self::assertSame('UID', $snapshot['t']['vat_id']);
+		self::assertStringStartsWith('sicher ist es', $snapshot['letter']);
+
+		$invoice = $this->invoice(10);
+		$invoice->setCompanySnapshot(json_encode(['country_code' => 'DE'] + json_decode((string)$invoice->getCompanySnapshot(), true)));
+		Server::get(DocumentMapper::class)->update($invoice);
+		$snapshot = json_decode($this->dunning->create(self::USER, $this->companyId, $invoice->getId())->getSnapshot(), true);
+		self::assertSame('USt-IdNr.', $snapshot['t']['vat_id']);
+		self::assertSame('USt-IdNr. des Leistungsempfängers', $snapshot['t']['buyer_vat_id']);
 	}
 
 	public function testFeesInterestAndCustomSettings(): void {

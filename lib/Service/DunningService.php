@@ -522,7 +522,7 @@ class DunningService {
 		]);
 		$iban = (string)($seller['iban'] ?? '');
 		return [
-			't' => PdfTexts::texts($language),
+			't' => $this->renderer->texts($language, (string)($seller['country_code'] ?? '')),
 			'd' => $d,
 			'lang' => $language,
 			'title' => $name,

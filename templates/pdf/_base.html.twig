@@ -6,9 +6,9 @@
 <meta charset="utf-8">
 <title>{{ title }} {{ number }}</title>
 <style>
-	@page { margin: 18mm 18mm 30mm 22mm; }
+	@page { margin: 18mm 18mm {{ 30 + footerExtra }}mm 22mm; }
 	{{ fontFaces|raw }}
-	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.35; }
+	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.35; overflow-wrap: break-word; }
 	.muted { color: {{ design.muted }}; }
 	.sender-line { font-size: 7pt; color: {{ design.muted }}; border-bottom: 0.3pt solid {{ design.muted }}; padding-bottom: 0.5mm; margin-bottom: 2mm; width: 85mm; }
 	.head { width: 100%; margin-top: 22mm; }
@@ -25,13 +25,17 @@
 	table.lines .desc { color: {{ design.muted }}; font-size: 8pt; }
 	.r, table.lines th.r { text-align: right; }
 	.nowrap { white-space: nowrap; }
+	.address, table.lines td.item { overflow-wrap: anywhere; }
+	/* The totals stay in one piece, and the last item moves to the next page with them (unless it is very long itself) */
+	{% if not firstItemIsLong|default(false) %}table.lines { page-break-before: avoid; } table.lines thead tr { page-break-after: avoid; }{% endif %}
+	.keep { page-break-inside: avoid;{% if not lastItemIsLong|default(false) %} page-break-before: avoid;{% endif %} }
 	table.totals { width: 85mm; margin-left: auto; margin-top: 3mm; border-collapse: collapse; }
 	table.totals td { padding: 1mm; }
 	table.totals tr.grand td { font-weight: bold; border-top: 0.8pt solid {{ design.text }}; font-size: 10pt; }
 	.notes { margin-top: 6mm; }
 	.notes p { margin: 0 0 2mm; }
-	footer { position: fixed; bottom: -22mm; left: 0; right: 0; font-size: 7pt; color: {{ design.muted }}; border-top: 0.3pt solid {{ design.muted }}; padding-top: 1.5mm; }
-	footer td { vertical-align: top; width: 33%; padding-right: 3mm; }
+	footer { position: fixed; bottom: -{{ 22 + footerExtra }}mm; left: 0; right: 0; font-size: 7pt; color: {{ design.muted }}; border-top: 0.3pt solid {{ design.muted }}; padding-top: 1.5mm; }
+	footer td { vertical-align: top; width: 33%; padding-right: 3mm; overflow-wrap: anywhere; }
 	.logo { position: absolute; top: -6mm; height: 18mm; }
 	.logo img { max-height: 18mm; max-width: 60mm; }
 	.logo-right { right: 0; text-align: right; }
@@ -54,7 +58,7 @@
 			{% if seller.register_number|default(null) %}{{ seller.register_number }}{% if seller.register_court|default(null) %}, {{ seller.register_court }}{% endif %}{% endif %}
 		</td>
 		<td>
-			{% if seller.iban %}IBAN {{ seller.iban_formatted }}<br>{% endif %}
+			{% if seller.iban %}<span class="nowrap">IBAN {{ seller.iban_formatted }}</span><br>{% endif %}
 			{% if seller.bic|default(null) %}BIC {{ seller.bic }}<br>{% endif %}
 			{% if seller.email|default(null) %}{{ seller.email }}{% endif %}
 		</td>
@@ -105,7 +109,7 @@
 	{% for l in lines %}
 		<tr>
 			<td>{{ l.position }}</td>
-			<td>{{ l.name }}{% if l.description %}<div class="desc">{{ l.description|nl2br }}</div>{% endif %}</td>
+			<td class="item">{{ l.name }}{% if l.description %}<div class="desc">{{ l.description|nl2br }}</div>{% endif %}</td>
 			<td class="r nowrap">{{ l.quantity }} {{ l.unit }}</td>
 			{% if prices %}<td class="r nowrap">{{ l.unitPrice }}</td>{% endif %}
 			{% if hasDiscount %}<td class="r nowrap">{{ l.discount }}</td>{% endif %}
@@ -117,11 +121,11 @@
 </table>
 
 {% if prices %}
-<table class="totals">
+<div class="keep"><table class="totals">
 	<tr><td>{{ t.net_total }}</td><td class="r nowrap">{{ netTotal }}</td></tr>
 	{% for tax in taxes %}<tr><td>{{ tax.label }}</td><td class="r nowrap">{{ tax.amount }}</td></tr>{% endfor %}
 	<tr class="grand"><td>{{ grossLabel }}</td><td class="r nowrap">{{ grossTotal }}</td></tr>
-</table>
+</table></div>
 {% endif %}
 
 <div class="notes">

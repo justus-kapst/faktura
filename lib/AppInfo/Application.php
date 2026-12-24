@@ -53,6 +53,7 @@ class Application extends App implements IBootstrap {
 		// dompdf needs a writable local directory for font metrics
 		$context->registerService(InvoicePdfRenderer::class, static fn (ContainerInterface $c) => new InvoicePdfRenderer(
 			$c->get(ITempManager::class)->getTempBaseDir() . '/faktura-dompdf',
+			$c->get(CountryRegistry::class),
 		));
 	}
 

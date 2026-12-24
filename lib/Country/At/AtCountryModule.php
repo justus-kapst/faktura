@@ -32,6 +32,10 @@ final class AtCountryModule extends AbstractCountryModule {
 		return 'AT';
 	}
 
+	public function getVatIdLabel(string $language = 'de'): string {
+		return $language === 'en' ? 'VAT ID' : 'UID';
+	}
+
 	protected const FORMER_RATES = ['5'];
 
 	protected function getAllVatRates(): array {

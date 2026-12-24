@@ -7,23 +7,25 @@
 <title>{{ title }} {{ number|default('') }}</title>
 <style>
 	{{ fontFaces|raw }}
-	@page { margin: 0 18mm 32mm 22mm; }
-	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.4; }
+	@page { margin: 15mm 18mm {{ 32 + footerExtra }}mm 22mm; }
+	body { font-family: {{ fontFamily|raw }}; font-size: 9pt; color: {{ design.text }}; line-height: 1.4; overflow-wrap: break-word; }
 	table { border-collapse: collapse; }
 	.marks div { position: fixed; left: -22mm; width: 4mm; border-top: 0.4pt solid #b0b0b0; }
-	.watermark { position: fixed; top: 120mm; left: 5mm; font-size: 90pt; font-weight: bold; color: #eeeeee; transform: rotate(-35deg); }
+	.watermark { position: fixed; z-index: -2; top: 105mm; left: 5mm; font-size: 90pt; font-weight: bold; color: #eeeeee; transform: rotate(-35deg); }
 
-	.band { position: absolute; top: 0; left: -22mm; right: -18mm; height: 30mm; background: {{ design.accent }}; }
-	.band table { width: 100%; margin-top: 9mm; }
+	.band { position: absolute; top: -15mm; left: -22mm; right: -18mm; height: 30mm; background: {{ design.accent }}; }
+	.band table { width: 100%; margin-top: 6mm; }
 	.band td { vertical-align: top; color: #ffffff; }
 	.band .brand { padding-left: 22mm; }
 	.band .name { font-size: 16pt; font-weight: bold; line-height: 1.1; }
 	.band .tagline { font-size: 8pt; margin-top: 1mm; }
 	.band .logo { position: absolute; top: 5mm; background: #ffffff; padding: 2mm 3mm; }
 	.band .logo img { max-height: 16mm; max-width: 60mm; }
-	.band .contact { padding-right: 18mm; text-align: right; font-size: 7.5pt; line-height: 1.55; }
+	.band .contact { padding-right: 18mm; text-align: right; font-size: {{ design.font == 'dejavu' ? '7pt' : '7.5pt' }}; line-height: 1.4; overflow-wrap: anywhere; }
+	.band .beside-logo-left { padding-left: 92mm; }
+	.band .beside-logo-right { padding: 0 88mm 0 22mm; text-align: left; }
 
-	.head { width: 100%; margin-top: 42mm; }
+	.head { width: 100%; margin-top: 27mm; }
 	.head td { vertical-align: top; }
 	.address { width: 85mm; height: 36mm; padding-top: 3mm; }
 	.sender-line { font-size: 6.5pt; color: {{ design.muted }}; margin-bottom: 3mm; }
@@ -53,6 +55,10 @@
 	table.lines .desc { color: {{ design.muted }}; font-size: 8pt; margin-top: 0.5mm; }
 	.r, table.lines th.r { text-align: right; }
 	.nowrap { white-space: nowrap; }
+	.address, table.lines td.item { overflow-wrap: anywhere; }
+	/* The totals stay in one piece, and the last item moves to the next page with them (unless it is very long itself) */
+	{% if not firstItemIsLong|default(false) %}table.lines { page-break-before: avoid; } table.lines thead tr { page-break-after: avoid; }{% endif %}
+	.keep { page-break-inside: avoid;{% if not lastItemIsLong|default(false) %} page-break-before: avoid;{% endif %} }
 
 	table.totals { width: 85mm; margin-left: auto; margin-top: 3mm; }
 	table.totals td { padding: 1.2mm 2mm; }
@@ -60,52 +66,50 @@
 
 	.notes { margin-top: 4mm; }
 	.notes p { margin: 0 0 1.5mm; }
-	.pay { margin-top: 4mm; width: 100%; page-break-inside: avoid; }
+	.pay { margin-top: 4mm; page-break-inside: avoid; }
+	.pay table.box { width: 100%; }
 	.pay td.text { border-left: 1.2mm solid {{ design.accent }}; padding: 1mm 0 1mm 4mm; vertical-align: middle; }
 	.pay h2 { font-size: 10pt; margin: 0 0 1.5mm; color: {{ design.accent }}; }
 	.pay table.cols td { padding: 0 6mm 0 0; vertical-align: top; }
-	.pay table.kv td { padding: 0.3mm 3mm 0.3mm 0; line-height: 1.3; }
-	.pay table.kv td.l { color: {{ design.muted }}; }
-	.pay table.kv td.v { font-weight: bold; white-space: nowrap; }
+	/* DejaVu Sans is much wider than Lato */
+	.pay table.kv td { padding: 0.3mm 3mm 0.3mm 0; line-height: 1.3; font-size: {{ design.font == 'dejavu' ? '7.5pt' : '8.5pt' }}; }
+	.pay table.cols td.last, .pay table.kv td.v { padding-right: 0; }
+	.pay table.kv td.l { color: {{ design.muted }}; white-space: nowrap; }
+	.pay table.kv td.v { font-weight: bold; }
+	.pay table.kv td.wrap { overflow-wrap: anywhere; }
 	.pay td.qr { width: 28mm; text-align: center; font-size: 6.5pt; color: {{ design.muted }}; vertical-align: middle; }
 	.pay .qr img { width: 21mm; height: 21mm; }
 
-	footer { position: fixed; bottom: -27mm; left: -22mm; right: -18mm; height: 27mm; background: #f4f4f4; font-size: 7pt; color: {{ design.muted }}; line-height: 1.45; }
+	footer { position: fixed; bottom: -{{ 32 + footerExtra }}mm; left: -22mm; right: -18mm; height: {{ 32 + footerExtra }}mm; background: #f4f4f4; font-size: 7pt; color: {{ design.muted }}; line-height: 1.45; }
 	footer table.footer-cols { width: 100%; margin-top: 4mm; }
-	footer td { vertical-align: top; padding-right: 3mm; width: 25%; }
-	footer td.first { padding-left: 22mm; }
+	footer td { vertical-align: top; padding-right: 2mm; width: 20%; overflow-wrap: anywhere; }
+	footer td.first { padding-left: 22mm; width: 28%; }
+	footer td.bank { width: 23%; }
+	footer td.tax { width: 29%; padding-right: 18mm; }
 	footer b { color: {{ design.text }}; }
-	.footer-text { margin: 1mm 18mm 0 22mm; }
+	.footer-text { margin: 1mm 36mm 0 22mm; }
 </style>
 </head>
 <body>
-{% if design.foldMarks %}<div class="marks"><div style="top: 105mm;"></div><div style="top: 148.5mm; width: 6mm;"></div><div style="top: 210mm;"></div></div>{% endif %}
+{% if design.foldMarks %}<div class="marks"><div style="top: 90mm;"></div><div style="top: 133.5mm; width: 6mm;"></div><div style="top: 195mm;"></div></div>{% endif %}
 {% if draft|default(false) %}<div class="watermark">{{ t.draft }}</div>{% endif %}
 
 <footer>{% include '_letter-footer.html.twig' %}</footer>
 
+{% set contact %}
+	{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
+	{% if seller.phone|default(null) %}{{ seller.phone }}<br>{% endif %}
+	{% if seller.email|default(null) %}<span{% if seller.email|length <= 60 %} class="nowrap"{% endif %}>{{ seller.email }}</span><br>{% endif %}
+	{% if seller.website|default(null) %}<span{% if seller.website|length <= 60 %} class="nowrap"{% endif %}>{{ seller.website }}</span>{% endif %}
+{% endset %}
 <div class="band">
 	{% if design.logo %}<div class="logo" style="{{ design.logoPosition == 'right' ? 'right: 18mm;' : 'left: 22mm;' }}"><img src="{{ design.logo }}" alt=""></div>{% endif %}
 	<table><tr>
-		{% if design.logo and design.logoPosition == 'right' %}
-		<td class="brand">
-			{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
-			<span style="font-size: 7.5pt;">{% if seller.email|default(null) %}{{ seller.email }}{% endif %}{% if seller.website|default(null) %} · {{ seller.website }}{% endif %}</span>
-		</td>
-		{% elseif design.logo %}
-		<td></td>
-		<td class="contact">
-			{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
-			{% if seller.phone|default(null) %}{{ seller.phone }}<br>{% endif %}
-			{% if seller.email|default(null) %}{{ seller.email }}{% endif %}{% if seller.website|default(null) %} · {{ seller.website }}{% endif %}
-		</td>
+		{% if design.logo %}
+		<td class="contact beside-logo-{{ design.logoPosition }}">{{ contact }}</td>
 		{% else %}
-		<td class="brand"><div class="name">{{ seller.name }}</div>{% if design.tagline %}<div class="tagline">{{ design.tagline }}</div>{% endif %}</td>
-		<td class="contact">
-			{{ seller.street }} · {{ seller.postal_code }} {{ seller.city }}<br>
-			{% if seller.phone|default(null) %}{{ seller.phone }}<br>{% endif %}
-			{% if seller.email|default(null) %}{{ seller.email }}{% endif %}{% if seller.website|default(null) %} · {{ seller.website }}{% endif %}
-		</td>
+		<td class="brand"><div class="name"{% if seller.name|length > 50 %} style="font-size: 11pt;"{% endif %}>{{ seller.name }}</div>{% if design.tagline %}<div class="tagline">{{ design.tagline }}</div>{% endif %}</td>
+		<td class="contact">{{ contact }}</td>
 		{% endif %}
 	</tr></table>
 </div>
@@ -114,7 +118,7 @@
 	<td class="address">{% include '_letter-address.html.twig' %}</td>
 	<td class="doctype">
 		{% block meta %}
-		<div class="label">{{ title }}</div>
+		<div class="label"{% if design.font == 'dejavu' and title|length > 14 %} style="font-size: 18pt;"{% endif %}>{{ title }}</div>
 		{% if not draft %}<div class="no">{{ number }}</div>{% endif %}
 		{% if corrects %}<div class="corrects">{{ corrects }}</div>{% endif %}
 		{% endblock %}

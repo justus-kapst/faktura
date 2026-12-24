@@ -8,12 +8,19 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Unit\EInvoice;
 
 use DateTimeImmutable;
+use OCA\Faktura\Country\At\AtCountryModule;
+use OCA\Faktura\Country\CountryRegistry;
+use OCA\Faktura\Country\De\DeCountryModule;
 use OCA\Faktura\EInvoice\InvoiceData;
 use OCA\Faktura\EInvoice\InvoiceLine;
 use OCA\Faktura\Money\Money;
 
 /** Sample documents shared by the XML and PDF tests. */
 final class InvoiceFixtures {
+	public static function countries(): CountryRegistry {
+		return new CountryRegistry([new AtCountryModule(), new DeCountryModule()]);
+	}
+
 	public static function seller(array $overrides = []): array {
 		return array_merge([
 			'name' => 'Muster IT e.U.',

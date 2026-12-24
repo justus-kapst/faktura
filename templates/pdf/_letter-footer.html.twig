@@ -6,11 +6,11 @@
 		{% if seller.email|default(null) %}{{ seller.email }}<br>{% endif %}
 		{% if seller.website|default(null) %}{{ seller.website }}{% endif %}
 	</td>
-	<td>
-		{% if seller.iban %}<b>{{ seller.bank_name|default(null) ?: t.bank }}</b><br>IBAN {{ seller.iban_formatted }}<br>{% endif %}
+	<td class="bank">
+		{% if seller.iban %}<b>{{ seller.bank_name|default(null) ?: t.bank }}</b><br><span class="nowrap">IBAN {{ seller.iban_formatted }}</span><br>{% endif %}
 		{% if seller.bic|default(null) %}BIC {{ seller.bic }}{% endif %}
 	</td>
-	<td>
+	<td class="tax">
 		{% if seller.vat_id %}{{ t.vat_id }}: {{ seller.vat_id }}<br>{% endif %}
 		{% if seller.tax_number %}{{ t.tax_number }}: {{ seller.tax_number }}<br>{% endif %}
 		{% if seller.register_number|default(null) %}{{ seller.register_number }}{% if seller.register_court|default(null) %}<br>{{ seller.register_court }}{% endif %}<br>{% endif %}

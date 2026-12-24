@@ -16,7 +16,7 @@
 	{% for l in lines %}
 		<tr class="{{ loop.index is even ? 'even' : 'odd' }}">
 			<td class="pos">{{ l.position }}</td>
-			<td><div class="name">{{ l.name }}</div>{% if l.description %}<div class="desc">{{ l.description|nl2br }}</div>{% endif %}</td>
+			<td class="item"><div class="name">{{ l.name }}</div>{% if l.description %}<div class="desc">{{ l.description|nl2br }}</div>{% endif %}</td>
 			<td class="r nowrap">{{ l.quantity }} {{ l.unit }}</td>
 			{% if prices %}<td class="r nowrap">{{ l.unitPrice }}</td>{% endif %}
 			{% if hasDiscount %}<td class="r nowrap">{{ l.discount }}</td>{% endif %}
@@ -28,11 +28,11 @@
 </table>
 
 {% if prices %}
-<table class="totals">
+<div class="keep"><table class="totals">
 	<tr><td>{{ t.net_total }}</td><td class="r nowrap">{{ netTotal }}</td></tr>
 	{% for tax in taxes %}<tr><td>{{ tax.label }}</td><td class="r nowrap">{{ tax.amount }}</td></tr>{% endfor %}
 	<tr class="grand"><td>{{ grossLabel }}</td><td class="r nowrap">{{ grossTotal }}</td></tr>
-</table>
+</table></div>
 {% endif %}
 
 {% if exemptions %}
@@ -43,24 +43,24 @@
 
 {% if paymentDetails %}
 {% if paymentDetails.cashDiscount %}<div class="notes"><p>{{ paymentDetails.cashDiscount }}</p></div>{% endif %}
-<table class="pay"><tr>
+<div class="pay"><table class="box"><tr>
 	<td class="text">
 		<h2>{{ t.payment_heading }}</h2>
 		<table class="cols"><tr>
 			<td><table class="kv">
-				<tr><td class="l">{{ t.pay_amount }}</td><td class="v">{{ paymentDetails.amount }}</td></tr>
-				<tr><td class="l">{{ t.pay_by }}</td><td class="v">{{ paymentDetails.dueDate }}</td></tr>
-				<tr><td class="l">{{ t.reference }}</td><td class="v">{{ paymentDetails.reference }}</td></tr>
+				<tr><td class="l">{{ t.pay_amount }}</td><td class="v nowrap">{{ paymentDetails.amount }}</td></tr>
+				<tr><td class="l">{{ t.pay_by }}</td><td class="v nowrap">{{ paymentDetails.dueDate }}</td></tr>
+				<tr><td class="l">{{ t.reference }}</td><td class="v {{ paymentDetails.reference|length > 16 ? 'wrap' : 'nowrap' }}">{{ paymentDetails.reference }}</td></tr>
 			</table></td>
-			<td><table class="kv">
-				<tr><td class="l">{{ t.payee }}</td><td class="v">{{ paymentDetails.payee }}</td></tr>
-				<tr><td class="l">IBAN</td><td class="v">{{ paymentDetails.iban }}</td></tr>
-				{% if paymentDetails.bic %}<tr><td class="l">BIC</td><td class="v">{{ paymentDetails.bic }}</td></tr>{% endif %}
+			<td class="last"><table class="kv">
+				<tr><td class="l">{{ t.payee }}</td><td class="v wrap">{{ paymentDetails.payee }}</td></tr>
+				<tr><td class="l">IBAN</td><td class="v nowrap">{{ paymentDetails.iban }}</td></tr>
+				{% if paymentDetails.bic %}<tr><td class="l">BIC</td><td class="v nowrap">{{ paymentDetails.bic }}</td></tr>{% endif %}
 			</table></td>
 		</tr></table>
 	</td>
 	{% if paymentDetails.qr %}<td class="qr"><img src="{{ paymentDetails.qr }}" alt=""><br>{{ t.scan_to_pay }}</td>{% endif %}
-</tr></table>
+</tr></table></div>
 {% elseif payment %}
 <div class="notes"><p>{{ payment }}</p></div>
 {% endif %}

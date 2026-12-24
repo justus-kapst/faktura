@@ -151,6 +151,10 @@ scoped libraries and validating it with Mustang.
   layout only. Design values are validated twice (DesignService on input,
   InvoicePdfRenderer before rendering): colours must be `#rrggbb`, the logo
   a PNG/JPEG data URI, unknown layouts fall back to `classic`.
+- The name of the VAT ID ("UID", "USt-IdNr.") comes from the country module of
+  the company (`getVatIdLabel()`, `InvoicePdfRenderer::texts()`).
+- `tests/Unit/EInvoice/PdfLayoutTest.php` reads the finished PDF of every
+  layout back: margins, page breaks, wrapping. Run it after layout changes.
 - Settings are stored as JSON in `faktura_companies.pdf_design`; the logo is
   copied into the app data folder (`IAppData`, `logos/company-<id>`) so all
   members can render with it. Changing the design never touches issued
