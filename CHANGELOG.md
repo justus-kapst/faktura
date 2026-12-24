@@ -63,6 +63,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - An expense could be reversed on a day before its receipt or payment date, or in the future, which changed the VAT return of a month without that expense. Such dates are refused now, and the dialog only offers possible days.
 - An expense with a mistyped receipt date in the future can be reversed today; its reversal counts on that receipt date, too. Before, the input tax of the current month was reduced although it had never been claimed there.
 - Cash book: a cash count kept saying "matches the cash book" after a later entry had changed the balance of that day. Now the list shows the current balance next to the result of the count, and closing the month points it out.
+- Invoice PDF: the payment box ends at the right margin. Before, it stuck out almost to the edge of the page. As with all changes to the PDF, files that are already archived stay as they are.
+- Invoice PDF: the totals always stay in one piece, together with the last item unless that one is very long itself. Before, the total could stand alone on the next page.
+- Invoice PDF: the IBAN in the footer is never split over two lines, and a very long word in an item wraps instead of pushing the prices off the page.
+- Invoice PDF, reminders and yearly report of German companies say "USt-IdNr." instead of "UID". Austrian ones keep "UID".
+- Invoice PDF, layouts "Modern" and "Accent": from the second page on, the table header is no longer hidden under the coloured band or at the edge of the page. In "Accent" long web and e-mail addresses and tax numbers stay inside the header and the margins, and so do long titles such as "Auftragsbestätigung" in the font DejaVu Sans; the page number on the first page is visible, and the phone number is now also shown beside a logo on the right.
+- Invoice PDF: a footer text, a long company name or long contact data no longer run into the text above the footer or off the page.
+- Drafts: the word "ENTWURF" lies below the text of the preview and no longer covers amounts.
+- Reminders: the standard German letters go on in lower case after "Sehr geehrte Damen und Herren,".
 
 ## [0.11.0] - 2026-12-24
 

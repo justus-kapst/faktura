@@ -1,10 +1,10 @@
 {# Modern: coloured band at the top, filled table header, larger title. #}
 {% extends '_base.html.twig' %}
 {% block styles %}
-	@page { margin: 0 18mm 30mm 22mm; }
-	.band { position: fixed; top: 0; left: -22mm; right: -18mm; height: 6mm; background: {{ design.accent }}; }
-	.head { margin-top: 34mm; }
-	.logo { top: 12mm; }
+	@page { margin: 15mm 18mm {{ 30 + footerExtra }}mm 22mm; }
+	.band { position: fixed; top: -15mm; left: -22mm; right: -18mm; height: 6mm; background: {{ design.accent }}; }
+	.head { margin-top: 19mm; }
+	.logo { top: -3mm; }
 	h1 { font-size: 20pt; font-weight: normal; margin-top: 8mm; }
 	table.lines th { background: {{ design.accent }}; color: #ffffff; border-bottom: none; }
 	table.lines tr:nth-child(even) td { background: #f5f5f5; }

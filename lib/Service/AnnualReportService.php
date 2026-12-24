@@ -119,6 +119,7 @@ class AnnualReportService {
 				'address' => trim($company->getStreet() . ', ' . $company->getPostalCode() . ' ' . $company->getCity(), ', '),
 				'taxNumber' => (string)$company->getTaxNumber(),
 				'vatId' => (string)$company->getVatId(),
+				'vatLabel' => $this->renderer->texts('de', $country)['vat_id'],
 				'smallBusiness' => (bool)$company->getSmallBusiness(),
 			],
 			'method' => match (true) {

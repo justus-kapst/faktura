@@ -18,7 +18,7 @@ final class EInvoiceRendererTest extends TestCase {
 	private EInvoiceRenderer $renderer;
 
 	protected function setUp(): void {
-		$this->pdf = new InvoicePdfRenderer(sys_get_temp_dir() . '/faktura-test-fonts');
+		$this->pdf = new InvoicePdfRenderer(sys_get_temp_dir() . '/faktura-test-fonts', InvoiceFixtures::countries());
 		$this->renderer = new EInvoiceRenderer(new CiiXmlBuilder(), $this->pdf);
 	}
 

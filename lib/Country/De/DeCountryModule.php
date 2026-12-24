@@ -28,6 +28,10 @@ final class DeCountryModule extends AbstractCountryModule {
 		return 'DE';
 	}
 
+	public function getVatIdLabel(string $language = 'de'): string {
+		return $language === 'en' ? 'VAT ID' : 'USt-IdNr.';
+	}
+
 	protected const FORMER_RATES = ['16', '5'];
 
 	protected function getAllVatRates(): array {

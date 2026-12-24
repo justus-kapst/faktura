@@ -177,7 +177,7 @@ class CashBookPdf {
 				'address' => trim($company->getStreet() . ', ' . $company->getPostalCode() . ' ' . $company->getCity(), ', '),
 				'taxNumber' => (string)$company->getTaxNumber(),
 				'vatId' => (string)$company->getVatId(),
-				'vatLabel' => $company->getCountryCode() === 'DE' ? 'USt-IdNr.' : 'UID',
+				'vatLabel' => $this->renderer->texts('de', $company->getCountryCode())['vat_id'],
 			],
 			'currency' => $company->getCurrency() ?: 'EUR',
 		];
