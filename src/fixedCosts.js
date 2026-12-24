@@ -58,9 +58,10 @@ export function cancelByDate(end, value, unit) {
  * or nothing.
  *
  * @param {object|null} fc fixed cost (lines with decimal strings)
+ * @param {string} vatRate usual rate for lines without one
  * @return {object}
  */
-export function fixedCostInput(fc) {
+export function fixedCostInput(fc, vatRate = '') {
 	return {
 		name: fc?.name ?? '',
 		supplierName: fc?.supplierName ?? '',
@@ -82,11 +83,11 @@ export function fixedCostInput(fc) {
 		renewalMonths: fc?.renewalMonths ?? '',
 		note: fc?.note ?? '',
 		active: fc?.active ?? true,
-		lines: (fc?.lines?.length ? fc.lines : [emptyExpenseLine()]).map((l) => ({
+		lines: (fc?.lines?.length ? fc.lines : [emptyExpenseLine(vatRate)]).map((l) => ({
 			category: l.category ?? 'other',
 			description: l.description ?? '',
 			amount: moneyDecimal(l.amount ?? ''),
-			vatRate: trimDecimal(l.vatRate ?? '20'),
+			vatRate: trimDecimal(l.vatRate ?? vatRate),
 			privatePercent: trimDecimal(l.privatePercent ?? '0'),
 			deductible: l.deductible ?? true,
 			vehicle: l.vehicle ?? null,
@@ -124,16 +125,17 @@ export function fixedCostFromExpense(expense, lines) {
 
 /**
  * @param {object} s suggestion of the server
+ * @param {string} vatRate usual rate of the country
  * @return {object} prefill for the dialog
  */
-export function fixedCostFromSuggestion(s) {
+export function fixedCostFromSuggestion(s, vatRate = '') {
 	return {
 		supplierName: s.name,
 		supplierVatId: s.vatId ?? '',
 		counterpartyIban: s.iban ?? '',
 		frequency: s.frequency,
 		startDate: nextMonthSameDay(s.last),
-		lines: [{ ...emptyExpenseLine(), amount: centsToDecimal(s.amount) }],
+		lines: [{ ...emptyExpenseLine(vatRate), amount: centsToDecimal(s.amount) }],
 	}
 }
 

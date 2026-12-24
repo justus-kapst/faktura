@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'vitest'
-import { applyScan, e6ToDecimal, emptyExpenseLine, importSummary, scanText, splitLine } from './expenses.js'
+import { applyScan, e6ToDecimal, emptyExpenseLine, importSummary, isForeignRate, scanText, splitLine, usualVatRate } from './expenses.js'
 
 describe('expenses', () => {
 	it('formats scaled rates', () => {
@@ -17,6 +17,21 @@ describe('expenses', () => {
 		// 10.00 gross at 19 % -> 8.40 net
 		expect(splitLine(10000000n, 19000000n, true)).toEqual({ net: 840n, tax: 160n, gross: 1000n })
 		expect(splitLine(null, 0n, true)).toBeNull()
+	})
+})
+
+describe('VAT rate of the country', () => {
+	const options = { vatRates: [{ key: 'standard', rate: '19' }, { key: 'reduced_7', rate: '7' }], knownVatRates: ['19', '7', '16', '5'] }
+
+	it('is the default of a new line', () => {
+		expect(emptyExpenseLine(usualVatRate(options)).vatRate).toBe('19')
+		expect(usualVatRate({ vatRates: [] })).toBe('')
+	})
+
+	it('points out other rates', () => {
+		expect(['19', '7,0', '16', '0', ''].some((r) => isForeignRate(r, options))).toBe(false)
+		expect(isForeignRate('20', options)).toBe(true)
+		expect(isForeignRate('20', {})).toBe(false)
 	})
 })
 

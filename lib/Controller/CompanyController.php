@@ -78,6 +78,7 @@ class CompanyController extends Controller {
 			'vatRates' => array_map(static fn (VatRate $r): array => [
 				'key' => $r->key, 'category' => $r->category, 'rate' => $r->rate, 'label' => $r->label,
 			], $this->articles->vatRates($this->userId(), $companyId)),
+			'knownVatRates' => $this->articles->knownVatRates($this->userId(), $companyId),
 			'units' => PdfTexts::units($language),
 		]);
 	}

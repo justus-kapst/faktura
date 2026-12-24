@@ -52,9 +52,9 @@ class ExpenseService {
 		private ITimeFactory $time,
 		private IDBConnection $db,
 		private CountryRegistry $countries,
-		private AssetMapper $assets,
 		private CashLedger $cash,
 		private VehicleService $vehicles,
+		private AssetMapper $assets,
 	) {
 	}
 
@@ -89,20 +89,7 @@ class ExpenseService {
 	/** @param array<string, mixed> $input */
 	public function create(string $userId, int $companyId, array $input): Expense {
 		$this->access->requireEditor($userId, $companyId);
-		$company = $this->companies->find($companyId);
-		$expense = new Expense();
-		$expense->setCompanyId($companyId);
-		$expense->setCurrency($company->getCurrency() ?: 'EUR');
-		$expense->setCreatedBy($userId);
-		$expense->setCreatedAt($this->time->getTime());
-		$lines = $this->apply($userId, $expense, $input, (bool)$company->getSmallBusiness());
-		return $this->atomic(function () use ($userId, $companyId, $expense, $lines): Expense {
-			$expense->setUpdatedAt($this->time->getTime());
-			$expense = $this->expenses->insert($expense);
-			$this->storeLines($companyId, (int)$expense->getId(), $lines);
-			$this->audit->record($companyId, $userId, 'expense', (int)$expense->getId(), 'create', ['gross' => $expense->getGrossTotal()]);
-			return $expense;
-		}, $this->db);
+		return $this->insertDraft($companyId, $userId, $input);
 	}
 
 	/**
@@ -112,13 +99,18 @@ class ExpenseService {
 	 * @param array<string, mixed> $input as for create(), without a file
 	 */
 	public function createDraft(int $companyId, ?string $userId, array $input): Expense {
+		unset($input['filePath']);
+		return $this->insertDraft($companyId, $userId, $input);
+	}
+
+	/** @param array<string, mixed> $input */
+	private function insertDraft(int $companyId, ?string $userId, array $input): Expense {
 		$company = $this->companies->find($companyId);
 		$expense = new Expense();
 		$expense->setCompanyId($companyId);
 		$expense->setCurrency($company->getCurrency() ?: 'EUR');
 		$expense->setCreatedBy($userId);
 		$expense->setCreatedAt($this->time->getTime());
-		unset($input['filePath']);
 		$lines = $this->apply((string)$userId, $expense, $input, (bool)$company->getSmallBusiness());
 		return $this->atomic(function () use ($userId, $companyId, $expense, $lines): Expense {
 			$expense->setUpdatedAt($this->time->getTime());
@@ -135,28 +127,28 @@ class ExpenseService {
 	 * @return bool false when it was booked meanwhile (it stays)
 	 */
 	public function deleteDraftIfUnbooked(int $companyId, ?string $userId, int $id): bool {
-		try {
-			$expense = $this->draft($companyId, $id);
-		} catch (DoesNotExistException) {
+		return $this->atomic(function () use ($userId, $companyId, $id): bool {
+			$this->audit->lock($companyId);
+			try {
+				$expense = $this->draft($companyId, $id);
+			} catch (DoesNotExistException) {
+				return true;
+			} catch (FinalizationException) {
+				return false;
+			}
+			$this->remove($companyId, $userId, $expense);
 			return true;
-		} catch (FinalizationException) {
-			return false;
-		}
-		$this->atomic(function () use ($userId, $companyId, $id, $expense): void {
-			$this->lines->deleteByExpense($companyId, $id);
-			$this->expenses->delete($expense);
-			$this->audit->record($companyId, $userId, 'expense', $id, 'delete', []);
 		}, $this->db);
-		return true;
 	}
 
 	/** @param array<string, mixed> $input */
 	public function update(string $userId, int $companyId, int $id, array $input): Expense {
 		$this->access->requireEditor($userId, $companyId);
-		$company = $this->companies->find($companyId);
-		$expense = $this->draft($companyId, $id);
-		$lines = $this->apply($userId, $expense, $input, (bool)$company->getSmallBusiness());
-		return $this->atomic(function () use ($userId, $companyId, $id, $expense, $lines): Expense {
+		return $this->atomic(function () use ($userId, $companyId, $id, $input): Expense {
+			// Nobody books the draft while it is changed
+			$this->audit->lock($companyId);
+			$expense = $this->draft($companyId, $id);
+			$lines = $this->apply($userId, $expense, $input, (bool)$this->companies->find($companyId)->getSmallBusiness());
 			$expense->setUpdatedAt($this->time->getTime());
 			$expense = $this->expenses->update($expense);
 			$this->lines->deleteByExpense($companyId, $id);
@@ -168,20 +160,25 @@ class ExpenseService {
 
 	public function delete(string $userId, int $companyId, int $id): void {
 		$this->access->requireEditor($userId, $companyId);
-		$expense = $this->draft($companyId, $id);
-		$this->atomic(function () use ($userId, $companyId, $id, $expense): void {
-			$this->lines->deleteByExpense($companyId, $id);
-			$this->expenses->delete($expense);
-			$this->audit->record($companyId, $userId, 'expense', $id, 'delete', []);
+		$this->atomic(function () use ($userId, $companyId, $id): void {
+			$this->audit->lock($companyId);
+			$this->remove($companyId, $userId, $this->draft($companyId, $id));
 		}, $this->db);
 	}
 
+	private function remove(int $companyId, ?string $userId, Expense $draft): void {
+		$id = (int)$draft->getId();
+		$this->lines->deleteByExpense($companyId, $id);
+		$this->expenses->delete($draft);
+		$this->audit->record($companyId, $userId, 'expense', $id, 'delete', []);
+	}
+
 	/**
-	 * Books a draft: checks the data, assigns the receipt number, copies the
-	 * receipt file into the archive and freezes the content.
+	 * A draft with everything booking needs.
+	 *
+	 * @return array{Expense, list<ExpenseLine>}
 	 */
-	public function book(string $userId, int $companyId, int $id, ?string $requestId = null): Expense {
-		$this->access->requireEditor($userId, $companyId);
+	private function bookable(int $companyId, int $id): array {
 		$expense = $this->draft($companyId, $id);
 		$lines = $this->lines->findByExpense($companyId, $id);
 		$missing = [];
@@ -200,6 +197,17 @@ class ExpenseService {
 		if ($missing !== []) {
 			throw new FinalizationException('missing_data', 'Missing data: ' . implode(', ', $missing), $missing);
 		}
+		return [$expense, $lines];
+	}
+
+	/**
+	 * Books a draft: checks the data, assigns the receipt number, copies the
+	 * receipt file into the archive and freezes the content.
+	 */
+	public function book(string $userId, int $companyId, int $id, ?string $requestId = null): Expense {
+		$this->access->requireEditor($userId, $companyId);
+		[$expense, $lines] = $this->bookable($companyId, $id);
+		$checked = self::bookedContent($expense, $lines);
 		$today = new DateTimeImmutable(LocalDate::today($this->time));
 		$this->numbers->prepare($companyId, 'expense', $today);
 
@@ -210,8 +218,13 @@ class ExpenseService {
 		// The receipt file is copied before the transaction (file system is not transactional)
 		$archived = $this->archiveReceipt($userId, $companyId, $expense, $today);
 
-		return $this->atomic(function () use ($userId, $companyId, $id, $lines, $today, $archived, $requestId): Expense {
-			$expense = $this->draft($companyId, $id);
+		return $this->atomic(function () use ($userId, $companyId, $id, $checked, $today, $archived, $requestId): Expense {
+			// Read again: it may have been booked or changed since
+			$this->audit->lock($companyId);
+			[$expense, $lines] = $this->bookable($companyId, $id);
+			if (self::bookedContent($expense, $lines) !== $checked) {
+				throw new FinalizationException('changed', 'This expense was changed in the meantime. Please check it and book it again.');
+			}
 			$expense->setNumber($this->numbers->next($companyId, 'expense', $today));
 			$expense->setStatus('booked');
 			$expense->setBookedAt($this->time->getTime());
@@ -238,19 +251,7 @@ class ExpenseService {
 	 */
 	public function reverse(string $userId, int $companyId, int $id, ?string $date = null, ?string $reason = null): Expense {
 		$this->access->requireEditor($userId, $companyId);
-		/** @var Expense $original */
-		$original = $this->expenses->findInCompany($companyId, $id);
-		if ($original->getStatus() !== 'booked' || $original->getReversesId() !== null) {
-			throw new FinalizationException('expense', 'Only booked expenses can be reversed.');
-		}
-		if ($this->expenses->countReversals($companyId, $id) > 0) {
-			throw new FinalizationException('expense', 'This expense has already been reversed.');
-		}
-		$lineIds = array_map(static fn (ExpenseLine $l): int => (int)$l->getId(), $this->lines->findByExpense($companyId, $id));
-		if (array_intersect($this->assets->linkedLineIds($companyId), $lineIds) !== []) {
-			// Its depreciation would stay, and the purchase would be taken back on top
-			throw new FinalizationException('expense_asset', 'This expense belongs to a fixed asset. Delete the asset in the register first, then reverse the expense.');
-		}
+		$original = $this->reversible($companyId, $id);
 		$cashEntry = $this->cash->entryOfExpense($companyId, $id);
 		$today = LocalDate::today($this->time);
 		if ($date !== null && !self::isDate($date)) {
@@ -264,7 +265,10 @@ class ExpenseService {
 			$this->cash->prepareReversal($cashEntry, $date, $reason);
 		}
 
-		return $this->atomic(function () use ($userId, $companyId, $id, $original, $date, $today, $reason): Expense {
+		return $this->atomic(function () use ($userId, $companyId, $id, $date, $today, $reason): Expense {
+			// Checked again: somebody else may have reversed it since
+			$this->audit->lock($companyId);
+			$original = $this->reversible($companyId, $id);
 			$reversal = new Expense();
 			foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'receiptDate', 'paymentMethod', 'currency', 'fileId'] as $field) {
 				$reversal->{'set' . ucfirst($field)}($original->{'get' . ucfirst($field)}());
@@ -307,6 +311,23 @@ class ExpenseService {
 			$this->cash->recordExpense($reversal, $lines, $userId, true, $reason);
 			return $reversal;
 		}, $this->db);
+	}
+
+	private function reversible(int $companyId, int $id): Expense {
+		/** @var Expense $original */
+		$original = $this->expenses->findInCompany($companyId, $id);
+		if ($original->getStatus() !== 'booked' || $original->getReversesId() !== null) {
+			throw new FinalizationException('expense', 'Only booked expenses can be reversed.');
+		}
+		if ($this->expenses->countReversals($companyId, $id) > 0) {
+			throw new FinalizationException('expense', 'This expense has already been reversed.');
+		}
+		$lineIds = array_map(static fn (ExpenseLine $l): int => (int)$l->getId(), $this->lines->findByExpense($companyId, $id));
+		if (array_intersect($this->assets->linkedLineIds($companyId), $lineIds) !== []) {
+			// Its depreciation would stay, and the purchase would be taken back on top
+			throw new FinalizationException('expense_asset', 'This expense belongs to a fixed asset. Delete the asset in the register first, then reverse the expense.');
+		}
+		return $original;
 	}
 
 	/** The receipt file: archived copy once booked, the user's file while a draft. */
@@ -525,6 +546,16 @@ class ExpenseService {
 		$extension = pathinfo($source->getName(), PATHINFO_EXTENSION);
 		$name = sprintf('%s %s%s', substr((string)$expense->getPaidOn(), 0, 10), DocumentExportService::fileBase($expense->getSupplierName()), $extension !== '' ? '.' . strtolower($extension) : '');
 		return $this->export->storeNew($companyId, 'Belege', $today->format('Y'), $name, $source->getContent());
+	}
+
+	/**
+	 * What the user books: must not change while the receipt is copied.
+	 *
+	 * @param list<ExpenseLine> $lines
+	 * @return array<string, mixed>
+	 */
+	private static function bookedContent(Expense $e, array $lines): array {
+		return self::hashedContent($e, $lines) + ['file_id' => $e->getFileId(), 'payment_method' => $e->getPaymentMethod()];
 	}
 
 	/**

@@ -21,9 +21,33 @@ export function expenseStatusLabel(status) {
 	return { draft: t('faktura', 'Draft'), booked: t('faktura', 'Booked') }[status] ?? status
 }
 
-/** @return {object} empty expense line for the editor */
-export function emptyExpenseLine() {
-	return { category: 'other', description: '', amount: '', vatRate: '20', privatePercent: '0', deductible: true, vehicle: null }
+/**
+ * Usual VAT rate of the company's country, e.g. "19"
+ *
+ * @param {object} options company options of the server
+ */
+export function usualVatRate(options) {
+	return options?.vatRates?.find((r) => r.key === 'standard')?.rate ?? ''
+}
+
+/**
+ * Whether the rate was never usual in the company's country, today or recently (typing error or foreign receipt)
+ *
+ * @param {string} rate entered rate, e.g. "20" or "4,9"
+ * @param {object} options company options of the server
+ */
+export function isForeignRate(rate, options) {
+	const known = options?.knownVatRates ?? []
+	const value = Number(String(rate || '0').replace(',', '.'))
+	return known.length > 0 && value !== 0 && !known.some((r) => Number(r) === value)
+}
+
+/**
+ * @param {string} vatRate usual rate, see usualVatRate()
+ * @return {object} empty expense line for the editor
+ */
+export function emptyExpenseLine(vatRate = '') {
+	return { category: 'other', description: '', amount: '', vatRate, privatePercent: '0', deductible: true, vehicle: null }
 }
 
 /**
@@ -75,9 +99,10 @@ export function missingExpenseText(keys) {
  *
  * @param {object} form editor form (changed in place)
  * @param {object} invoice suggestion of the receipt-scan endpoint
+ * @param {string} vatRate usual rate for lines without one
  * @return {boolean} whether the lines were taken over
  */
-export function applyScan(form, invoice) {
+export function applyScan(form, invoice, vatRate = '') {
 	form.supplierName ||= invoice.supplierName ?? ''
 	form.supplierVatId ||= invoice.supplierVatId ?? ''
 	form.supplierCountry ||= invoice.supplierCountry ?? ''
@@ -87,7 +112,7 @@ export function applyScan(form, invoice) {
 	if (!empty || invoice.lines.length === 0) {
 		return false
 	}
-	form.lines = invoice.lines.map((l) => ({ ...emptyExpenseLine(), ...l }))
+	form.lines = invoice.lines.map((l) => ({ ...emptyExpenseLine(vatRate), ...l }))
 	form.amountsAreGross = !!invoice.amountsAreGross
 	if (invoice.paymentMethod) {
 		form.paymentMethod = invoice.paymentMethod

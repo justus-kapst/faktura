@@ -185,6 +185,9 @@
 							<NcCheckboxRadioSwitch v-model="line.deductible" class="eline__deductible" :disabled="readonly || smallBusiness">
 								{{ t('faktura', 'Input tax deductible') }}
 							</NcCheckboxRadioSwitch>
+							<p v-if="!readonly && (line.deductible || smallBusiness) && isForeignRate(line.vatRate, options)" class="eline__note">
+								{{ t('faktura', '{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.', { rate: line.vatRate }) }}
+							</p>
 							<p v-if="limitedShare(line)" class="eline__note">
 								{{ limitedShare(line).deductiblePercent === 0 ? t('faktura', 'Does not count as expense in the cash-basis summary ({law}).', { law: limitedShare(line).law }) : t('faktura', 'Only {percent} % of this count as expense in the cash-basis summary ({law}); the input tax stays deductible. Faktura applies this automatically, do not enter it as private share.', { percent: limitedShare(line).deductiblePercent, law: limitedShare(line).law }) }}
 							</p>
@@ -204,7 +207,7 @@
 							</NcButton>
 						</div>
 						<div v-if="!readonly" class="expense__actions">
-							<NcButton @click="form.lines.push(emptyExpenseLine())">
+							<NcButton @click="form.lines.push(emptyExpenseLine(usualVatRate(options)))">
 								<template #icon>
 									<NcIconSvgWrapper :path="mdiPlus" />
 								</template>
@@ -293,7 +296,7 @@ import { mdiClose, mdiPlus, mdiReceiptTextOutline } from '@mdi/js'
 import { getFilePickerBuilder, showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { generateUrl } from '@nextcloud/router'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActions from '@nextcloud/vue/components/NcActions'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -312,7 +315,7 @@ import { api, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
 import { localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
-import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, missingExpenseText, scanText, splitLine } from '../expenses.js'
+import { applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, scanText, splitLine, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { inputDecimal } from '../format.js'
 import { centsToDecimal, parseE6 } from '../money.js'
@@ -324,6 +327,8 @@ const props = defineProps({
 	viewer: { type: Boolean, default: false },
 	smallBusiness: { type: Boolean, default: false },
 	currency: { type: String, default: 'EUR' },
+	/** VAT rates of the company's country */
+	options: { type: Object, default: () => ({}) },
 	/** where the back button leads to, if not to the list */
 	backLabel: { type: String, default: '' },
 })
@@ -390,7 +395,7 @@ function blankForm() {
 		amountsAreGross: true,
 		filePath: null,
 		clearFile: false,
-		lines: [emptyExpenseLine()],
+		lines: [emptyExpenseLine(usualVatRate(props.options))],
 	}
 }
 
@@ -447,7 +452,7 @@ function fill(data) {
 		})),
 	}
 	if (form.value.lines.length === 0) {
-		form.value.lines.push(emptyExpenseLine())
+		form.value.lines.push(emptyExpenseLine(usualVatRate(props.options)))
 	}
 	loadedLines.value = JSON.stringify([form.value.lines, form.value.amountsAreGross])
 	savedJson.value = JSON.stringify(payload())
@@ -608,7 +613,7 @@ const scanning = ref(false)
 function showScan(suggestion) {
 	const keys = ['supplierName', 'supplierVatId', 'receiptNumber', 'receiptDate']
 	const before = Object.fromEntries(keys.map((k) => [k, form.value[k]]))
-	const linesTaken = applyScan(form.value, suggestion)
+	const linesTaken = applyScan(form.value, suggestion, usualVatRate(props.options))
 	scanned.value = new Set(keys.filter((k) => form.value[k] !== before[k]))
 	scannedLines.value = linesTaken
 	const warn = suggestion.warnings.length > 0 || !linesTaken
@@ -667,6 +672,21 @@ function clearFile() {
 	form.value.clearFile = true
 	fileName.value = null
 }
+
+// The options may arrive after the form (without a rate, the line would count as 0 %),
+// or change with the company: then the usual rate of the other country goes
+let usualRate = usualVatRate(props.options)
+watch(() => usualVatRate(props.options), (rate) => {
+	if (rate === '') {
+		return
+	}
+	for (const line of form.value.lines) {
+		if (!line.vatRate || (isNew.value && line.vatRate === usualRate)) {
+			line.vatRate = rate
+		}
+	}
+	usualRate = rate
+})
 
 onMounted(async () => {
 	try {

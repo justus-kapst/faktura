@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Documents have a `revision` in the API. Sent back when saving, deleting or finalizing, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
 - German companies: invoices above EUR 250 gross are only finalized with name and address of the customer, as the VAT act requires. A PO box goes into the street field; outside of the EU and Switzerland the postal code may be missing. Before, such an invoice could be issued without the address. This also applies to recurring invoices: they stay drafts until the address is complete.
 - Drafts: if someone else, or another window, has changed a draft in the meantime, Faktura no longer overwrites those changes. It says so and offers to load the current version.
+- Expenses and fixed costs: a hint appears when the VAT rate is not usual in the country of the company, for example 20 % in Germany.
 
 ### Changed
 - A credit note is only finalized if it has the customer of the invoice and all corrections together do not exceed the total of the invoice. Several partial corrections may differ from it by rounding, at most one cent per line.
@@ -27,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoice drafts: the line that is wrong is marked, also with an empty line above it. When a draft cannot be saved, it is said why, and the page can be left without saving.
 - An invoice without items is reported before finalizing, in plain words.
 - A document that cannot be loaded shows a message instead of loading forever.
+- New expenses and fixed costs start with the usual VAT rate of the country of the company. German companies got 20 % instead of 19 %. Fixed costs that are already saved keep their rate: please check them once.
+- Asset register, Germany: the limit for low-value assets is compared with the price without VAT for small businesses too.
+- Expenses: an expense could be reversed twice when two users did it at the same moment. A draft that is changed while it is being booked is no longer booked without a new check.
+- Dunning: the day of the last check is shown in local time.
 
 ## [0.9.0] - 2026-12-24
 

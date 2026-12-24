@@ -22,6 +22,7 @@ final class DepreciationRules {
 	 * @param list<array{from: string, to: ?string, maxPercent: int, maxFactor: ?float, law: string}> $declining
 	 *                                                                                                           periods (by acquisition date) in which declining-balance depreciation is allowed
 	 * @param string $lowValueLaw legal basis of the immediate write-off
+	 * @param bool $lowValueNet the limit is meant without VAT, also when the VAT is part of the cost
 	 */
 	public function __construct(
 		public readonly int $lowValueLimit,
@@ -29,6 +30,7 @@ final class DepreciationRules {
 		public readonly array $declining,
 		public readonly string $lowValueLaw,
 		public readonly string $linearLaw,
+		public readonly bool $lowValueNet = false,
 	) {
 	}
 

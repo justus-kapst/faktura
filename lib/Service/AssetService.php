@@ -14,8 +14,11 @@ use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\Asset;
 use OCA\Faktura\Db\AssetMapper;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
 use OCA\Faktura\Money\ScaledDecimal;
@@ -112,13 +115,15 @@ class AssetService {
 	 */
 	public function create(string $userId, int $companyId, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
-		$asset = new Asset();
-		$asset->setCompanyId($companyId);
-		$this->apply($asset, $companyId, $input);
-		$now = $this->time->getTime();
-		$asset->setCreatedAt($now);
-		$asset->setUpdatedAt($now);
-		$asset = $this->atomic(function () use ($asset, $userId, $companyId): Asset {
+		$asset = $this->atomic(function () use ($input, $userId, $companyId): Asset {
+			// Nobody reverses the receipt while it is taken over
+			$this->audit->lock($companyId);
+			$asset = new Asset();
+			$asset->setCompanyId($companyId);
+			$this->apply($asset, $companyId, $input);
+			$now = $this->time->getTime();
+			$asset->setCreatedAt($now);
+			$asset->setUpdatedAt($now);
 			$asset = $this->assets->insert($asset);
 			$this->audit->record($companyId, $userId, 'asset', (int)$asset->getId(), 'create', self::audited($asset));
 			return $asset;
@@ -132,17 +137,18 @@ class AssetService {
 	 */
 	public function update(string $userId, int $companyId, int $id, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
-		$asset = $this->assets->findInCompany($companyId, $id);
-		$before = self::audited($asset);
-		$this->apply($asset, $companyId, $input);
-		$changes = AuditDiff::changes($before, self::audited($asset));
-		if ($changes !== []) {
-			$asset->setUpdatedAt($this->time->getTime());
-			$this->atomic(function () use ($asset, $userId, $companyId, $changes): void {
+		$this->atomic(function () use ($id, $input, $userId, $companyId): void {
+			$this->audit->lock($companyId);
+			$asset = $this->assets->findInCompany($companyId, $id);
+			$before = self::audited($asset);
+			$this->apply($asset, $companyId, $input);
+			$changes = AuditDiff::changes($before, self::audited($asset));
+			if ($changes !== []) {
+				$asset->setUpdatedAt($this->time->getTime());
 				$this->assets->update($asset);
 				$this->audit->record($companyId, $userId, 'asset', (int)$asset->getId(), 'update', ['changes' => $changes]);
-			}, $this->db);
-		}
+			}
+		}, $this->db);
 		return $this->get($userId, $companyId, $id);
 	}
 
@@ -168,14 +174,14 @@ class AssetService {
 
 	/** @return list<array<string, mixed>> */
 	private function openCandidates(int $companyId): array {
-		$small = (bool)$this->companies->find($companyId)->getSmallBusiness();
 		$linked = array_flip($this->assets->linkedLineIds($companyId));
+		$expenses = $this->expenses->findAllInCompany($companyId, 100000);
 		$booked = array_values(array_filter(
-			$this->expenses->findAllInCompany($companyId, 100000),
+			$expenses,
 			static fn ($e) => $e->getStatus() === 'booked' && $e->getReversesId() === null && $e->getGrossTotal() > 0,
 		));
 		$reversed = [];
-		foreach ($this->expenses->findAllInCompany($companyId, 100000) as $e) {
+		foreach ($expenses as $e) {
 			if ($e->getReversesId() !== null) {
 				$reversed[(int)$e->getReversesId()] = true;
 			}
@@ -190,9 +196,6 @@ class AssetService {
 				if (isset($linked[(int)$line->getId()]) || !in_array($line->getCategory(), self::ASSET_CATEGORIES, true)) {
 					continue;
 				}
-				$deductible = $expense->getDeductibleTax() !== 0
-					? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), 0, $small)
-					: 0;
 				$out[] = [
 					'expenseId' => (int)$expense->getId(),
 					'expenseLineId' => (int)$line->getId(),
@@ -202,7 +205,8 @@ class AssetService {
 					'description' => $line->getDescription(),
 					'category' => $line->getCategory(),
 					'categoryLabel' => ExpenseCategories::label($line->getCategory()),
-					'cost' => $line->getNet() + $line->getTax() - $deductible,
+					'net' => $line->getNet(),
+					'cost' => $line->getNet() + self::vatInCost($expense, $line),
 					'privatePercent' => ScaledDecimal::toString($line->getPrivatePercentE6()),
 				];
 			}
@@ -210,9 +214,44 @@ class AssetService {
 		return $out;
 	}
 
+	/** VAT that is part of the cost, as it was when the receipt was booked. */
+	private static function vatInCost(Expense $expense, ExpenseLine $line): int {
+		return $line->getTax() - ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), 0, $expense->getDeductibleTax() === 0);
+	}
+
+	/** @return list<mixed> what decides whether the asset may be written off at once */
+	private static function lowValueBasis(Asset $a): array {
+		return [$a->getMethod(), $a->getCost(), $a->getAcquiredOn(), $a->getExpenseLineId()];
+	}
+
+	/** Cost compared with the low-value limit: in Germany always without VAT. */
+	private function lowValueCost(Asset $a, DepreciationRules $rules): int {
+		$companyId = $a->getCompanyId();
+		if (!$rules->lowValueNet) {
+			return $a->getCost();
+		}
+		if ($a->getExpenseLineId() !== null) {
+			/** @var ExpenseLine $line */
+			$line = $this->lines->findInCompany($companyId, $a->getExpenseLineId());
+			/** @var Expense $expense */
+			$expense = $this->expenses->findInCompany($companyId, $line->getExpenseId());
+			// In proportion: the asset may be only a part of the line, or cost more than it
+			$cost = $line->getNet() + self::vatInCost($expense, $line);
+			return $cost > 0 ? (int)round($a->getCost() * $line->getNet() / $cost) : $a->getCost();
+		}
+		$company = $this->companies->find($companyId);
+		if (!$company->getSmallBusiness()) {
+			return $a->getCost();
+		}
+		// Entered by hand, so the rate is not known: taken as the standard rate, the first one
+		$standard = $this->countries->get($company->getCountryCode())->getVatRates(new DateTimeImmutable($a->getAcquiredOn()))[0]->rate;
+		return ExpenseCalculator::split($a->getCost(), ScaledDecimal::toInt($standard), true)['net'];
+	}
+
 	/** @param array<string, mixed> $input */
 	private function apply(Asset $a, int $companyId, array $input): void {
 		$rules = $this->rules($companyId);
+		$before = self::lowValueBasis($a);
 		$v = new Validator($input);
 		$values = [];
 		$a->setName((string)$v->string('name', true, 255));
@@ -249,9 +288,6 @@ class AssetService {
 			$v->addError('usefulLifeYears', 'Required');
 		}
 		$a->setUsefulLifeYears($life);
-		if ($method === Depreciation::IMMEDIATE && $a->getCost() > $rules->lowValueLimit) {
-			$v->addError('method', 'Only for low-value assets');
-		}
 		$rate = $v->decimalE6('decliningRate') ?? 0;
 		if ($method === Depreciation::DECLINING) {
 			$max = $rules->maxDecliningPercent($acquired, max($life, 1));
@@ -292,6 +328,10 @@ class AssetService {
 			}
 		}
 		$v->throwIfInvalid();
+		// Once accepted, it stays: the company may no longer be a small business when the asset is sold
+		if ($method === Depreciation::IMMEDIATE && self::lowValueBasis($a) !== $before && $this->lowValueCost($a, $rules) > $rules->lowValueLimit) {
+			throw new ValidationException(['method' => 'Only for low-value assets']);
+		}
 	}
 
 	private function rules(int $companyId): DepreciationRules {
@@ -343,6 +383,7 @@ class AssetService {
 	private static function rulesView(DepreciationRules $rules): array {
 		return [
 			'lowValueLimit' => $rules->lowValueLimit,
+			'lowValueNet' => $rules->lowValueNet,
 			'firstYear' => $rules->firstYear,
 			'lowValueLaw' => $rules->lowValueLaw,
 			'linearLaw' => $rules->linearLaw,
