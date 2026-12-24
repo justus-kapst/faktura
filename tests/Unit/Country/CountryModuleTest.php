@@ -133,4 +133,19 @@ final class CountryModuleTest extends TestCase {
 			self::assertSame(['buyer.postal_code'], $missing(['country_code' => $country, 'postal_code' => '']));
 		}
 	}
+
+	public function testAustrianInvoiceNeedsTheAddressAbove400Euro(): void {
+		$at = new AtCountryModule();
+		$check = static fn (array $data, array $buyer = [], string $type = 'invoice'): array => array_keys($at->checkInvoice(InvoiceFixtures::invoice(
+			$type, $data + ['grossTotal' => Money::of('400.01'), 'buyer' => InvoiceFixtures::buyer($buyer + ['street' => null, 'city' => ' '])],
+		)));
+		self::assertSame(['buyer.street', 'buyer.city'], $check([]));
+		self::assertSame(['buyer.street', 'buyer.city'], $check([], ['kind' => 'public']));
+		self::assertSame([], $check(['grossTotal' => Money::of('400.00')]));
+		self::assertSame([], $check(['smallBusiness' => true]));
+		self::assertSame([], $check([], ['kind' => 'consumer']));
+		self::assertSame([], $check([], [], 'credit_note'));
+		// Together with the VAT ID
+		self::assertSame(['buyer.street', 'buyer.city', 'buyer.vat_id'], $check(['grossTotal' => Money::of('10000.01')], ['vat_id' => null]));
+	}
 }

@@ -207,18 +207,32 @@ final class AtCountryModule extends AbstractCountryModule {
 	}
 
 	/**
-	 * § 11 Abs. 1 Z 2 UStG: above EUR 10,000 gross, an invoice for a domestic
-	 * supply to a business must show the buyer's VAT ID (UID). Domestic means
-	 * Austrian VAT is charged (category S); consumers have no UID.
+	 * Two rules for business customers and public bodies, not for consumers.
+	 *
+	 * - § 11 Abs. 1 UStG: name and address of the recipient, except on invoices
+	 *   up to EUR 400 gross (§ 11 Abs. 6). Small businesses may issue such
+	 *   simplified invoices whatever the amount. Corrections refer to the
+	 *   invoice and are not held up.
+	 *   https://www.usp.gv.at/themen/steuern-finanzen/umsatzsteuer-ueberblick/weitere-informationen-zur-umsatzsteuer/vorsteuerabzug-und-rechnung/kleinbetragsrechnungen.html
+	 * - § 11 Abs. 1 Z 2 UStG: above EUR 10,000 gross, an invoice for a domestic
+	 *   supply to a business must show the buyer's VAT ID (UID). Domestic means
+	 *   Austrian VAT is charged (category S).
+	 *
 	 * Invoices in other currencies are not checked (no exchange rate yet).
 	 */
 	public function checkInvoice(InvoiceData $invoice): array {
-		$domestic = in_array('S', array_map(static fn (array $t): string => $t['category'], $invoice->taxes), true);
-		if (!$domestic || ($invoice->buyer['kind'] ?? 'business') === 'consumer' || $invoice->currency !== 'EUR'
-			|| $invoice->grossTotal->compareTo(Money::of('10000', 'EUR')) <= 0
-			|| trim((string)($invoice->buyer['vat_id'] ?? '')) !== '') {
+		if (($invoice->buyer['kind'] ?? 'business') === 'consumer' || $invoice->currency !== 'EUR') {
 			return [];
 		}
-		return ['buyer.vat_id' => 'buyer VAT ID (required above EUR 10,000 gross, § 11 Abs. 1 Z 2 UStG)'];
+		$missing = [];
+		if ($invoice->type === 'invoice' && !$invoice->smallBusiness && $invoice->grossTotal->getMinor() > 40000) {
+			$missing = self::missingBuyerAddress($invoice, 'required above EUR 400 gross, § 11 Abs. 1 UStG');
+		}
+		$domestic = in_array('S', array_map(static fn (array $t): string => $t['category'], $invoice->taxes), true);
+		if ($domestic && $invoice->grossTotal->compareTo(Money::of('10000', 'EUR')) > 0
+			&& trim((string)($invoice->buyer['vat_id'] ?? '')) === '') {
+			$missing['buyer.vat_id'] = 'buyer VAT ID (required above EUR 10,000 gross, § 11 Abs. 1 Z 2 UStG)';
+		}
+		return $missing;
 	}
 }

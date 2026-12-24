@@ -217,27 +217,14 @@ final class DeCountryModule extends AbstractCountryModule {
 
 	/**
 	 * § 14 Abs. 4 Nr. 1 UStG: name and full address of the recipient, except
-	 * on invoices up to EUR 250 gross (§ 33 UStDV). A PO box goes into
-	 * the street field; not every country has postal codes. Corrections refer to the invoice and are not held up.
+	 * on invoices up to EUR 250 gross (§ 33 UStDV). Corrections refer to
+	 * the invoice and are not held up.
 	 */
 	public function checkInvoice(InvoiceData $invoice): array {
 		if ($invoice->type !== 'invoice' || $invoice->grossTotal->getMinor() <= 25000) {
 			return [];
 		}
-		$empty = static fn (string $field): bool => trim((string)($invoice->buyer[$field] ?? '')) === '';
-		$country = (string)($invoice->buyer['country_code'] ?? '');
-		$required = ['name' => 'name', 'street' => 'street'];
-		if ($country === 'CH' || self::isEuCountry($country)) {
-			$required['postal_code'] = 'postal code';
-		}
-		$required['city'] = 'city';
-		$missing = [];
-		foreach ($required as $field => $label) {
-			if ($empty($field)) {
-				$missing['buyer.' . $field] = 'buyer ' . $label . ' (required above EUR 250 gross, § 14 Abs. 4 UStG)';
-			}
-		}
-		return $missing;
+		return self::missingBuyerAddress($invoice, 'required above EUR 250 gross, § 14 Abs. 4 UStG');
 	}
 
 	public function getRetentionYears(): int {

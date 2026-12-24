@@ -63,6 +63,29 @@ abstract class AbstractCountryModule implements CountryModule {
 		return [];
 	}
 
+	/**
+	 * Missing parts of the buyer's name and address. A PO box goes into the
+	 * street field; not every country has postal codes.
+	 *
+	 * @param string $rule when it is required and by which law
+	 * @return array<string, string> field => description
+	 */
+	protected static function missingBuyerAddress(InvoiceData $invoice, string $rule): array {
+		$country = (string)($invoice->buyer['country_code'] ?? '');
+		$required = ['name' => 'name', 'street' => 'street'];
+		if ($country === 'CH' || self::isEuCountry($country)) {
+			$required['postal_code'] = 'postal code';
+		}
+		$required['city'] = 'city';
+		$missing = [];
+		foreach ($required as $field => $label) {
+			if (trim((string)($invoice->buyer[$field] ?? '')) === '') {
+				$missing['buyer.' . $field] = 'buyer ' . $label . ' (' . $rule . ')';
+			}
+		}
+		return $missing;
+	}
+
 	protected static function date(string $ymd): DateTimeImmutable {
 		return new DateTimeImmutable($ymd);
 	}
