@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Fixed costs: the help text for the private share is no longer squeezed into a narrow column.
 - E-invoices (ZUGFeRD, XRechnung): quantities and unit prices were rounded to two decimal places in the XML, so 0.125 hours were sent as 0.13 and a price of 0.004 as 0.00. Line amounts, totals, VAT and the PDF were right, but a recipient whose software recalculates the lines could refuse the invoice. Now they are sent as entered, and the price after a line discount with up to ten decimal places (UBL invoices had six).
 - German interface: messages of the server with a number, a name or details in them, such as "At most 35 characters" or "The e-mail could not be delivered to: …", are translated when input or an action is refused, in the backup check and in the notes at reminders, recurring invoices and fixed costs. Before, they appeared in English. Technical details of a bank or mailbox connection stay in English.
+- If the server or the database stops while invoices are finalized or a backup is written, Faktura works again after about a minute, and an interrupted backup can be repeated after 15 minutes. Before, no PDF or e-invoice of the company could be stored and no backup could be made for an hour or longer. Files that were already stored before the interruption are used; in rare cases a second copy with "(2)" in its name remains. Only if the server stops at the very moment a new folder is created (such as the one for a new year), Nextcloud itself still keeps this folder locked for about an hour.
+- When a file is in use or still locked, PDF view, downloads, sending, backup, API and MCP say so and that it can be tried again. Before, the browser showed the page "Internal Server Error".
+- Many invoices finalized at the same moment wait longer for each other. Before, one of them could end up without its files until it was opened.
+- Payment reminders: if the folder is locked when a reminder is issued, the reminder is shown as issued. Before, an error appeared, and trying again was refused because the invoice had already got a reminder that day.
+- Invoices: if the files could not be stored when finalizing, the message appears in the language of the user, with a button to try again. Before, it was always in English.
+- The first PDFs after a restart: when several are created at once, or the server stops meanwhile, the fonts are always copied completely. Before, a PDF could fail, and the warning "mkdir(): File exists" appeared in the log.
 
 ## [0.12.0] - 2026-12-25
 

@@ -22,7 +22,6 @@ use OCP\Files\IRootFolder;
 use OCP\Files\Node;
 use OCP\Files\NotFoundException;
 use OCP\IDBConnection;
-use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 
 /**
@@ -51,7 +50,7 @@ class DocumentExportService {
 		private AuditLogService $audit,
 		private IDBConnection $db,
 		private DesignService $design,
-		private ILockingProvider $locks,
+		private LockService $locks,
 		private AuditLogEntryMapper $auditEntries,
 		private IUserMountCache $mounts,
 	) {
@@ -131,12 +130,15 @@ class DocumentExportService {
 			// The audit log keeps the hash of each file as it was stored
 			$payload = [];
 			if ($pdf === null) {
-				$created[] = $pdf = $this->newFile($folder, $base . '.pdf', $rendered->pdf);
+				$pdf = $this->leftFile($folder, $base . '.pdf', $rendered->pdf)
+					?? $created[] = $this->newFile($folder, $base . '.pdf', $rendered->pdf);
 				$payload += ['pdf_file_id' => $pdf->getId(), 'pdf_sha256' => hash('sha256', $rendered->pdf)];
 			}
 			if ($xml === null) {
 				$content = $rendered->xrechnungXml ?? $rendered->xml;
-				$created[] = $xml = $this->newFile($folder, $base . ($rendered->xrechnungXml !== null ? '-xrechnung.xml' : '.xml'), $content);
+				$name = $base . ($rendered->xrechnungXml !== null ? '-xrechnung.xml' : '.xml');
+				$xml = $this->leftFile($folder, $name, $content)
+					?? $created[] = $this->newFile($folder, $name, $content);
 				$payload += ['xml_file_id' => $xml->getId(), 'xml_sha256' => hash('sha256', $content)];
 			}
 			$payload['path'] = $userFolder->getRelativePath($pdf->getPath()) ?? $pdf->getPath();
@@ -146,16 +148,25 @@ class DocumentExportService {
 
 			$this->atomic(function () use ($document, $pdf, $xml, $payload, $companyId, $documentId, $userId): void {
 				$this->audit->lock($companyId);
+				/** @var Document $current */
+				$current = $this->documents->findInCompany($companyId, $documentId);
+				if ([$current->getPdfFileId(), $current->getXmlFileId()] !== [$document->getPdfFileId(), $document->getXmlFileId()]) {
+					// This took so long that the lock was lost, and another request was faster
+					throw new LockedException('document/' . $documentId);
+				}
 				$document->setPdfFileId($pdf->getId());
 				$document->setXmlFileId($xml->getId());
 				$this->documents->update($document);
 				$this->audit->record($companyId, $userId, 'document', $documentId, 'export', $payload);
 			}, $this->db);
 		} catch (\Throwable $e) {
-			// Leave no file behind that no document knows
+			// Leave no file behind that no document knows. But once the lock is lost,
+			// another request may be about to link it, see leftFile().
 			foreach ($created as $file) {
 				try {
-					$file->delete();
+					if ($this->locks->extend('document/' . $documentId) && !$this->documents->hasFile($file->getId())) {
+						$file->delete();
+					}
 				} catch (\Exception) {
 					// The first error is the one that matters
 				}
@@ -282,43 +293,70 @@ class DocumentExportService {
 	/** Never overwrites: a name clash gets a numeric suffix. */
 	private function newFile(Folder $folder, string $name, string $content): File {
 		return $this->oneAtATime($folder->getPath(), static function () use ($folder, $name, $content): File {
-			$candidate = $name;
-			$dot = strrpos($name, '.');
-			for ($i = 2; $folder->nodeExists($candidate); $i++) {
-				$candidate = substr($name, 0, (int)$dot) . ' (' . $i . ')' . substr($name, (int)$dot);
+			$locked = 0;
+			for ($i = 1; ; $i++) {
+				$candidate = self::numbered($name, $i);
+				if ($folder->nodeExists($candidate)) {
+					continue;
+				}
+				try {
+					return $folder->newFile($candidate, $content);
+				} catch (LockedException $e) {
+					// Nextcloud keeps the lock of a file for an hour when the server
+					// stops while it is written. Several in a row: it is the folder.
+					if (++$locked >= 5) {
+						throw $e;
+					}
+				}
 			}
-			return $folder->newFile($candidate, $content);
 		});
 	}
 
 	/**
+	 * The file with this content that an export left under this name (or with
+	 * a numeric suffix) when it was cut off, e.g. by a restart of the server.
+	 */
+	private function leftFile(Folder $folder, string $name, string $content): ?File {
+		for ($i = 1; $folder->nodeExists(self::numbered($name, $i)); $i++) {
+			try {
+				$file = $folder->get(self::numbered($name, $i));
+				if ($file instanceof File && $file->getContent() === $content && !$this->documents->hasFile($file->getId())) {
+					return $file;
+				}
+			} catch (LockedException) {
+				// Not readable for an hour, so it is of no use
+			}
+		}
+		return null;
+	}
+
+	private static function numbered(string $name, int $i): string {
+		$dot = (int)strrpos($name, '.');
+		return $i === 1 ? $name : substr($name, 0, $dot) . ' (' . $i . ')' . substr($name, $dot);
+	}
+
+	/**
 	 * Requests create files and folders in a folder (or the files of a
-	 * document) one after the other. Two
-	 * creating the same name would overwrite each other, or block each other
-	 * until both fail, as Nextcloud's database locking keeps shared locks
-	 * until a request ends.
+	 * document) one after the other. Two creating the same name would
+	 * overwrite each other, or block each other until both fail, as
+	 * Nextcloud's database locking keeps shared locks until a request ends.
 	 *
 	 * @template T
 	 * @param callable(): T $create
 	 * @return T
 	 */
 	private function oneAtATime(string $what, callable $create): mixed {
-		$lock = 'faktura/' . md5($what);
-		for ($attempt = 1; ; $attempt++) {
-			try {
-				$this->locks->acquireLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
-				break;
-			} catch (LockedException $e) {
-				if ($attempt >= 100) {
-					throw $e;
-				}
-				usleep(random_int(20000, 80000));
+		for ($attempt = 1; !$this->locks->acquire($what); $attempt++) {
+			// About 15 seconds: many invoices finalized at once wait for the same folder
+			if ($attempt >= 300) {
+				throw new LockedException($what);
 			}
+			usleep(random_int(20000, 80000));
 		}
 		try {
 			return $create();
 		} finally {
-			$this->locks->releaseLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+			$this->locks->release($what);
 		}
 	}
 

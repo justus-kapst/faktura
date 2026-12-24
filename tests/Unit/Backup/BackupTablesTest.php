@@ -22,7 +22,7 @@ final class BackupTablesTest extends TestCase {
 		}
 		$tables = array_values(array_unique($tables));
 		sort($tables);
-		$backedUp = array_keys(BackupTables::TABLES);
+		$backedUp = [...array_keys(BackupTables::TABLES), ...BackupTables::NOT_DATA];
 		sort($backedUp);
 		self::assertNotEmpty($tables);
 		self::assertSame($tables, $backedUp);

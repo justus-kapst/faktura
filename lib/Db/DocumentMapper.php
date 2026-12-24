@@ -30,6 +30,22 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $count;
 	}
 
+	/** Whether a document of any company has this file as its PDF or e-invoice. */
+	public function hasFile(int $fileId): bool {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->orX(
+				$qb->expr()->eq('pdf_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)),
+				$qb->expr()->eq('xml_file_id', $qb->createNamedParameter($fileId, IQueryBuilder::PARAM_INT)),
+			))
+			->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$found = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $found;
+	}
+
 	/**
 	 * Newest first. $query matches the number, title and customer snapshot
 	 * (drafts have no snapshot yet; the service filters those by name).

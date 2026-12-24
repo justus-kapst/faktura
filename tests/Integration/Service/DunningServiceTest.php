@@ -18,15 +18,18 @@ use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DesignService;
+use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
+use OCP\Lock\ILockingProvider;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -324,6 +327,39 @@ final class DunningServiceTest extends TestCase {
 		$this->payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '120', 'paidOn' => '2026-12-01']);
 		$this->expectException(FinalizationException::class);
 		$this->dunning->create(self::USER, $this->companyId, $invoice->getId());
+	}
+
+	/** @param callable(): mixed $fn */
+	private function whileLocked(Folder $folder, callable $fn): mixed {
+		$locks = Server::get(ILockingProvider::class);
+		$folder->getStorage()->acquireLock($folder->getInternalPath(), ILockingProvider::LOCK_EXCLUSIVE, $locks);
+		try {
+			return $fn();
+		} finally {
+			// Also those that Nextcloud keeps on the folders above until the request ends
+			$locks->releaseAll();
+		}
+	}
+
+	public function testLockedFolderDoesNotLoseAReminder(): void {
+		$first = $this->dunning->create(self::USER, $this->companyId, $this->invoice()->getId());
+		$letters = Server::get(IRootFolder::class)->getUserFolder(self::USER)->getFirstNodeById((int)$first->getPdfFileId())->getParent();
+		$second = $this->whileLocked($letters, fn () => $this->dunning->create(self::USER, $this->companyId, $this->invoice()->getId()));
+		self::assertNull($second->getPdfFileId());
+		self::assertStringStartsWith('%PDF', $this->dunning->pdf(self::USER, $this->companyId, $second->getId())['pdf']);
+	}
+
+	public function testNoReminderIsIssuedWhileTheInvoiceIsLocked(): void {
+		$export = Server::get(DocumentExportService::class);
+		$invoices = $export->export($this->companyId, $this->invoice()->getId(), self::USER)['pdf']->getParent();
+		$invoice = $this->invoice();
+		try {
+			$this->whileLocked($invoices, fn () => $this->dunning->remindAndSend(self::USER, $this->companyId, $invoice->getId(), true));
+			self::fail('A reminder without the invoice');
+		} catch (FinalizationException $e) {
+			self::assertSame('locked', $e->reason);
+		}
+		self::assertSame([], $this->dunning->history(self::USER, $this->companyId, $invoice->getId()));
 	}
 
 	/** Moves the reminders of the company one day back: only one a day is possible */

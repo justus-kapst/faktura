@@ -93,7 +93,8 @@ background job.
 
 ### Data
 
-Every table of the app is included with all rows of the company (the
+Every table of the app (except `faktura_locks`, which only holds locks of
+running work) is included with all rows of the company (the
 company itself from `faktura_companies`), in an order a restore can insert
 them: master data first, documents, payments, expenses, inbox, audit log
 last. Column names are those of the database (`snake_case`); values have

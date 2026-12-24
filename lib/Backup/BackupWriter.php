@@ -12,6 +12,7 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Service\DesignService;
 use OCA\Faktura\Service\DocumentExportService;
+use OCA\Faktura\Service\LockService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Db\Entity;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -51,6 +52,7 @@ class BackupWriter {
 		private IAppManager $apps,
 		private ServerVersion $serverVersion,
 		private ITimeFactory $time,
+		private LockService $locks,
 	) {
 	}
 
@@ -70,6 +72,7 @@ class BackupWriter {
 		$rowCount = 0;
 
 		foreach (BackupTables::TABLES as $table => $entityClass) {
+			$this->locks->renew();
 			$short = BackupTables::shortName($table);
 			[$jsonPath, $csvPath, $rows, $refs] = $this->dumpTable($table, $entityClass, $companyId);
 			$rowCount += $rows;
@@ -214,6 +217,7 @@ class BackupWriter {
 			$archiveRoot = null;
 		}
 		foreach ($refs as $fileId => $references) {
+			$this->locks->renew();
 			$file = $archiveRoot?->getFirstNodeById($fileId);
 			$inArchive = $file instanceof File;
 			if (!$inArchive) {

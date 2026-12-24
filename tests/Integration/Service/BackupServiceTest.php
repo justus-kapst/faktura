@@ -23,6 +23,7 @@ use OCA\Faktura\Service\BackupService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
+use OCA\Faktura\Service\LockService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
@@ -245,5 +246,20 @@ final class BackupServiceTest extends TestCase {
 		self::assertFalse($view['ok']);
 		self::assertStringContainsString('is not a folder', (string)$view['state']['lastError']);
 		self::assertNotNull(Server::get(CompanyMapper::class)->find($this->companyId)->getBackupState());
+	}
+
+	public function testNoSecondBackupWhileOneIsRunning(): void {
+		$locks = Server::get(LockService::class);
+		self::assertTrue($locks->acquire('backup/' . $this->companyId));
+		try {
+			$this->backups->runNow(self::USER, $this->companyId);
+			self::fail('Two backups at the same time');
+		} catch (ValidationException $e) {
+			self::assertStringContainsString('is running right now', $e->errors['backup']);
+		} finally {
+			$locks->release('backup/' . $this->companyId);
+		}
+		$this->backups->runDue();
+		self::assertTrue($this->backups->runNow(self::USER, $this->companyId)['ok']);
 	}
 }
