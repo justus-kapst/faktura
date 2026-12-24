@@ -50,7 +50,7 @@ class SmallBusinessMonitor {
 		$previous = $this->turnover($companyId, $year - 1);
 		$level = match (true) {
 			$previous > $limits['previous'] || $current > $limits['current'] => 'exceeded',
-			$current * 100 >= $limits['current'] * self::WARN_PERCENT => 'warning',
+			$current > $limits['previous'] || $current * 100 >= $limits['current'] * self::WARN_PERCENT => 'warning',
 			default => 'ok',
 		};
 		return [
@@ -60,6 +60,8 @@ class SmallBusinessMonitor {
 			'limit' => $limits['current'],
 			'previousLimit' => $limits['previous'],
 			'note' => $limits['note'],
+			// Over the limit for the previous year: the scheme ends with this year
+			'endsNextYear' => $current > $limits['previous'],
 			'level' => $level,
 		];
 	}

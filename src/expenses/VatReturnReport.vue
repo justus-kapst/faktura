@@ -32,6 +32,10 @@
 			<NcNoteCard v-if="report.smallBusiness" type="info">
 				{{ t('faktura', 'The company is a small business: usually no advance VAT return is required. It is needed when you owe VAT anyway, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold. Faktura does not include such purchases yet: add them to the return yourself.') }}
 			</NcNoteCard>
+			<NcNoteCard v-else type="info">
+				{{ t('faktura', 'VAT that you owe yourself as the customer is not included: services from abroad and other reverse charge purchases, and goods bought in other EU countries. Please add them to the return yourself.') }}
+			</NcNoteCard>
+			<LateRecords :late="report.late" :currency="report.currency" />
 			<p class="muted">
 				{{ report.cashBasis
 					? t('faktura', 'VAT on payments received (cash basis) and cash sales from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) })
@@ -84,6 +88,7 @@ import { onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import LateRecords from './LateRecords.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'

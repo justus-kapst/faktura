@@ -105,9 +105,9 @@ final class CashBasisServiceTest extends TestCase {
 		$this->setUpCompany('DE');
 		$report = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2027);
 		$this->assertSame('gross', $report['vatMethod']);
-		// 100 gross of 1190 (19 %) -> VAT 15.97 (rounded share)
+		// 700 of 1190 gross contain 111.76 VAT, of which 95.80 were in the 600 of the year before
 		$this->assertSame(10000, $report['income']['gross']);
-		$this->assertSame(1597, $report['income']['tax']);
+		$this->assertSame(1596, $report['income']['tax']);
 		// gross method: income gross - expenses business share incl. input tax; entertainment 70 %
 		$this->assertSame(10000 - (9000 + 3500), $report['profit']);
 		$this->assertSame(70, $report['nonDeductible'][0]['percent']);

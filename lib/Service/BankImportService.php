@@ -18,6 +18,7 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Db\SepaMandateMapper;
 use OCA\Faktura\Db\SepaRunItem;
@@ -88,14 +89,19 @@ class BankImportService {
 
 	/**
 	 * @param ?array<string, mixed> $mapping CSV column mapping; null = use the stored one
-	 * @param list<int> $skip indexes of transactions (as in preview()) not to import, e.g. possible duplicates
-	 * @return array{import: BankImport, open: int, preset: ?string} preset: name of the bank format recognised
+	 * @param ?list<int> $skip indexes of transactions (as in preview()) not to import; null = leave out possible
+	 *                         duplicates (callers that did not show a preview)
+	 * @return array{import: BankImport, open: int, preset: ?string, possibleDuplicates: list<array<string, mixed>>} preset: name of the bank format recognised; possibleDuplicates: transactions left out as such
 	 * @throws ImportException|MappingRequiredException|ValidationException
 	 */
-	public function import(string $userId, int $companyId, string $filename, string $content, ?array $mapping = null, bool $saveMapping = false, ?int $bankAccountId = null, array $skip = []): array {
+	public function import(string $userId, int $companyId, string $filename, string $content, ?array $mapping = null, bool $saveMapping = false, ?int $bankAccountId = null, ?array $skip = null): array {
 		$this->access->requireEditor($userId, $companyId);
 		[$source, $statement, $presetId, $chosen] = $this->read($companyId, $content, $mapping, $saveMapping, $bankAccountId);
-		$result = $this->atomic(fn (): array => $this->store($userId, $companyId, $filename, $source, $statement, $presetId, $chosen, $skip), $this->db);
+		$result = $this->atomic(fn (): array => $this->store($userId, $companyId, $filename, $source, $statement, $presetId, $chosen, $skip ?? [], $skip === null), $this->db);
+		$skipped = $skip === null ? array_filter($result['rows'], static fn (array $r) => $r['status'] === 'possible_duplicate') : [];
+		$result['possibleDuplicates'] = array_values(array_map(static fn (array $r) => array_intersect_key($r, array_flip(
+			['index', 'bookingDate', 'amount', 'currency', 'counterpartyName', 'remittance'],
+		)), $skipped));
 		unset($result['rows']);
 		return $result;
 	}
@@ -116,7 +122,7 @@ class BankImportService {
 		[$source, $statement, $presetId, $chosen] = $this->read($companyId, $content, $mapping, false, $bankAccountId);
 		$this->db->beginTransaction();
 		try {
-			return $this->store($userId, $companyId, 'preview', $source, $statement, $presetId, $chosen, []);
+			return $this->store($userId, $companyId, 'preview', $source, $statement, $presetId, $chosen, [], preview: true);
 		} finally {
 			$this->db->rollBack();
 		}
@@ -133,13 +139,13 @@ class BankImportService {
 	 *
 	 * Access is checked by the caller (BankSyncService).
 	 *
-	 * @return array{import: BankImport, open: int, openIncoming: int, preset: ?string} openIncoming: new incoming payments left for review
+	 * @return array{import: BankImport, open: int, openIncoming: int, preset: ?string} openIncoming: new incoming payments and return debits left for review
 	 */
 	public function importSynced(string $userId, int $companyId, string $label, BankStatement $statement, BankAccount $account, bool $autoBook): array {
 		$result = $this->atomic(fn (): array => $this->store(
 			$userId, $companyId, $label, 'enablebanking', $statement, null, $account, [], true, $autoBook ? 'policy' : 'off',
 		), $this->db);
-		$result['openIncoming'] = count(array_filter($result['rows'], static fn (array $r) => $r['status'] === 'new' && !$r['booked'] && $r['amount'] > 0));
+		$result['openIncoming'] = count(array_filter($result['rows'], static fn (array $r) => $r['status'] === 'new' && !$r['booked'] && ($r['amount'] > 0 || $r['return'])));
 		unset($result['rows']);
 		return $result;
 	}
@@ -162,9 +168,11 @@ class BankImportService {
 	 * @param bool $skipSimilar skip possible duplicates of earlier imports
 	 * @param 'matcher'|'policy'|'off' $autoBook how payments are booked without asking: by the matcher's
 	 *                                           score (file import), by AutoBookPolicy (bank sync) or not at all
+	 * @param bool $preview the caller rolls back: nothing may happen outside the database
 	 * @return array{import: BankImport, open: int, preset: ?string, rows: list<array<string, mixed>>}
 	 */
-	private function store(string $userId, int $companyId, string $filename, string $source, BankStatement $statement, ?string $presetId, ?BankAccount $chosen, array $skip, bool $skipSimilar = false, string $autoBook = 'matcher'): array {
+	private function store(string $userId, int $companyId, string $filename, string $source, BankStatement $statement, ?string $presetId, ?BankAccount $chosen, array $skip, bool $skipSimilar = false, string $autoBook = 'matcher', bool $preview = false): array {
+		$this->audit->lock($companyId);
 		$now = $this->time->getTime();
 		[$accountIds, $accountWarnings] = $this->assignAccounts($companyId, $statement, $source, $chosen, $now);
 		$distinct = array_values(array_unique(array_filter($accountIds, static fn ($id) => $id !== null)));
@@ -180,6 +188,15 @@ class BankImportService {
 
 		$fingerprints = self::fingerprints($statement);
 		$known = $this->entries->existingFingerprints($companyId, array_values($fingerprints));
+		// The same fingerprint on another own account (the monthly fee of two
+		// accounts) is another transaction
+		$other = array_filter($fingerprints, static fn (string $f, int $i) => ($known[$f] ?? 0) !== 0 && ($accountIds[$i] ?? null) !== null && $known[$f] !== $accountIds[$i], ARRAY_FILTER_USE_BOTH);
+		if ($other !== []) {
+			foreach ($other as $i => $f) {
+				$fingerprints[$i] = hash('sha256', $f . "\n" . $accountIds[$i]);
+			}
+			$known = $this->entries->existingFingerprints($companyId, array_values($fingerprints));
+		}
 		$similar = $this->possibleDuplicates($companyId, $statement, $fingerprints, $known, $accountIds);
 		$skip = array_flip($skip);
 		$openItems = $this->openItems($companyId);
@@ -189,43 +206,52 @@ class BankImportService {
 		$duplicates = 0;
 		$booked = 0;
 		$rows = [];
-		foreach ($statement->transactions as $i => $tx) {
+		// Oldest first and money in before money out, whatever the order in the
+		// file: a return debit needs the payment that it takes back
+		$order = array_keys($statement->transactions);
+		usort($order, static function (int $a, int $b) use ($statement): int {
+			[$x, $y] = [$statement->transactions[$a], $statement->transactions[$b]];
+			return [$x->bookingDate, !$x->isIncoming(), $a] <=> [$y->bookingDate, !$y->isIncoming(), $b];
+		});
+		foreach ($order as $i) {
+			$tx = $statement->transactions[$i];
 			$fingerprint = $fingerprints[$i];
 			$row = [
 				'index' => $i, 'bookingDate' => $tx->bookingDate, 'amount' => $tx->amount->getMinor(), 'currency' => $tx->amount->getCurrency(),
 				'counterpartyName' => $tx->counterpartyName, 'remittance' => $tx->remittanceInfo, 'bankAccountId' => $accountIds[$i] ?? null,
 				'status' => isset($known[$fingerprint]) ? 'duplicate' : (isset($similar[$i]) ? 'possible_duplicate' : 'new'),
-				'booked' => false,
+				'booked' => false, 'return' => false,
 			];
 			if (isset($known[$fingerprint]) || isset($skip[$i]) || ($skipSimilar && isset($similar[$i]))) {
 				$duplicates++;
-				$rows[] = $row;
+				$rows[$i] = $row;
 				continue;
 			}
 			$entry = BankEntry::fromTransaction($tx, $companyId, (int)$import->getId(), $fingerprint, $now);
 			$entry->setBankAccountId($accountIds[$i] ?? null);
 			$entry = $this->entries->insert($entry);
 			$new++;
+			$row['return'] = $this->returnedItems($entry, $collected, 'manual') !== null;
 			// Review everything by hand
 			if ($autoBook === 'off') {
-				$rows[] = $row;
+				$rows[$i] = $row;
 				continue;
 			}
 			// A return debit (R-transaction) of one of our direct debits
-			$returned = $this->returnedItems($entry, $collected);
+			$returned = $this->returnedItems($entry, $collected, 'auto');
 			if ($returned !== null) {
 				$this->bookReturn($entry, $returned, null);
 				$booked++;
 				$row['booked'] = true;
-				$rows[] = $row;
+				$rows[$i] = $row;
 				$openItems = $this->openItems($companyId);
 				continue;
 			}
 			// A debit of a fixed cost (phone contract, rent): linked to its expense
-			if ($entry->getAmount() < 0 && $this->fixedCosts->matchDebit($entry)) {
+			if ($entry->getAmount() < 0 && $this->fixedCosts->matchDebit($entry, book: !$preview)) {
 				$booked++;
 				$row['booked'] = true;
-				$rows[] = $row;
+				$rows[$i] = $row;
 				continue;
 			}
 			$result = $matcher->match($tx, array_values($openItems));
@@ -235,6 +261,11 @@ class BankImportService {
 			} elseif ($result->status === MatchResult::AUTO) {
 				$best = $result->best();
 			}
+			// The credit of a collection whose return is known already (older
+			// statement imported later): booking it would mark the invoice as paid
+			if ($best !== null && $this->returnedAfter($best->allocations, $collected, $tx->bookingDate) !== null) {
+				$best = null;
+			}
 			if ($best !== null) {
 				$this->book($entry, $best->allocations, null);
 				$booked++;
@@ -243,8 +274,10 @@ class BankImportService {
 					$openItems = $this->reduce($openItems, $allocation);
 				}
 			}
-			$rows[] = $row;
+			$rows[$i] = $row;
 		}
+		ksort($rows);
+		$rows = array_values($rows);
 		$import->setEntryCount($new);
 		$import->setDuplicateCount($duplicates);
 		$import->setBookedCount($booked);
@@ -263,7 +296,7 @@ class BankImportService {
 	 * transaction, so genuine repeated payments are not all flagged.
 	 *
 	 * @param array<int, string> $fingerprints
-	 * @param array<string, true> $known
+	 * @param array<string, int> $known
 	 * @param array<int, ?int> $accountIds
 	 * @return array<int, true> indexes of possible duplicates
 	 */
@@ -346,22 +379,30 @@ class BankImportService {
 				$result = $matcher->match($entry->toTransaction(), $openItems);
 				$row['matchStatus'] = $result->status;
 				$row['proposals'] = array_map(fn (MatchProposal $p) => $this->proposalJson($p), array_slice($result->proposals, 0, 5));
+				$collected ??= $this->runItems->findCollectedByEndToEndId($companyId);
+				$row['returnedOn'] = $result->proposals !== [] && $entry->getAmount() > 0
+					? $this->returnedAfter($result->proposals[0]->allocations, $collected, $row['bookingDate']) : null;
+				$items = $this->returnedItems($entry, $collected, 'manual');
+				$row['returnOf'] = $items === null ? null : ['documents' => $this->returnDocuments($companyId, $items), 'fee' => self::returnFee($entry, $items)];
 			} elseif ($status === BankEntry::STATUS_BOOKED) {
-				$returned = $entry->getAmount() < 0 ? $this->returnedItems($entry, $collected ??= $this->runItems->findCollectedByEndToEndId($companyId), true) : null;
+				$payments = $this->payments->findByFingerprint($companyId, $entry->getFingerprint());
+				$returned = $entry->getAmount() < 0 ? $this->bookedReturn($entry, $payments, $collected ??= $this->runItems->findCollectedByEndToEndId($companyId)) : null;
 				if ($returned !== null) {
 					$row['sepaReturn'] = [
 						'endToEndId' => $returned[0]->getEndToEndId(),
 						'reason' => $returned[0]->getReturnReason(),
 						'fee' => self::returnFee($entry, $returned),
-						'documents' => array_map(fn (SepaRunItem $i) => ['documentId' => $i->getDocumentId(), 'number' => $this->documentNumber($companyId, $i->getDocumentId())], $returned),
+						'documents' => $this->returnDocuments($companyId, $returned),
 						'revokeMandates' => $this->mandatesToRevoke($companyId, $returned),
 					];
 				}
 				if ($entry->getExpenseId() !== null) {
 					$row['expense'] = $this->expenseSummary($companyId, $entry->getExpenseId());
 				}
-				$row['payments'] = array_map(fn ($p) => $p->jsonSerialize() + ['documentNumber' => $this->documentNumber($companyId, $p->getDocumentId())],
-					$this->payments->findByFingerprint($companyId, $entry->getFingerprint()));
+				$row['payments'] = array_map(fn ($p) => $p->jsonSerialize() + ['documentNumber' => $this->documentNumber($companyId, $p->getDocumentId())], $payments);
+				// Rest of a receipt that is on no document
+				$row['unassigned'] = $returned === null && $entry->getExpenseId() === null
+					? max(0, abs($entry->getAmount()) - array_sum(array_map(static fn (Payment $p) => abs($p->getAmount()), $payments))) : 0;
 			}
 			$rows[] = $row;
 		}
@@ -394,6 +435,7 @@ class BankImportService {
 	public function confirm(string $userId, int $companyId, int $entryId, array $allocations): BankEntry {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $entryId, $allocations): BankEntry {
+			$this->audit->lock($companyId);
 			/** @var BankEntry $entry */
 			$entry = $this->entries->findInCompany($companyId, $entryId);
 			if ($entry->getStatus() !== BankEntry::STATUS_OPEN) {
@@ -447,15 +489,37 @@ class BankImportService {
 
 	public function ignore(string $userId, int $companyId, int $entryId): BankEntry {
 		$this->access->requireEditor($userId, $companyId);
-		/** @var BankEntry $entry */
-		$entry = $this->entries->findInCompany($companyId, $entryId);
-		if ($entry->getStatus() !== BankEntry::STATUS_OPEN) {
-			throw new FinalizationException('bank_entry_status', 'Only open transactions can be ignored.');
-		}
-		$entry->setStatus(BankEntry::STATUS_IGNORED);
-		$entry->setResolvedBy($userId);
-		$entry->setResolvedAt($this->time->getTime());
-		return $this->entries->update($entry);
+		return $this->atomic(function () use ($userId, $companyId, $entryId): BankEntry {
+			$this->audit->lock($companyId);
+			/** @var BankEntry $entry */
+			$entry = $this->entries->findInCompany($companyId, $entryId);
+			if ($entry->getStatus() !== BankEntry::STATUS_OPEN) {
+				throw new FinalizationException('bank_entry_status', 'Only open transactions can be ignored.');
+			}
+			$entry->setStatus(BankEntry::STATUS_IGNORED);
+			$entry->setResolvedBy($userId);
+			$entry->setResolvedAt($this->time->getTime());
+			return $this->entries->update($entry);
+		}, $this->db);
+	}
+
+	/** Books an open entry as the return of the direct debit it names ("returnOf" in entries()). */
+	public function bookReturnDebit(string $userId, int $companyId, int $entryId): BankEntry {
+		$this->access->requireEditor($userId, $companyId);
+		return $this->atomic(function () use ($userId, $companyId, $entryId): BankEntry {
+			$this->audit->lock($companyId);
+			/** @var BankEntry $entry */
+			$entry = $this->entries->findInCompany($companyId, $entryId);
+			if ($entry->getStatus() !== BankEntry::STATUS_OPEN) {
+				throw new FinalizationException('bank_entry_status', 'This transaction has already been booked or ignored.');
+			}
+			$items = $this->returnedItems($entry, $this->runItems->findCollectedByEndToEndId($companyId), 'manual');
+			if ($items === null) {
+				throw new FinalizationException('no_return', 'No collected direct debit fits this transaction.');
+			}
+			$this->bookReturn($entry, $items, $userId);
+			return $entry;
+		}, $this->db);
 	}
 
 	/**
@@ -465,13 +529,15 @@ class BankImportService {
 	public function reopen(string $userId, int $companyId, int $entryId): BankEntry {
 		$this->access->requireEditor($userId, $companyId);
 		return $this->atomic(function () use ($userId, $companyId, $entryId): BankEntry {
+			$this->audit->lock($companyId);
 			/** @var BankEntry $entry */
 			$entry = $this->entries->findInCompany($companyId, $entryId);
-			foreach ($this->payments->findByFingerprint($companyId, $entry->getFingerprint()) as $payment) {
-				$this->paymentService->delete($userId, $companyId, (int)$payment->getId());
+			$payments = $this->payments->findByFingerprint($companyId, $entry->getFingerprint());
+			foreach ($payments as $payment) {
+				$this->paymentService->delete($userId, $companyId, (int)$payment->getId(), true);
 			}
 			if ($entry->getStatus() === BankEntry::STATUS_BOOKED && $entry->getAmount() < 0) {
-				foreach ($this->returnedItems($entry, $this->runItems->findCollectedByEndToEndId($companyId), true) ?? [] as $item) {
+				foreach ($this->bookedReturn($entry, $payments, $this->runItems->findCollectedByEndToEndId($companyId)) ?? [] as $item) {
 					$item->setReturnedOn(null);
 					$item->setReturnReason(null);
 					$this->runItems->update($item);
@@ -713,40 +779,107 @@ class BankImportService {
 	/**
 	 * Direct debit items that an outgoing entry gives back (return debit):
 	 * matched by the EndToEndId the bank reports for the return, or, in
-	 * CSV exports without it, by the EndToEndId in the text. The amount must
-	 * cover the collected amount (a return fee may be included).
+	 * CSV exports without it, by the EndToEndId (= invoice number) in the
+	 * text. The amount must cover the collected amount (a return fee may be
+	 * included). The text alone is weak, as refunds and suppliers name
+	 * numbers too: the fee must be plausible, and to book without asking the
+	 * text has to say that it is a return.
 	 *
 	 * @param array<string, list<SepaRunItem>> $collected by EndToEndId
-	 * @param bool $alreadyReturned look for items this entry already returned
+	 * @param 'auto'|'manual'|'undo' $for book without asking, offer to the user, or items this entry already returned
 	 * @return ?non-empty-list<SepaRunItem>
 	 */
-	private function returnedItems(BankEntry $entry, array $collected, bool $alreadyReturned = false): ?array {
-		if ($entry->getAmount() >= 0 || $collected === []) {
+	private function returnedItems(BankEntry $entry, array $collected, string $for): ?array {
+		if ($entry->getAmount() >= 0 || $entry->getCurrency() !== 'EUR' || $collected === []) {
 			return null;
 		}
 		$candidates = [];
 		$e2e = $entry->getEndToEndId();
+		$maxFee = PHP_INT_MAX;
 		if ($e2e !== null && isset($collected[$e2e])) {
 			$candidates[] = $collected[$e2e];
 		} else {
 			$text = (string)$entry->getRemittance();
+			if ($for === 'auto' && !self::saysReturn($text)) {
+				return null;
+			}
+			if ($for !== 'undo') {
+				$maxFee = self::MAX_RETURN_FEE;
+			}
 			foreach ($collected as $id => $items) {
-				if ($text !== '' && preg_match('/(^|[^A-Za-z0-9])' . preg_quote((string)$id, '/') . '($|[^A-Za-z0-9])/', $text) === 1) {
+				// "RE-1+2": first number of a combined collection
+				$number = (string)preg_replace('/\+\d+$/', '', (string)$id);
+				if ($text !== '' && preg_match('/(^|[^A-Za-z0-9])' . preg_quote($number, '/') . '($|[^A-Za-z0-9])/', $text) === 1) {
 					$candidates[] = $items;
 				}
 			}
 		}
 		$date = substr($entry->getBookingDate(), 0, 10);
 		foreach ($candidates as $items) {
-			$items = array_values(array_filter($items, static fn (SepaRunItem $i) => $alreadyReturned
+			$items = array_values(array_filter($items, static fn (SepaRunItem $i) => $for === 'undo'
 				? $i->getReturnedOn() !== null && substr($i->getReturnedOn(), 0, 10) === $date
 				: $i->getReturnedOn() === null));
 			$total = array_sum(array_map(static fn (SepaRunItem $i) => $i->getAmount(), $items));
-			if ($items !== [] && abs($entry->getAmount()) >= $total) {
+			if ($items !== [] && abs($entry->getAmount()) >= $total && abs($entry->getAmount()) - $total <= $maxFee) {
 				return $items;
 			}
 		}
 		return null;
+	}
+
+	/** Highest fee in cents for a return that is recognised by its text only. */
+	private const MAX_RETURN_FEE = 5000;
+
+	/** Whether the text of an outgoing entry says that it is a return debit: by words or an ISO code like MD06. */
+	private static function saysReturn(string $text): bool {
+		if (preg_match('/R(Ü|UE|U)CK(LAST|GABEGRUND)|(LASTSCHRIFT|DEBIT).*(RETOURE|RETURN|R(Ü|UE|U)CKGABE)|(RETOURE|RETURN|R(Ü|UE|U)CKGABE).*(LASTSCHRIFT|DEBIT)/iu', $text) === 1) {
+			return true;
+		}
+		// Not the codes that are words ("TECH", "DUPL")
+		preg_match_all('/(?<![A-Z0-9])[A-Z]{2}\d{2}(?![A-Z0-9])/', strtoupper($text), $m);
+		return array_intersect($m[0], self::RETURN_REASONS) !== [];
+	}
+
+	/**
+	 * Items an entry booked as a return gave back; null for a fixed cost or
+	 * a paid out credit note, whose text may name an invoice as well.
+	 *
+	 * @param list<Payment> $payments of the entry
+	 * @param array<string, list<SepaRunItem>> $collected by EndToEndId
+	 * @return ?non-empty-list<SepaRunItem>
+	 */
+	private function bookedReturn(BankEntry $entry, array $payments, array $collected): ?array {
+		if ($entry->getExpenseId() !== null || array_filter($payments, static fn (Payment $p) => $p->getAmount() > 0) !== []) {
+			return null;
+		}
+		return $this->returnedItems($entry, $collected, 'undo');
+	}
+
+	/**
+	 * Day on or after $date on which a direct debit of one of the documents was returned.
+	 *
+	 * @param list<Allocation> $allocations
+	 * @param array<string, list<SepaRunItem>> $collected by EndToEndId
+	 */
+	private function returnedAfter(array $allocations, array $collected, string $date): ?string {
+		$ids = array_map(static fn (Allocation $a) => $a->item->documentId, $allocations);
+		foreach ($collected as $items) {
+			foreach ($items as $item) {
+				$returnedOn = $item->getReturnedOn() !== null ? substr($item->getReturnedOn(), 0, 10) : '';
+				if ($returnedOn >= $date && in_array($item->getDocumentId(), $ids, true)) {
+					return $returnedOn;
+				}
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * @param non-empty-list<SepaRunItem> $items
+	 * @return list<array{documentId: int, number: ?string}>
+	 */
+	private function returnDocuments(int $companyId, array $items): array {
+		return array_map(fn (SepaRunItem $i) => ['documentId' => $i->getDocumentId(), 'number' => $this->documentNumber($companyId, $i->getDocumentId())], $items);
 	}
 
 	/**

@@ -151,6 +151,19 @@ final class AccountingWritersTest extends TestCase {
 		$this->assertSame('BA', $lines[11][13]);
 	}
 
+	/** 1,190 at 19 % less a discount of 107 at 7 %: the customer owes 1,083 */
+	public function testRzlNegativeLineReducesTheReceivable(): void {
+		$booking = static fn (string $kind, bool $debit, int $net, int $tax, int $rate): Booking => new Booking($kind, '2026-03-05', 'RE-1', '20000', '4000', $debit,
+			$net + $tax, $net, $tax, $rate, Booking::OUTPUT_TAX, 'standard', 'Kunde');
+		foreach (['invoice' => true, 'credit_note' => false] as $kind => $debit) {
+			$out = (new RzlWriter())->write([$booking($kind, $debit, 100000, 19000, 19000000), $booking($kind, !$debit, 10000, 700, 7000000)]);
+			$rows = array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", trim($out)));
+			$this->assertSame($debit ? ['1083,00', '0,00'] : ['0,00', '1083,00'], array_slice($rows[0], 6, 2));
+			$this->assertSame($debit ? ['0,00', '1000,00', '190,00'] : ['1000,00', '0,00', '-190,00'], array_slice($rows[1], 6, 3));
+			$this->assertSame($debit ? ['0,00', '-100,00', '-7,00'] : ['-100,00', '0,00', '7,00'], array_slice($rows[2], 6, 3));
+		}
+	}
+
 	public function testSettingsValidationAndStoredValues(): void {
 		$settings = AccountingSettings::validate('AT', ['chart' => 'EKR', 'accounts' => ['bank' => ' 2810 ']]);
 		$this->assertSame('2810', $settings['accounts']['bank']);

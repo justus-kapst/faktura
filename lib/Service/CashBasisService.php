@@ -11,7 +11,6 @@ use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
-use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
@@ -37,7 +36,7 @@ class CashBasisService {
 		private CountryRegistry $countries,
 		private AssetService $assets,
 		private CashEntryMapper $cashEntries,
-		private DocumentTaxMapper $taxes,
+		private PaidTaxes $paidTaxes,
 		private VehicleMapper $vehicles,
 	) {
 	}
@@ -80,17 +79,26 @@ class CashBasisService {
 			}
 		};
 		$split = [];
-		foreach ($this->taxes->findPaidForVatReturn($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)) as $t) {
-			// Rounded per tax line as in the VAT return
+		$shifted = [];
+		foreach ($this->paidTaxes->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)) as $t) {
 			$free = $t['rate_e6'] === 0;
-			$split[$t['payment_id']][$free ? 'free' : 'tax'][] = self::taxShare((int)$t['paid'], $free ? $t['base'] : $t['tax'], $t['gross_total']);
+			if ($t['payment_id'] === null) {
+				$shifted[$t['number']] ??= ['date' => $t['date'], 'free' => 0, 'tax' => 0];
+				$shifted[$t['number']][$free ? 'free' : 'tax'] += $free ? $t['base'] : $t['tax'];
+				continue;
+			}
+			$split[$t['payment_id']][$free ? 'free' : 'tax'][] = $free ? $t['base'] : $t['tax'];
+		}
+		foreach ($shifted as $number => $s) {
+			// A credit note set off later: no money, but other rates for what was paid before
+			$add($s['date'], (string)$number, -$s['tax'] - $s['free'], $s['free'], $s['tax']);
 		}
 		foreach ($this->payments->findPaidInWithDocument($companyId, $year) as $p) {
 			$sign = $p['type'] === 'credit_note' ? -1 : 1;
 			$amount = $sign * $p['amount'];
-			$tax = $sign * array_sum($split[$p['id']]['tax'] ?? []);
+			$tax = array_sum($split[$p['id']]['tax'] ?? []);
 			// Without any VAT all of it is tax-free, whatever the rounding says
-			$taxFree = isset($split[$p['id']]['tax']) ? $sign * array_sum($split[$p['id']]['free'] ?? []) : $amount;
+			$taxFree = isset($split[$p['id']]['tax']) ? array_sum($split[$p['id']]['free'] ?? []) : $amount;
 			$add($p['paid_on'], (string)$p['number'], $amount - $tax - $taxFree, $taxFree, $tax);
 		}
 
@@ -240,14 +248,6 @@ class CashBasisService {
 	/** Share of an amount in whole percent, commercially rounded. */
 	public static function percentOf(int $amount, int $percent): int {
 		return BigDecimal::of($amount)->multipliedBy($percent)->dividedBy(100, 0, RoundingMode::HALF_UP)->toInt();
-	}
-
-	/** VAT part of a payment, in the ratio of the document. */
-	public static function taxShare(int $amount, int $docTax, int $docGross): int {
-		if ($docGross === 0 || $docTax === 0) {
-			return 0;
-		}
-		return BigDecimal::of($amount)->multipliedBy($docTax)->dividedBy($docGross, 0, RoundingMode::HALF_UP)->toInt();
 	}
 
 	private static function money(int $cents): string {

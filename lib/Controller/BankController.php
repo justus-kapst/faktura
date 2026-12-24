@@ -51,8 +51,9 @@ class BankController extends Controller {
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/bank/imports')]
 	public function upload(int $companyId): Response {
 		$skip = $this->request->getParam('skip');
-		$skip = is_string($skip) && $skip !== '' ? json_decode($skip, true) : [];
-		$skip = is_array($skip) ? array_values(array_map('intval', array_filter($skip, 'is_numeric'))) : [];
+		$skip = is_string($skip) && $skip !== '' ? json_decode($skip, true) : null;
+		// Without the parameter possible duplicates are left out (API without a preview)
+		$skip = is_array($skip) ? array_values(array_map('intval', array_filter($skip, 'is_numeric'))) : null;
 		return $this->withUpload(fn (string $name, string $content, ?array $mapping, bool $save) => $this->handle(fn () => $this->bank->import(
 			$this->userId(), $companyId, $name, $content, $mapping, $save, $this->accountParam(), $skip,
 		), Http::STATUS_CREATED));
@@ -113,6 +114,12 @@ class BankController extends Controller {
 			}
 			return $this->bank->confirm($this->userId(), $companyId, $id, array_values($allocations));
 		});
+	}
+
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/bank/entries/{id}/return-debit')]
+	public function returnDebit(int $companyId, int $id): Response {
+		return $this->handle(fn () => $this->bank->bookReturnDebit($this->userId(), $companyId, $id));
 	}
 
 	#[NoAdminRequired]

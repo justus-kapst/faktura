@@ -136,6 +136,7 @@
 </template>
 
 <script setup>
+import { mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -145,6 +146,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
 import { centsToDecimal } from '../money.js'
@@ -242,7 +244,22 @@ async function add() {
 
 /** @param {object} payment payment to delete */
 async function remove(payment) {
-	if (!window.confirm(t('faktura', 'Delete this payment?'))) {
+	const openAfter = Math.max(0, props.document.grossTotal - state.value.paidTotal + payment.amount)
+	if (!await confirmAction({
+		title: t('faktura', 'Delete payment?'),
+		subject: {
+			name: paymentMethodLabel(payment.method),
+			details: [formatDate(payment.paidOn), payment.reference].filter(Boolean).join(' · '),
+			amount: formatMoney(payment.amount, props.document.currency),
+		},
+		lines: [t('faktura', '{number} then has an open amount of {amount}.', {
+			number: props.document.number,
+			amount: formatMoney(openAfter, props.document.currency),
+		}, undefined, { escape: false })],
+		action: t('faktura', 'Delete payment'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	busy.value = true

@@ -57,6 +57,7 @@ class CashBookTools implements ToolProvider {
 					'vatRate' => Schema::decimal('VAT rate in percent contained in the amount, for income, expense and refund (as on the purchase). Ask when unknown. For income "0" means tax-exempt or without VAT; only the German zero rate (§ 12 Abs. 3 UStG, e.g. photovoltaics) is "zero", reported in Kz 87 instead of Kz 48.'),
 					'supplierName' => Schema::string('expense, refund: shop, supplier or employee'),
 					'category' => Schema::string('expense, refund: category (for a refund that of the purchase)', array_keys(ExpenseCategories::LABELS)),
+					'vehicle' => Schema::string('expense, refund: licence plate of the vehicle the cost belongs to, from list_vehicles. Set it for vehicle costs (fuel, repair, washing); ask when unknown.'),
 					'receiptNumber' => Schema::string('Number of the receipt, e.g. of the bank slip'),
 					'filePath' => Schema::string('Receipt in the user\'s Nextcloud files, e.g. "Belege/einzahlung.pdf"; a copy is archived'),
 					'requestId' => Schema::string('Any unique text for this entry. Sending the same requestId again does not record it twice: use it when a call may be repeated (automation, timeouts).'),

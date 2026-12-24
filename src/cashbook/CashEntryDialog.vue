@@ -41,6 +41,15 @@
 							{{ t('faktura', errors.category || errors['lines.0.category']) }}
 						</p>
 					</div>
+					<VehicleSelect
+						v-if="offersVehicle(form)"
+						v-model="form.vehicle"
+						class="cash-entry__wide"
+						:companyId="companyId"
+						:wanted="wantsVehicle(form.category)"
+						:error="errors.vehicle || errors['lines.0.vehicle'] || ''"
+						@busy="(value) => { uploading = value }"
+						@update:modelValue="() => { delete errors.vehicle; delete errors['lines.0.vehicle'] }" />
 				</template>
 				<NcTextField
 					v-else-if="form.type === 'income'"
@@ -170,11 +179,13 @@ import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
 import CategorySelect from '../components/CategorySelect.vue'
 import DiscardDialog from '../components/DiscardDialog.vue'
+import VehicleSelect from '../components/VehicleSelect.vue'
 import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { formatMoney } from '../dunning.js'
 import { e6ToDecimal, splitLine } from '../expenses.js'
 import { inputDecimal } from '../format.js'
 import { amountCents, centsToDecimal, parseAmount, parseE6 } from '../money.js'
+import { offersVehicle, wantsVehicle } from '../vehicles.js'
 import { entryTypes, monthLabel, periodWarning, requestIds, typeLabel, vatRateOptions } from './cashBook.js'
 
 const props = defineProps({
@@ -293,6 +304,7 @@ function empty(date) {
 		receiptNumber: '',
 		supplierName: '',
 		category: null,
+		vehicle: null,
 		reason: '',
 		filePath: null,
 		lines: [{ amount: '', vatRate: props.vatRates[0] }],
@@ -394,8 +406,8 @@ async function save(next) {
 			? await api.cashBook.correct(props.companyId, props.correct.id, data)
 			: await api.cashBook.add(props.companyId, data)
 		if (next) {
-			const { type, date, category } = form.value
-			form.value = { ...empty(date), type, category }
+			const { type, date, category, vehicle } = form.value
+			form.value = { ...empty(date), type, category, vehicle }
 			untouched.value = JSON.stringify(form.value)
 			// The same data once more is another entry now, not a repeated request
 			requestId = requestIds()

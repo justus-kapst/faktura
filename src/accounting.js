@@ -21,6 +21,8 @@ export function accountGroups(accounts, categories) {
 	for (const key of Object.keys(accounts)) {
 		if (key.startsWith('revenue_')) {
 			groups[1].items.push({ key, label: revenueLabel(key.slice(8)) })
+		} else if (key === 'fixed_assets') {
+			groups[2].items.push({ key, label: t('faktura', 'Fixed assets (from the asset register)') })
 		} else if (key.startsWith('expense_')) {
 			groups[2].items.push({ key, label: label.get(key.slice(8)) ?? key.slice(8) })
 		} else if (key.startsWith('bu_input_')) {
@@ -71,6 +73,15 @@ function revenueLabel(key) {
 export function exportWarning(w) {
 	if (w.code === 'no_revenue_account') {
 		return t('faktura', '{document}: no revenue account for this rate, the line is missing in the export.', { document: w.document })
+	}
+	if (w.code === 'no_tax_key') {
+		return t('faktura', '{document}: no tax key for this rate. The input tax is missing in the DATEV file, please tell your tax advisor.', { document: w.document })
+	}
+	if (w.code === 'foreign_vat_rate') {
+		return t('faktura', '{document}: this is not an Austrian VAT rate. VAT of another country cannot be deducted as input tax in Austria. Exception: 19 % in Jungholz and Mittelberg.', { document: w.document })
+	}
+	if (w.code === 'overpaid') {
+		return t('faktura', '{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.', { document: w.document })
 	}
 	if (w.code === 'debtors_to_assign') {
 		return n('faktura', '%n customer gets a personal debtor account with this export.', '%n customers get a personal debtor account with this export.', Number(w.document))

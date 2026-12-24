@@ -447,7 +447,7 @@ class FixedCostService {
 	 * A draft takes the booking day as payment date and is booked if its
 	 * receipt is in. Called by the bank import for each new entry.
 	 */
-	public function matchDebit(BankEntry $entry, ?string $userId = null): bool {
+	public function matchDebit(BankEntry $entry, ?string $userId = null, bool $book = true): bool {
 		$amount = -$entry->getAmount();
 		if ($amount <= 0 || $entry->getStatus() !== BankEntry::STATUS_OPEN) {
 			return false;
@@ -502,7 +502,8 @@ class FixedCostService {
 			}
 			$this->audit->record($entry->getCompanyId(), $userId, 'expense', (int)$expense->getId(), 'bank_link', ['bank_entry_id' => $entry->getId(), 'paid_on' => $date]);
 		}, $this->db);
-		if ($expense->getStatus() === 'draft' && $expense->getFixedCostState() === self::STATE_READY) {
+		// Not in an import preview: booking copies the receipt file, which no rollback removes
+		if ($book && $expense->getStatus() === 'draft' && $expense->getFixedCostState() === self::STATE_READY) {
 			$this->tryBook($expense);
 		}
 		return true;

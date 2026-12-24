@@ -48,13 +48,4 @@ final class DepreciationRules {
 		}
 		return null;
 	}
-
-	public function decliningLaw(string $acquiredOn): ?string {
-		foreach ($this->declining as $period) {
-			if ($acquiredOn >= $period['from'] && ($period['to'] === null || $acquiredOn <= $period['to'])) {
-				return $period['law'];
-			}
-		}
-		return null;
-	}
 }

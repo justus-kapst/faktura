@@ -6,6 +6,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+Note for companies with cash-basis VAT: supplies to other EU countries (and in Germany also services to businesses there) now count in the VAT return by invoice date instead of payment date. Check those that were invoiced before this update and paid after it: they are only listed in the period of the invoice, whose return may already have been filed without them.
+
+### Added
+- Cash book: a purchase can name the vehicle it belongs to; the plate appears in the cash book, its CSV and the yearly summary.
+- Bank: a returned direct debit that the import did not recognise for certain can be booked with "Book as return debit"; it names the invoice and can be undone. Before, such a debit could only be ignored.
+- Bank: booked receipts show the part that is not assigned to any invoice.
+- Small business: a warning as soon as the turnover exceeds the limit for the previous year, since VAT is due from the next year on. In Germany this is 25,000 EUR, long before the limit for the current year (100,000 EUR).
+- Accounting export and VAT return list entries that are dated in a finished period but were booked after the last accounting export of that period, with number, date and amount.
+- Accounting export: own account "Fixed assets" for purchases that are in the asset register (default SKR03 0490, SKR04 0690, EKR 0600). They were booked on the depreciation account before.
+- Accounting export: warnings for input tax at a rate without a DATEV tax key, and for invoices that were paid in excess. RZL (Austria): a warning for input tax at a rate that does not exist in Austria.
+
+### Changed
+- Questions before deleting, revoking or cancelling something are asked in a dialog of the app instead of a message of the browser. It names what is affected and what happens afterwards; the button is red if something is deleted, revoked or cancelled.
+- Bank: a debit that only mentions the number of a collected invoice is booked as a return by itself only if the text says so (word or reason code) and the fee is at most 50 EUR. Before, refunds and supplier payments could reopen a paid invoice.
+- Deleting a payment that comes from a bank transaction puts the transaction back to "To assign". Before, it stayed marked as booked and the money was nowhere. A transaction split over several invoices, or a return debit, is undone as a whole in the bank view.
+- API and MCP: a statement import without a "skip" list leaves out possible duplicates and reports them.
+- A customer with a direct debit mandate is archived instead of deleted, so that the mandate keeps its debtor.
+- VAT return: the note that VAT you owe yourself as the customer (reverse charge, goods from other EU countries) is not included is now shown to every company, not only to small businesses.
+- Partial payments: the VAT is now calculated so that all payments of an invoice add up exactly to its VAT. A single payment can differ by a cent from what earlier versions showed, also in past periods.
+
+### Fixed
+- Overdue invoices: in windows of about 1300 px, the buttons on the right were cut off. "…" menus with a single entry were invisible, there and in the bank view.
+- Bank: in statements listed newest first, a direct debit and its return left the invoice marked as paid. Transactions are now processed from the oldest to the newest.
+- Bank: if the return of a direct debit is imported before its credit, the credit stays open instead of marking the invoice as paid.
+- Bank: two people or programs booking the same transaction at the same moment no longer book it twice.
+- Bank: the import preview no longer stores receipt files of fixed costs.
+- SEPA mandate: when another customer is chosen, name and account of the first customer no longer stay in the form.
+- VAT return with cash-basis VAT and yearly summary: a credit note that was set off against an invoice with several VAT rates left the wrong mix of VAT. The payment now counts with the rates that remain after the credit note.
+- Paid more than invoiced: the excess no longer counts as taxable turnover. In the yearly summary it is income without VAT.
+- VAT return, Germany: reverse charge services to customers outside the EU are reported in Kz 45 instead of Kz 21, and go to account 8338 / 4338 in the DATEV export. EU services and supplies (Kz 21 and 41) follow the invoice date, also with cash-basis VAT.
+- VAT return, Austria: supplies to other EU countries (KZ 017) follow the invoice date, also with cash-basis VAT.
+- Accounting export, Austria: reverse charge services to businesses outside the EU go to the account for turnover that is not taxable (EKR 4195) instead of the one for EU services. They have no VAT key in the RZL file, since the right one is still open.
+- Accounting export: a discount at another VAT rate than the rest of the invoice was added instead of deducted.
+- Accounting export: expenses and invoices keep the VAT treatment they were booked with when the company becomes or stops being a small business.
+
 ## [0.8.0] - 2026-12-23
 
 Thanks to @justus-kapst for the cash book, the vehicles and most of the fixes in this release.

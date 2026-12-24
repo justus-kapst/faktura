@@ -38,7 +38,9 @@
 						<td>
 							<a href="#" @click.prevent="$emit('open', row.documentId)">{{ row.number }}</a>
 						</td>
-						<td>{{ row.customerName }}</td>
+						<td class="dunning-list__customer">
+							{{ row.customerName }}
+						</td>
 						<td>
 							{{ formatDate(row.dueDate) }}
 							<div class="dunning-list__muted">
@@ -86,8 +88,8 @@
 									@click="remind(row)">
 									{{ t('faktura', 'Create reminder') }}
 								</NcButton>
-								<NcActions>
-									<NcActionButton v-if="!isViewer && mode === 'approve' && row.autoReason === null" @click="remind(row)">
+								<NcActions forceMenu>
+									<NcActionButton v-if="!isViewer && mode === 'approve' && row.autoReason === null" closeAfterClick @click="remind(row)">
 										{{ t('faktura', 'Create reminder without sending') }}
 									</NcActionButton>
 									<NcActionButton v-if="!isViewer && (mode !== 'off' || row.blocked)" @click="toggleBlock(row)">
@@ -133,6 +135,7 @@
 </template>
 
 <script setup>
+import { mdiEmailOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -145,6 +148,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from '../documents/SendMailDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { isViewer } from '../store.js'
@@ -205,7 +209,20 @@ async function load() {
 
 /** @param {object} row overdue invoice */
 async function remind(row) {
-	if (!row.reminderDue && !window.confirm(t('faktura', 'The waiting period for this level has not passed yet. Create the reminder anyway?'))) {
+	if (!row.reminderDue && !await confirmAction({
+		title: t('faktura', 'Create the reminder already?'),
+		subject: {
+			name: row.customerName,
+			details: [row.number, t('faktura', 'due {date}', { date: formatDate(row.dueDate) })].join(' · '),
+			amount: formatMoney(row.openAmount, row.currency),
+		},
+		lines: [t('faktura', 'The waiting period has not passed yet: "{level}" is planned from {date}.', {
+			level: row.nextLevelName,
+			date: formatDate(row.nextDueOn),
+		}, undefined, { escape: false })],
+		action: t('faktura', 'Create reminder'),
+		icon: mdiEmailOutline,
+	})) {
 		return
 	}
 	busy.value = row.documentId
@@ -315,14 +332,17 @@ onMounted(load)
 	text-align: start;
 	color: var(--color-text-maxcontrast);
 	font-weight: normal;
-	padding: 8px;
+	white-space: normal;
+	vertical-align: bottom;
+	padding: 8px 6px;
 	border-bottom: 1px solid var(--color-border);
 }
 
 .dunning-list__table td {
-	padding: 8px;
+	padding: 8px 6px;
 	border-bottom: 1px solid var(--color-border);
 	vertical-align: top;
+	white-space: normal;
 }
 
 .dunning-list__table a {
@@ -336,12 +356,24 @@ onMounted(load)
 	justify-content: flex-end;
 }
 
+.dunning-list__customer {
+	min-width: 90px;
+	overflow-wrap: break-word;
+	hyphens: auto;
+}
+
+.dunning-list__table td:first-child,
+.dunning-list__table td.num {
+	white-space: nowrap;
+}
+
 .num {
 	text-align: end !important;
 	font-variant-numeric: tabular-nums;
 }
 
 .badge {
+	white-space: nowrap;
 	border-radius: var(--border-radius-pill);
 	padding: 2px 10px;
 	background-color: var(--color-background-dark);

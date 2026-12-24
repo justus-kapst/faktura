@@ -103,7 +103,7 @@
 							</div>
 						</td>
 						<td class="fixed-costs__actions">
-							<NcActions>
+							<NcActions forceMenu>
 								<NcActionButton v-if="!viewer" @click="editing = row">
 									{{ t('faktura', 'Edit') }}
 								</NcActionButton>
@@ -116,7 +116,7 @@
 								<NcActionButton v-if="!viewer" @click="toggle(row)">
 									{{ row.active ? t('faktura', 'Pause') : t('faktura', 'Resume') }}
 								</NcActionButton>
-								<NcActionButton v-if="!viewer" @click="remove(row)">
+								<NcActionButton v-if="!viewer" closeAfterClick @click="remove(row)">
 									{{ t('faktura', 'Delete') }}
 								</NcActionButton>
 							</NcActions>
@@ -178,7 +178,7 @@
 </template>
 
 <script setup>
-import { mdiPlus } from '@mdi/js'
+import { mdiPlus, mdiTrashCanOutline } from '@mdi/js'
 import { showError } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
@@ -192,6 +192,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import FixedCostDialog from './FixedCostDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { fixedCostFromSuggestion, receiptViaOptions, takePrefill } from '../fixedCosts.js'
@@ -266,7 +267,18 @@ async function toggle(row) {
 
 /** @param {object} row fixed cost */
 async function remove(row) {
-	if (!window.confirm(t('faktura', 'Delete this fixed cost? Expenses already created are kept.'))) {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete fixed cost?'),
+		subject: {
+			name: row.name,
+			details: [row.name === row.supplierName ? '' : row.supplierName, frequencyLabel(row.frequency)].filter(Boolean).join(' · '),
+			amount: formatMoney(row.grossTotal, props.currency),
+		},
+		lines: [t('faktura', 'No more expenses are created from it. Expenses already created are kept.')],
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	try {

@@ -215,7 +215,7 @@ async function save() {
 async function remove(row) {
 	try {
 		const result = await props.service.remove(row.id)
-		showSuccess(result.deleted === false ? t('faktura', 'In use on documents, archived instead') : t('faktura', 'Deleted'))
+		showSuccess(result.deleted === false ? t('faktura', 'Still in use, archived instead') : t('faktura', 'Deleted'))
 		await load()
 	} catch (error) {
 		loadError.value = errorText(error)

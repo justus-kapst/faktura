@@ -13,6 +13,7 @@ use OCA\Faktura\Db\Vehicle;
 use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\CashBasisService;
+use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\FixedCostService;
@@ -162,6 +163,16 @@ final class VehicleServiceTest extends TestCase {
 		], $report['vehicles']);
 		$this->assertSame(18000, $report['expenseTotal']);
 		$this->assertStringContainsString(';100,00;19,00;119,00;"B-AB 123"', Server::get(CashBasisService::class)->csv(self::USER, $this->companyId, $year));
+	}
+
+	public function testCashPurchaseShowsThePlateInTheBook(): void {
+		$this->vehicle('B-AB 123');
+		$cash = Server::get(CashBookService::class);
+		$cash->start(self::USER, $this->companyId, ['startDate' => $this->today(), 'openingBalance' => '500']);
+		$purchase = ['type' => 'expense', 'supplierName' => 'Aral', 'receiptNumber' => '4711', 'category' => 'vehicle', 'text' => 'Diesel', 'amount' => '119', 'vatRate' => '19'];
+		$this->assertInvalid('vehicle', fn () => $cash->add(self::USER, $this->companyId, $purchase + ['vehicle' => 'B-XX 9']));
+		$entry = $cash->add(self::USER, $this->companyId, $purchase + ['vehicle' => 'b-ab 123']);
+		$this->assertSame('Aral 4711, B-AB 123: Diesel', $entry['text']);
 	}
 
 	public function testFixedCostPassesTheVehicleOn(): void {

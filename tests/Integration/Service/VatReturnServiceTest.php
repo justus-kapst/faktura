@@ -109,7 +109,7 @@ final class VatReturnServiceTest extends TestCase {
 		$this->assertTrue($r['cashBasis']);
 		// half of 1,190 gross: 500 net, 95 VAT
 		$this->assertSame([50000, 9500], [$f['81']['base'], $f['81']['tax']]);
-		$this->assertArrayNotHasKey('21', $f, 'unpaid EU service is not due yet');
+		$this->assertSame(30000, $f['21']['base'], 'EU service by invoice date, although unpaid (§ 18b UStG)');
 		$this->assertSame(2000, $f['66']['tax']);
 		$this->assertSame(7500, $f['83']['tax']);
 	}

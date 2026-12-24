@@ -10,6 +10,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
+use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Creditor;
@@ -17,14 +18,17 @@ use OCA\Faktura\Db\CreditorMapper;
 use OCA\Faktura\Db\CustomerMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\LateRecordMapper;
 use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Export\Accounting\AccountingSettings;
+use OCA\Faktura\Export\Accounting\Booking;
 use OCA\Faktura\Export\Accounting\BookingCollector;
 use OCA\Faktura\Export\Accounting\CreditorKey;
 use OCA\Faktura\Export\Accounting\DatevReceiptArchive;
 use OCA\Faktura\Export\Accounting\DatevWriter;
 use OCA\Faktura\Export\Accounting\RzlWriter;
+use OCA\Faktura\Money\ScaledDecimal;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
@@ -57,6 +61,8 @@ class AccountingExportService {
 		private CashEntryMapper $cashEntries,
 		private DocumentExportService $files,
 		private ITempManager $temp,
+		private LateRecordMapper $late,
+		private CountryRegistry $countries,
 	) {
 	}
 
@@ -93,11 +99,12 @@ class AccountingExportService {
 	/**
 	 * Counts and warnings of an export without producing or logging the file.
 	 *
-	 * @return array{count: int, warnings: list<array{code: string, document: string}>, from: string, until: string}
+	 * @return array{count: int, warnings: list<array{code: string, document: string}>, from: string, until: string, late: ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>}}
 	 */
 	public function preview(string $userId, int $companyId, string $format, int $year, string $period): array {
 		$built = $this->build($userId, $companyId, $format, $year, $period, false);
-		return ['count' => count($built['bookings']), 'warnings' => $built['warnings'], 'from' => $built['from'], 'until' => $built['until']];
+		return ['count' => count($built['bookings']), 'warnings' => $built['warnings'], 'from' => $built['from'], 'until' => $built['until'],
+			'late' => $this->late->find($companyId, $built['from'], $built['until'])];
 	}
 
 	/**
@@ -233,10 +240,33 @@ class AccountingExportService {
 		}
 		$result = $this->collector->collect($company, $settings, $from, $to, $debtors, $creditor);
 		if ($format === 'datev') {
+			$withoutKey = [];
+			foreach ($result['bookings'] as $b) {
+				if ($b->taxType === Booking::INPUT_TAX && DatevWriter::taxKey($b, $settings['accounts']) === '') {
+					$withoutKey[$b->number . ' (' . ScaledDecimal::toString($b->rateE6) . ' %)'] = true;
+				}
+			}
+			foreach (array_keys($withoutKey) as $document) {
+				$warnings[] = ['code' => 'no_tax_key', 'document' => $document];
+			}
 			foreach (array_keys($usedCreditors) as $account) {
 				if (strlen((string)$account) !== $settings['accountLength'] + 1) {
 					$warnings[] = ['code' => 'creditor_length', 'document' => (string)$account];
 				}
+			}
+		}
+		if ($format === 'rzl') {
+			// VAT of another country is no input tax here
+			$known = $this->countries->get($company->getCountryCode())->getKnownVatRates();
+			$foreign = [];
+			foreach ($result['bookings'] as $b) {
+				$rate = ScaledDecimal::toString($b->rateE6);
+				if ($b->taxType === Booking::INPUT_TAX && !in_array($rate, $known, true)) {
+					$foreign[$b->number . ' (' . $rate . ' %)'] = true;
+				}
+			}
+			foreach (array_keys($foreign) as $document) {
+				$warnings[] = ['code' => 'foreign_vat_rate', 'document' => $document];
 			}
 		}
 		if ($newCreditors !== []) {

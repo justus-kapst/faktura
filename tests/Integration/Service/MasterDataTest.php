@@ -12,6 +12,8 @@ use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\SepaMandate;
+use OCA\Faktura\Db\SepaMandateMapper;
 use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\ArticleService;
@@ -150,6 +152,29 @@ final class MasterDataTest extends TestCase {
 		$customer = $this->customers->create('bob', $other->getId(), ['name' => 'Fremd', 'countryCode' => 'AT']);
 		$this->expectException(DoesNotExistException::class);
 		$this->customers->get('alice', $mine->getId(), $customer->getId());
+	}
+
+	/** The mandate is the evidence for collected money; it must not lose its debtor. */
+	public function testCustomerWithMandateIsArchivedNotDeleted(): void {
+		$company = $this->company();
+		$customer = $this->customers->create('alice', $company->getId(), ['name' => 'Mit Mandat', 'countryCode' => 'AT']);
+		$mandate = new SepaMandate();
+		$mandate->setCompanyId($company->getId());
+		$mandate->setCustomerId($customer->getId());
+		$mandate->setMandateReference('M-1');
+		$mandate->setDebtorName('Mit Mandat');
+		$mandate->setDebtorIban('AT611904300234573201');
+		$mandate->setSignedOn('2026-12-01');
+		$mandate->setCreatedAt(time());
+		$mandate->setUpdatedAt(time());
+		$mandates = Server::get(SepaMandateMapper::class);
+		$mandate = $mandates->insert($mandate);
+		try {
+			self::assertFalse($this->customers->delete('alice', $company->getId(), $customer->getId()));
+		} finally {
+			$mandates->delete($mandate);
+		}
+		self::assertTrue($this->customers->delete('alice', $company->getId(), $customer->getId()));
 	}
 
 	public function testCustomerWithDocumentsIsArchivedNotDeleted(): void {

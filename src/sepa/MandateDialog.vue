@@ -103,6 +103,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
+import { localToday } from '../documents.js'
 import { formatIban } from '../sepa.js'
 
 const props = defineProps({
@@ -133,18 +134,18 @@ const form = reactive({
 	debtorIban: formatIban(props.mandate?.debtorIban ?? ''),
 	debtorBic: props.mandate?.debtorBic ?? '',
 	mandateReference: props.mandate?.mandateReference ?? '',
-	signedOn: props.mandate?.signedOn ?? new Date().toISOString().slice(0, 10),
+	signedOn: props.mandate?.signedOn ?? localToday(),
 	mandateType: props.mandate?.mandateType ?? 'recurring',
 	scheme: props.mandate?.scheme ?? 'CORE',
 })
 
+let requestId = 0
 async function search(query) {
+	const id = ++requestId
 	searching.value = true
-	try {
-		customers.value = await api.customers.list(props.companyId, query || undefined)
-	} catch {
-		customers.value = []
-	} finally {
+	const found = await api.customers.list(props.companyId, query || undefined).catch(() => [])
+	if (id === requestId) {
+		customers.value = found
 		searching.value = false
 	}
 }
@@ -187,13 +188,19 @@ function useAccount(account) {
 	form.debtorBic = account?.bic ?? ''
 }
 
+let chosen = null
 function onCustomer(c) {
+	if (c && chosen && c.id !== chosen.id) {
+		// Name and account of the first customer must not end up in the mandate of the second
+		useAccount(c.bankAccounts?.[0] ?? null)
+	}
 	if (c && !form.debtorName) {
 		form.debtorName = c.name
 	}
 	if (c?.bankAccounts?.length && !form.debtorIban) {
 		useAccount(c.bankAccounts[0])
 	}
+	chosen = c ?? chosen
 	if (c?.kind === 'consumer') {
 		form.scheme = 'CORE'
 	}

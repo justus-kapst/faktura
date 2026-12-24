@@ -104,7 +104,7 @@
 						<NcActionButton v-if="canEdit" @click="run(s, true)">
 							{{ s.type === 'imap' ? t('faktura', 'Check all mails again') : t('faktura', 'Retry failed files') }}
 						</NcActionButton>
-						<NcActionButton v-if="canEdit" @click="remove(s)">
+						<NcActionButton v-if="canEdit" closeAfterClick @click="remove(s)">
 							{{ t('faktura', 'Delete') }}
 						</NcActionButton>
 					</NcActions>
@@ -121,7 +121,7 @@
 </template>
 
 <script setup>
-import { mdiEmailOutline, mdiEmailPlusOutline, mdiFolderOutline, mdiFolderPlusOutline, mdiInboxArrowDown } from '@mdi/js'
+import { mdiEmailOutline, mdiEmailPlusOutline, mdiFolderOutline, mdiFolderPlusOutline, mdiInboxArrowDown, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { onMounted, ref } from 'vue'
@@ -133,6 +133,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import InboxSourceDialog from './InboxSourceDialog.vue'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { errorHint, itemStatus, resultSummary } from './inbox.js'
 
 const props = defineProps({
@@ -243,7 +244,19 @@ async function showHistory(s) {
 
 /** @param {object} s source */
 async function remove(s) {
-	if (!confirm(t('faktura', 'Delete "{name}"? Drafts and files that were already created stay.', { name: s.name }))) {
+	if (!await confirmAction({
+		title: s.type === 'imap' ? t('faktura', 'Delete mailbox?') : t('faktura', 'Delete folder?'),
+		subject: { name: s.name, details: where(s) },
+		lines: [
+			s.type === 'imap'
+				? t('faktura', 'Faktura no longer fetches receipts from this mailbox. The mailbox itself stays as it is.')
+				: t('faktura', 'Faktura no longer takes receipts from this folder. The folder itself stays as it is.'),
+			t('faktura', 'Drafts and files that were already created are kept.'),
+		],
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
 		return
 	}
 	try {

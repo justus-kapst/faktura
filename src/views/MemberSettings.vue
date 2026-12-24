@@ -33,10 +33,10 @@
 					</td>
 					<td class="members__actions">
 						<NcActions v-if="canEdit || m.userId === me" forceMenu>
-							<NcActionButton v-if="canEdit && !m.archive && m.role === 'owner'" @click="setArchive(m)">
+							<NcActionButton v-if="canEdit && !m.archive && m.role === 'owner'" closeAfterClick @click="setArchive(m)">
 								{{ t('faktura', 'Store new archive files here') }}
 							</NcActionButton>
-							<NcActionButton @click="remove(m)">
+							<NcActionButton closeAfterClick @click="remove(m)">
 								{{ m.userId === me ? t('faktura', 'Leave company') : t('faktura', 'Remove from company') }}
 							</NcActionButton>
 						</NcActions>
@@ -68,6 +68,7 @@
 </template>
 
 <script setup>
+import { mdiAccountRemoveOutline, mdiArchiveOutline, mdiExitToApp } from '@mdi/js'
 import { getCurrentUser } from '@nextcloud/auth'
 import { showError } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
@@ -78,7 +79,8 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import { api, errorText } from '../api.js'
-import { loadCompanies } from '../store.js'
+import { confirmAction } from '../confirm.js'
+import { currentCompany, loadCompanies } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -156,8 +158,14 @@ async function setRole(member, role) {
 }
 
 /** @param {object} member row */
-function setArchive(member) {
-	if (window.confirm(t('faktura', 'New PDFs and e-invoices will be stored in the files of {name}. Files already archived stay where they are. Continue?', { name: member.displayName }))) {
+async function setArchive(member) {
+	if (await confirmAction({
+		title: t('faktura', 'Move the archive to this member?'),
+		subject: { name: member.displayName, details: roleLabel(member.role) },
+		lines: [t('faktura', 'New PDFs and e-invoices are stored in the files of this member. Files already archived stay where they are.')],
+		action: t('faktura', 'Store new archive files here'),
+		icon: mdiArchiveOutline,
+	})) {
 		run(() => api.members.setArchive(props.companyId, member.userId))
 	}
 }
@@ -166,9 +174,21 @@ function setArchive(member) {
 async function remove(member) {
 	const self = member.userId === me
 	const question = self
-		? t('faktura', 'Leave this company? You will no longer see its documents.')
-		: t('faktura', 'Remove {name} from this company?', { name: member.displayName })
-	if (!window.confirm(question)) {
+		? {
+				title: t('faktura', 'Leave company?'),
+				subject: { name: currentCompany.value?.name ?? '', details: roleLabel(member.role) },
+				lines: [t('faktura', 'You will no longer see its documents. Only an owner can add you again.')],
+				action: t('faktura', 'Leave company'),
+				icon: mdiExitToApp,
+			}
+		: {
+				title: t('faktura', 'Remove member?'),
+				subject: { name: member.displayName, details: roleLabel(member.role) },
+				lines: [t('faktura', 'This member no longer sees the company. Everything entered so far is kept.')],
+				action: t('faktura', 'Remove from company'),
+				icon: mdiAccountRemoveOutline,
+			}
+	if (!await confirmAction({ ...question, destructive: true })) {
 		return
 	}
 	await run(async () => {

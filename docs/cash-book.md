@@ -92,6 +92,8 @@ in the settings.
   and by whom each entry was recorded.
 - Reversing a cash expense from before the start of the book moves no cash.
   If the supplier did give money back, record a refund.
+- An expense that belongs to a fixed asset can only be reversed after the
+  asset was deleted from the register.
 
 **Reversals in another period.** VAT return and yearly report count a
 reversal on its own day. As long as the month is open, the original day is
@@ -165,7 +167,7 @@ closing months is left to a person in the app.
 | `GET /companies/{id}/cash-book?month=YYYY-MM` | state and month |
 | `GET /companies/{id}/cash-book/income?from=YYYY-MM-DD` | cash income without an invoice, net and gross per month |
 | `POST /companies/{id}/cash-book` | start: `startDate`, `openingBalance` |
-| `POST /companies/{id}/cash-book/entries` | `type` (`income`, `expense`, `refund`, `private_deposit`, `private_withdrawal`, `from_bank`, `to_bank`), `amount`, `date`, `text`, `receiptNumber`, `filePath`; income: `vatRate`; expense and refund: `supplierName`, `category`, `vatRate`; several rates: `lines` (`amount`, `vatRate`) instead of `amount` |
+| `POST /companies/{id}/cash-book/entries` | `type` (`income`, `expense`, `refund`, `private_deposit`, `private_withdrawal`, `from_bank`, `to_bank`), `amount`, `date`, `text`, `receiptNumber`, `filePath`; income: `vatRate`; expense and refund: `supplierName`, `category`, `vatRate`, `vehicle` (licence plate from the list of vehicles); several rates: `lines` (`amount`, `vatRate`) instead of `amount` |
 | `POST /companies/{id}/cash-book/entries/{entry}/correct` | as above and `reason` |
 | `GET /companies/{id}/cash-book/entries/{entry}/voucher` | own receipt as PDF |
 | `POST /companies/{id}/cash-book/receipts` | `file` (multipart), gives the `path` for `filePath` |

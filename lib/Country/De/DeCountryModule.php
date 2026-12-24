@@ -27,6 +27,8 @@ final class DeCountryModule extends AbstractCountryModule {
 		return 'DE';
 	}
 
+	protected const FORMER_RATES = ['16', '5'];
+
 	protected function getAllVatRates(): array {
 		return [
 			new VatRate('standard', 'S', '19', 'Regelsteuersatz 19 %'),
@@ -59,11 +61,14 @@ final class DeCountryModule extends AbstractCountryModule {
 				'43' => 'Kz 43 Weitere steuerfreie Umsätze mit Vorsteuerabzug (z. B. Ausfuhrlieferungen)',
 				'48' => 'Kz 48 Steuerfreie Umsätze ohne Vorsteuerabzug (z. B. § 4 Nr. 8 bis 29 UStG)',
 				'21' => 'Kz 21 Nicht steuerbare sonstige Leistungen (EU, § 18b UStG)',
+				'45' => 'Kz 45 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
 				'60' => 'Kz 60 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
 				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
 				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => null,
+			// § 18b UStG: by the invoice, not by the payment
+			'invoiceDateFields' => ['41', '21'],
 			'inputTaxField' => '66',
 			'payableField' => '83',
 		];
@@ -80,7 +85,11 @@ final class DeCountryModule extends AbstractCountryModule {
 			'Z' => '87',
 			'K' => '41',
 			'G' => '43',
-			'AE' => $buyerCountry === 'DE' ? '60' : '21',
+			'AE' => match (true) {
+				$buyerCountry === 'DE' => '60',
+				self::isEuCountry($buyerCountry) => '21',
+				default => '45',
+			},
 			'E' => '48',
 			default => null,
 		};

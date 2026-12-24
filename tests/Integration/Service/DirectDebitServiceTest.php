@@ -510,6 +510,61 @@ final class DirectDebitServiceTest extends TestCase {
 		}
 	}
 
+	/** CAMT statement with several entries [date, amount, CRDT|DBIT, EndToEndId, text], in this order. */
+	private static function statement(array ...$rows): string {
+		$entries = '';
+		foreach ($rows as [$date, $amount, $sign, $e2e, $text]) {
+			$ref = substr(md5($date . $amount . $sign . $e2e . $text), 0, 12);
+			$entries .= "<Ntry><Amt Ccy=\"EUR\">$amount</Amt><CdtDbtInd>$sign</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>$date</Dt></BookgDt>"
+				. "<AcctSvcrRef>$ref</AcctSvcrRef><BkTxCd/><NtryDtls><TxDtls><Refs><EndToEndId>$e2e</EndToEndId></Refs>"
+				. "<RmtInf><Ustrd>$text</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>";
+		}
+		return '<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>'
+			. '<GrpHdr><MsgId>1</MsgId><CreDtTm>2026-12-09T00:00:00</CreDtTm></GrpHdr><Stmt><Id>1</Id>'
+			. '<Acct><Id><IBAN>AT611904300234573201</IBAN></Id></Acct>' . $entries . '</Stmt></BkToCstmrStmt></Document>';
+	}
+
+	/** @return array{id: int, e2e: string} */
+	private function collect(Document ...$documents): array {
+		$run = $this->debits->create(self::USER, $this->companyId, [
+			'documentIds' => array_map(static fn (Document $d) => $d->getId(), $documents), 'collectionDate' => self::businessDay(3),
+		]);
+		return ['id' => (int)$run['id'], 'e2e' => $run['items'][0]['endToEndId']];
+	}
+
+	public function testReturnListedBeforeItsCreditLeavesTheInvoiceOpen(): void {
+		$this->mandate();
+		$a = $this->invoice('100'); // 120.00
+		$e2e = $this->collect($a)['e2e'];
+		$bank = Server::get(BankImportService::class);
+		// Newest first, like most online banking exports
+		$result = $bank->import(self::USER, $this->companyId, 'a.xml', self::statement(
+			['2026-12-12', '123.50', 'DBIT', $e2e, 'RUECKLASTSCHRIFT MD06'],
+			['2026-12-10', '120.00', 'CRDT', $e2e, 'Rechnung ' . $a->getNumber()],
+		));
+		self::assertSame(2, $result['import']->getBookedCount());
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
+		self::assertSame(0, $this->reload($a)->getPaidTotal());
+	}
+
+	public function testCreditImportedAfterItsReturnIsNotBookedAutomatically(): void {
+		$this->mandate();
+		$a = $this->invoice('100');
+		$e2e = $this->collect($a)['e2e'];
+		$bank = Server::get(BankImportService::class);
+		$bank->import(self::USER, $this->companyId, 'new.xml', self::statement(['2026-12-12', '120.00', 'DBIT', $e2e, 'RUECKLASTSCHRIFT']));
+		$bank->import(self::USER, $this->companyId, 'old.xml', self::statement(['2026-12-10', '120.00', 'CRDT', $e2e, 'Rechnung ' . $a->getNumber()]));
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
+		$open = $bank->entries(self::USER, $this->companyId, 'open');
+		self::assertCount(1, $open);
+		self::assertSame('2026-12-12', $open[0]['returnedOn'], 'the user sees why');
+
+		// The customer pays by transfer after the return: booked as usual
+		$bank->import(self::USER, $this->companyId, 'later.xml', self::statement(['2026-12-15', '120.00', 'CRDT', 'NOTPROVIDED', 'Beispiel GmbH ' . $a->getNumber()]));
+		self::assertCount(1, $bank->entries(self::USER, $this->companyId, 'open'), 'only the old credit is left');
+		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+	}
+
 	public function testBookAsPaidLeavesReturnedInvoicesOpen(): void {
 		$this->mandate();
 		$first = $this->invoice('10');
@@ -534,25 +589,62 @@ final class DirectDebitServiceTest extends TestCase {
 		self::assertSame('paid', $this->reload($b)->getPaymentStatus());
 	}
 
-	/** @return array{id: int, e2e: string} */
-	private function collect(Document ...$documents): array {
-		$run = $this->debits->create(self::USER, $this->companyId, [
-			'documentIds' => array_map(static fn (Document $d) => $d->getId(), $documents), 'collectionDate' => self::businessDay(3),
-		]);
-		return ['id' => (int)$run['id'], 'e2e' => $run['items'][0]['endToEndId']];
+	public function testOutgoingPaymentsThatNameAnInvoiceAreNoReturns(): void {
+		$this->mandate();
+		$a = $this->invoice('100');
+		$run = $this->collect($a);
+		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$bank = Server::get(BankImportService::class);
+		$number = $a->getNumber();
+		$result = $bank->import(self::USER, $this->companyId, 'a.xml', self::statement(
+			['2026-12-14', '120.00', 'DBIT', 'NOTPROVIDED', "Gutschrift zu $number"],
+			['2026-12-14', '120.00', 'DBIT', 'NOTPROVIDED', "HI TECH GmbH $number"],
+			['2026-12-14', '2500.00', 'DBIT', 'NOTPROVIDED', "Ruecklastschrift $number"],
+		));
+		self::assertSame(0, $result['import']->getBookedCount());
+		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+
+		// A return without EndToEndId is recognised by its reason code
+		$result = $bank->import(self::USER, $this->companyId, 'b.xml', self::statement(['2026-12-15', '123.50', 'DBIT', 'NOTPROVIDED', "Retoure $number MD06"]));
+		self::assertSame(1, $result['import']->getBookedCount());
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
 	}
 
-	/** CAMT statement with several entries [date, amount, CRDT|DBIT, EndToEndId, text], in this order. */
-	private static function statement(array ...$rows): string {
-		$entries = '';
-		foreach ($rows as [$date, $amount, $sign, $e2e, $text]) {
-			$ref = substr(md5($date . $amount . $sign . $e2e . $text), 0, 12);
-			$entries .= "<Ntry><Amt Ccy=\"EUR\">$amount</Amt><CdtDbtInd>$sign</CdtDbtInd><Sts>BOOK</Sts><BookgDt><Dt>$date</Dt></BookgDt>"
-				. "<AcctSvcrRef>$ref</AcctSvcrRef><BkTxCd/><NtryDtls><TxDtls><Refs><EndToEndId>$e2e</EndToEndId></Refs>"
-				. "<RmtInf><Ustrd>$text</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>";
-		}
-		return '<?xml version="1.0"?><Document xmlns="urn:iso:std:iso:20022:tech:xsd:camt.053.001.02"><BkToCstmrStmt>'
-			. '<GrpHdr><MsgId>1</MsgId><CreDtTm>2026-12-09T00:00:00</CreDtTm></GrpHdr><Stmt><Id>1</Id>'
-			. '<Acct><Id><IBAN>AT611904300234573201</IBAN></Id></Acct>' . $entries . '</Stmt></BkToCstmrStmt></Document>';
+	public function testReturnDebitIsBookedByHandAndUndone(): void {
+		$this->mandate();
+		$a = $this->invoice('100');
+		$b = $this->invoice('50');
+		$run = $this->collect($a, $b); // one collection for both, EndToEndId "<number>+1"
+		$this->debits->markPaid(self::USER, $this->companyId, $run['id'], []);
+		$bank = Server::get(BankImportService::class);
+		$bank->import(self::USER, $this->companyId, 'a.xml', self::statement(
+			['2026-12-14', '183.50', 'DBIT', 'NOTPROVIDED', 'Rechnungen ' . $a->getNumber() . ', ' . $b->getNumber()],
+			['2026-12-14', '2500.00', 'DBIT', 'NOTPROVIDED', 'Lieferant ' . $a->getNumber()],
+		));
+		$open = array_column($bank->entries(self::USER, $this->companyId, 'open'), null, 'amount');
+		self::assertNull($open[-250000]['returnOf']);
+		self::assertSame([$a->getNumber(), $b->getNumber()], array_column($open[-18350]['returnOf']['documents'], 'number'));
+		self::assertSame(350, $open[-18350]['returnOf']['fee']);
+
+		$entry = $bank->bookReturnDebit(self::USER, $this->companyId, $open[-18350]['id']);
+		self::assertSame('booked', $entry->getStatus());
+		self::assertSame(self::USER, $entry->getResolvedBy());
+		self::assertSame('open', $this->reload($a)->getPaymentStatus());
+		self::assertSame('open', $this->reload($b)->getPaymentStatus());
+		self::assertNull($this->debits->candidates(self::USER, $this->companyId, null)['items'][0]['blockedReason'], 'can be collected again');
+
+		$bank->reopen(self::USER, $this->companyId, $open[-18350]['id']);
+		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
+		self::assertNull($this->debits->runs(self::USER, $this->companyId)[0]['items'][0]['returnedOn']);
+		self::assertSame([], Server::get(ExpenseService::class)->search(self::USER, $this->companyId));
+
+		$this->expectException(FinalizationException::class);
+		$bank->bookReturnDebit(self::USER, $this->companyId, $open[-250000]['id']);
+	}
+
+	public function testInvoicesToBePaidByTransferAreNotCollected(): void {
+		$this->mandate();
+		$this->expectException(ValidationException::class);
+		$this->collect($this->invoice('10', 'transfer'));
 	}
 }
