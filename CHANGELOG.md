@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
+
 ## [0.11.0] - 2026-12-24
 
 ### Added

@@ -57,14 +57,23 @@ class AuditAnchorService {
 	}
 
 	/**
-	 * Checks the chain and every anchor file.
+	 * Checks the chain and every anchor file. The chain is in the database, so
+	 * it is also checked when the archive cannot be reached, for example
+	 * because its user was deleted; archiveError then says why.
 	 *
-	 * @return array{brokenEntry: ?int, anchors: int, mismatches: list<string>}
+	 * @return array{brokenEntry: ?int, anchors: int, mismatches: list<string>, archiveError: ?string}
 	 */
 	public function verify(int $companyId): array {
 		$mismatches = [];
 		$count = 0;
-		foreach ($this->anchorFiles($companyId) as $file) {
+		$files = [];
+		$archiveError = null;
+		try {
+			$files = $this->anchorFiles($companyId);
+		} catch (\Throwable $e) {
+			$archiveError = $e->getMessage() ?: $e::class;
+		}
+		foreach ($files as $file) {
 			$count++;
 			$data = json_decode($file->getContent(), true);
 			if (!is_array($data) || !isset($data['entry_id'], $data['hash'])) {
@@ -78,7 +87,7 @@ class AuditAnchorService {
 				$mismatches[] = sprintf('%s: hash of entry %d differs', $file->getName(), $data['entry_id']);
 			}
 		}
-		return ['brokenEntry' => $this->audit->verify($companyId), 'anchors' => $count, 'mismatches' => $mismatches];
+		return ['brokenEntry' => $this->audit->verify($companyId), 'anchors' => $count, 'mismatches' => $mismatches, 'archiveError' => $archiveError];
 	}
 
 	private function lastAnchoredId(int $companyId): int {

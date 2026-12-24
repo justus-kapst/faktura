@@ -89,7 +89,9 @@ therefore writes the id and hash of the latest entry to
 `<archive>/Audit/<year>/audit-<date>-<id>.json`. These files live outside the
 database, are synced to the clients and versioned by Nextcloud.
 `occ faktura:audit:verify` checks the chain and compares every anchor file
-with the database.
+with the database. If the archive cannot be reached, for example because its
+user was deleted, the chain is still checked and the command reports the
+missing comparison as an error.
 
 ## PDF and e-invoice export
 
