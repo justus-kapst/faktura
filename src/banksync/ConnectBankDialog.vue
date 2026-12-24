@@ -4,7 +4,7 @@
 -->
 
 <template>
-	<AppDialog :name="t('faktura', 'Connect a bank')" @update:open="(open) => !open && $emit('close')">
+	<AppDialog :name="t('faktura', 'Connect a bank')" :input="!!institution && !busy" @update:open="(open) => !open && $emit('close')">
 		<p class="fk-dialog__intro">
 			{{ t('faktura', 'You log in at your bank and confirm which accounts Faktura may read. Afterwards the bank sends you back here.') }}
 		</p>
@@ -42,7 +42,11 @@
 					{{ t('faktura', 'Enable Banking marks this bank as beta.') }}
 				</template>
 			</p>
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 		</div>
 		<template #actions>
 			<NcButton variant="tertiary" @click="$emit('close')">
@@ -63,6 +67,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
+import { vReveal } from '../reveal.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },

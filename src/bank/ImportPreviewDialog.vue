@@ -6,6 +6,7 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Check import')"
+		:input="included"
 		size="large"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">

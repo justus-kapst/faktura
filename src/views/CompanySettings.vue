@@ -23,7 +23,11 @@
 		</nav>
 		<template v-if="isNew || activeTab === 'company'">
 			<NcNoteCard v-if="!isNew && !canEdit" type="info" :text="t('faktura', 'Only owners can change the company settings.')" />
-			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
+			<NcNoteCard
+				v-if="message"
+				v-reveal="message"
+				:type="message.type"
+				:text="message.text" />
 			<form @submit.prevent="save">
 				<fieldset :disabled="!canEdit || saving">
 					<EntityForm v-model="form" :fields="fields" :errors="errors" />
@@ -58,7 +62,7 @@
 </template>
 
 <script setup>
-import { t } from '@nextcloud/l10n'
+import { getCanonicalLocale, t } from '@nextcloud/l10n'
 import { computed, ref, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -74,6 +78,7 @@ import DocumentSettings from './DocumentSettings.vue'
 import MemberSettings from './MemberSettings.vue'
 import { api, errorText } from '../api.js'
 import { companyFields } from '../fields.js'
+import { vReveal } from '../reveal.js'
 import { selectCompany, upsertCompany } from '../store.js'
 
 const props = defineProps({
@@ -110,7 +115,7 @@ const taxChange = computed(() => !isNew.value && ['smallBusiness', 'vatCashBasis
 const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 
 watch(() => props.company, (company) => {
-	form.value = company ? { ...company } : { countryCode: 'AT', currency: 'EUR', smallBusiness: false, cashBook: true }
+	form.value = company ? { ...company } : { countryCode: /^de$|-DE$/.test(getCanonicalLocale()) ? 'DE' : 'AT', currency: 'EUR', smallBusiness: false, cashBook: true }
 	errors.value = {}
 	message.value = null
 }, { immediate: true })

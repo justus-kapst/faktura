@@ -5,8 +5,11 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ExpenseEditor from './ExpenseEditor.vue'
 import { api, ApiError } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { localToday } from '../documents.js'
+import { canLeave } from '../store.js'
 
+vi.mock('../confirm.js', () => ({ confirmAction: vi.fn() }))
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: { expenses: { categories: vi.fn(() => Promise.resolve([])), create: vi.fn(), update: vi.fn(), get: vi.fn(), reverse: vi.fn(), fileUrl: () => '/file' }, vehicles: { list: vi.fn(() => Promise.resolve([])) } },
@@ -130,5 +133,118 @@ describe('ExpenseEditor', () => {
 			await click('Book')
 			expect(wrapper.find('.confirm').text().split('is in the future').length - 1).toBe(hints)
 		}
+	})
+
+	const amounts = () => wrapper.findAllComponents({ name: 'AmountField' }).map((a) => a.props('error'))
+
+	it('asks again when more was entered after it was left without saving', async () => {
+		const supplier = wrapper.find('.expense__wide input')
+		await supplier.setValue('Büro')
+		confirmAction.mockResolvedValueOnce(true)
+		expect(await canLeave()).toBe(true)
+		expect(await canLeave()).toBe(true)
+		expect(confirmAction).toHaveBeenCalledTimes(1)
+		await supplier.setValue('Büro AG')
+		confirmAction.mockResolvedValueOnce(false)
+		expect(await canLeave()).toBe(false)
+	})
+
+	it('ignores categories that arrive late for the previous company', async () => {
+		const answers = {}
+		api.expenses.categories.mockImplementation((id) => new Promise((resolve) => {
+			answers[id] = () => resolve([{ key: 'c' + id, label: 'Category ' + id }])
+		}))
+		await wrapper.setProps({ companyId: 2 })
+		await wrapper.setProps({ companyId: 3 })
+		answers[3]()
+		answers[2]()
+		await flushPromises()
+		expect(wrapper.vm.$.setupState.categories.map((c) => c.key)).toEqual(['c3'])
+		api.expenses.categories.mockResolvedValue([])
+	})
+
+	it('can be left without a question while nothing was entered', async () => {
+		expect(await canLeave()).toBe(true)
+		expect(confirmAction).not.toHaveBeenCalled()
+	})
+
+	it('does not drop a line that has a text but no amount', async () => {
+		await wrapper.find('.eline__description input').setValue('Papier')
+		await click('Save draft')
+		expect(api.expenses.create).not.toHaveBeenCalled()
+		expect(amounts()).toEqual(['Required'])
+		expect(wrapper.text()).toContain('Please check the highlighted fields.')
+	})
+
+	it('marks the wrong line although a blank one is above it', async () => {
+		await click('Line')
+		await wrapper.findAll('.eline__amount input')[1].setValue('5')
+		api.expenses.create.mockRejectedValue(new ApiError('Validation failed', 422, 'validation', { 'lines.0.amount': 'Invalid value' }))
+		await click('Save draft')
+		expect(amounts()).toEqual(['', 'Invalid value'])
+		expect(api.expenses.create.mock.lastCall[1].lines).toHaveLength(1)
+	})
+
+	it('shows no form when the expense could not be loaded', async () => {
+		wrapper.unmount()
+		api.expenses.get.mockRejectedValueOnce(new ApiError('No connection', 0))
+		wrapper = mount(ExpenseEditor, { props: { companyId: 1, id: 7 } })
+		await flushPromises()
+		expect(wrapper.text()).toContain('The server could')
+		expect(wrapper.find('.expense').exists()).toBe(false)
+		expect(wrapper.findAll('button').map((b) => b.text())).not.toContain('Save draft')
+		expect(await canLeave()).toBe(true)
+	})
+
+	it('waits for a save under way before it is left, and creates the expense only once', async () => {
+		let answer
+		const running = (method) => method.mockReturnValueOnce(new Promise((resolve, reject) => {
+			answer = { resolve, reject }
+		}))
+		await wrapper.find('.expense__wide input').setValue('Büro AG')
+		// Refused: now something would be lost
+		running(api.expenses.create)
+		await click('Save draft')
+		confirmAction.mockResolvedValueOnce(false)
+		let left = canLeave()
+		await flushPromises()
+		expect(confirmAction).not.toHaveBeenCalled()
+		answer.reject(new ApiError('No connection', 0))
+		expect(await left).toBe(false)
+		expect(confirmAction).toHaveBeenCalledTimes(1)
+
+		// Saved: the chosen view is shown, not the new expense
+		running(api.expenses.create)
+		await click('Save draft')
+		left = canLeave()
+		await flushPromises()
+		const saved = { expense: { id: 7, status: 'draft', supplierName: 'Büro AG' }, lines: [], fileName: null }
+		answer.resolve(saved)
+		expect(await left).toBe(true)
+		expect(wrapper.emitted('open')).toBeUndefined()
+		expect(confirmAction).toHaveBeenCalledTimes(1)
+
+		// Still here after all: the same expense is changed
+		api.expenses.update.mockResolvedValue(saved)
+		await click('Save draft')
+		expect(api.expenses.create).toHaveBeenCalledTimes(2)
+		expect(api.expenses.update.mock.lastCall.slice(0, 2)).toEqual([1, 7])
+		expect(wrapper.emitted('open')).toEqual([[7]])
+	})
+
+	it('locks the form while it is saved and asks nothing afterwards', async () => {
+		let answer
+		api.expenses.create.mockReturnValue(new Promise((resolve) => {
+			answer = resolve
+		}))
+		await wrapper.find('.expense__wide input').setValue('Büro AG')
+		await click('Save draft')
+		expect(wrapper.find('.expense').attributes('inert')).toBeDefined()
+		answer({ expense: { id: 7, status: 'draft', supplierName: 'Büro AG' }, lines: [], fileName: null })
+		await flushPromises()
+		expect(wrapper.find('.expense').attributes('inert')).toBeUndefined()
+		expect(wrapper.emitted('open')).toEqual([[7]])
+		expect(await canLeave()).toBe(true)
+		expect(confirmAction).not.toHaveBeenCalled()
 	})
 })

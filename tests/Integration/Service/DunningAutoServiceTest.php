@@ -499,7 +499,7 @@ final class DunningAutoServiceTest extends TestCase {
 		}
 		// Without the field the limit stays as it is
 		self::assertSame('10.5', $this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels']])['smallRest']);
-		foreach (['', '-1', '100.01', '1.005', 'x'] as $wrong) {
+		foreach (['', '-1', '100.01', '1.005', '1.500', 'x'] as $wrong) {
 			try {
 				$this->dunning->updateSettings(self::USER, $this->companyId, ['levels' => $settings['levels'], 'smallRest' => $wrong]);
 				self::fail('Accepted ' . $wrong);

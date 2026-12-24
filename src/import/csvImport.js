@@ -9,6 +9,7 @@
 
 import { t } from '@nextcloud/l10n'
 import { countryOptions } from '../fields.js'
+import { inputDecimal } from '../format.js'
 
 /**
  * Text of a file. Excel on Windows saves CSV files in the old Western
@@ -168,7 +169,7 @@ export function countryCode(value, fallback) {
 
 /**
  * Decimal separator of a column of numbers. "1.500" alone groups thousands,
- * "0,125" and "12,5" do not.
+ * "0,125" and "12,5" do not, nor does "1,125" where the comma separates decimals.
  *
  * @param {string[]} values cells of the column
  * @return {string} "," or "."
@@ -191,6 +192,9 @@ export function decimalSeparator(values) {
 	}
 	// Only whole thousands, or no separators at all
 	const grouped = values.find((v) => /\d[.,]\d{3}(?!\d)/.test(v))
+	if (grouped?.includes(',') && inputDecimal('1.5') === '1,5') {
+		return ','
+	}
 	return grouped?.includes('.') ? ',' : '.'
 }
 

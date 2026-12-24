@@ -85,7 +85,7 @@
 					</NcButton>
 				</div>
 			</NcNoteCard>
-			<NcNoteCard v-if="message" :type="message.type">
+			<NcNoteCard v-if="message" v-reveal="message.background ? null : message" :type="message.type">
 				<p>{{ message.text }}</p>
 				<div v-if="message.fix" class="editor__fix">
 					<NcButton v-if="message.fix.company" @click="fixCompany">
@@ -542,6 +542,8 @@
 		<ConfirmDialog
 			v-if="downPayment"
 			:name="t('faktura', 'Create down payment invoice')"
+			:input="downPayment.percent"
+			:busy="busy"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { downPayment = null } },
 				{ label: t('faktura', 'Create draft'), variant: 'primary', disabled: busy, callback: () => { createDownPayment(); return false } },
@@ -629,6 +631,7 @@ import { customerFields, customerPreview } from '../fields.js'
 import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPreset } from '../format.js'
 import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
 import { frequencyLabel, modeLabel, warnSkipped } from '../recurring.js'
+import { vReveal } from '../reveal.js'
 import { currentCompany, isViewer, returnTo, setLeaveGuard } from '../store.js'
 
 const props = defineProps({
@@ -1044,6 +1047,8 @@ let saveError = ''
  * @return {Promise<boolean>} saved
  */
 function save(quiet = false, background = false) {
+	// An autosave still waiting would take the message away again
+	clearTimeout(autosaveTimer)
 	inFlight = inFlight.then(() => persist(quiet, background))
 	return inFlight
 }
@@ -1127,10 +1132,11 @@ async function persist(quiet, background) {
 		if (errors.value.buyerReference || errors.value.discountPercent || errors.value.discountDays) {
 			showMore.value = true
 		}
-		// A background save only marks the fields; the banner is for everything the user waits for
+		// A background save only marks the fields; the banner is for everything the user waits for.
+		// Nor does it scroll to its message while the user is typing
 		message.value = background && fieldErrors
 			? null
-			: { type: 'error', text: saveError }
+			: { type: 'error', text: saveError, background }
 		return false
 	} finally {
 		saving.value = false
@@ -1458,6 +1464,8 @@ async function createDownPayment() {
 	try {
 		const created = await api.documents.downPayment(props.companyId, props.id, sendDecimal(downPayment.value.percent))
 		downPayment.value = null
+		// The closed dialog must not ask about its input any more
+		await nextTick()
 		emit('open', created.id, created.type)
 	} catch (e) {
 		if (downPayment.value) {

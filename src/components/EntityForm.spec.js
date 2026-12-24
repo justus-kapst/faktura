@@ -24,6 +24,14 @@ describe('EntityForm', () => {
 		await wrapper.findAll('input')[1].setValue('ATU12345678')
 		expect(wrapper.emitted('update:modelValue').at(-1)[0]).toEqual({ name: 'A', vatId: 'ATU12345678' })
 	})
+
+	it('keeps both changes when two fields change at once', () => {
+		const wrapper = mount(EntityForm, { props: { fields, modelValue: {} } })
+		const [name, vatId] = wrapper.findAll('input')
+		name.setValue('B')
+		vatId.setValue('ATU12345678')
+		expect(wrapper.emitted('update:modelValue').at(-1)[0]).toEqual({ name: 'B', vatId: 'ATU12345678' })
+	})
 })
 
 describe('EntityForm hints', () => {

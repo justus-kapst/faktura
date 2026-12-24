@@ -6,6 +6,8 @@
 <template>
 	<AppDialog
 		:name="profile ? t('faktura', 'Edit schedule') : t('faktura', 'Set up recurring invoice')"
+		:input="form"
+		:busy="busy"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
@@ -13,7 +15,11 @@
 			<p v-if="!profile" class="fk-dialog__intro">
 				{{ t('faktura', 'The items and texts of this document are copied into a template. You can change the template at any time; invoices already created stay as they are.') }}
 			</p>
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 			<NcSelect
 				v-model="frequency"
 				:inputLabel="t('faktura', 'Frequency')"
@@ -65,6 +71,7 @@ import AppDialog from '../components/AppDialog.vue'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText } from '../api.js'
 import { frequencyOptions, modeOptions, warnSkipped } from '../recurring.js'
+import { vReveal } from '../reveal.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -132,7 +139,7 @@ async function save() {
 		emit('saved', warnSkipped(saved))
 	} catch (e) {
 		fields.value = e.fields ?? {}
-		error.value = Object.keys(fields.value).length ? '' : errorText(e)
+		error.value = Object.keys(fields.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
 	} finally {
 		busy.value = false
 	}

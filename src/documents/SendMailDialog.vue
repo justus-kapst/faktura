@@ -6,13 +6,15 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Send by e-mail')"
+		:input="form"
+		:busy="busy"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<NcLoadingIcon v-if="!form" :size="32" />
 		<form v-else class="send-mail" @submit.prevent="send">
 			<MailServerNote :status="form.mailServer" />
-			<NcNoteCard v-if="error" type="error">
+			<NcNoteCard v-if="error" v-reveal="error" type="error">
 				<p>{{ error }}</p>
 				<p v-if="errorCode === 'mail_not_configured' && form.mailServer?.settingsUrl">
 					<a
@@ -76,6 +78,7 @@ import AppDialog from '../components/AppDialog.vue'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { mailBlocked } from '../mail.js'
+import { vReveal } from '../reveal.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },

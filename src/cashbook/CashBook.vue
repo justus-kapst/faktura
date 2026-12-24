@@ -315,6 +315,8 @@
 		<ConfirmDialog
 			v-if="reversing"
 			:name="t('faktura', 'Reverse {number}?', { number: reversing.entry.number })"
+			:input="[reversing.reason, reversing.date]"
+			:busy="busy"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { reversing = null } },
 				{ label: t('faktura', 'Reverse'), variant: 'primary', disabled: busy, callback: reverse },
@@ -348,7 +350,11 @@
 				:error="!!reversing.errors.date"
 				:helperText="reversing.errors.date ? t('faktura', reversing.errors.date) : ''" />
 			<NcNoteCard v-if="periodWarning(reversing.entry, reversing.date)" type="warning" :text="periodWarning(reversing.entry, reversing.date)" />
-			<NcNoteCard v-if="reversing.message" type="error" :text="reversing.message" />
+			<NcNoteCard
+				v-if="reversing.message"
+				v-reveal="reversing.message"
+				type="error"
+				:text="reversing.message" />
 		</ConfirmDialog>
 	</div>
 </template>
@@ -374,6 +380,7 @@ import CashEntryDialog from './CashEntryDialog.vue'
 import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
+import { vReveal } from '../reveal.js'
 import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
 import { CORRECTABLE, countResult, filterEntries, monthEnd, monthLabel, periodWarning, proposedDate, typeLabel } from './cashBook.js'
 

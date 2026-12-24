@@ -26,8 +26,10 @@
 			v-for="(line, i) in lines"
 			:key="line.key"
 			class="linegrid__row linegrid__line"
-			:class="{ 'linegrid__line--drop': dropIndex === i && dragIndex !== i }"
+			:class="{ 'linegrid__line--drop': dropIndex === i && dragIndex !== i, 'linegrid__line--open': openLine === line.key }"
 			:data-index="i"
+			@focusin="setFocused(line.key)"
+			@focusout="setFocused(null)"
 			@keydown="onKeydown($event, i)"
 			@dragover.prevent="dropIndex = i"
 			@drop.prevent="drop(i)">
@@ -135,6 +137,9 @@
 					<NcIconSvgWrapper :path="mdiClose" :size="18" />
 				</template>
 			</NcButton>
+			<p v-if="lineErrors(i)" class="linegrid__error" role="status">
+				{{ lineErrors(i) }}
+			</p>
 		</div>
 
 		<div v-if="editable" class="linegrid__add">
@@ -166,7 +171,7 @@
 <script setup>
 import { mdiClose, mdiPlus } from '@mdi/js'
 import { t } from '@nextcloud/l10n'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
@@ -212,6 +217,55 @@ const columns = computed(() => [
 ].filter(Boolean).join(' '))
 
 let keySeq = 1e6
+
+/** Line that shows its empty details, the one with the focus */
+const openLine = ref(null)
+let focusedLine = null
+let mouseDown = false
+
+/**
+ * The details open and close only once the mouse button is up and the click is
+ * through. Else what is below moves away under the pointer and the click is lost.
+ *
+ * @param {number|null} key line that got the focus, null if a line lost it
+ */
+function setFocused(key) {
+	focusedLine = key
+	if (!mouseDown) {
+		openLine.value = key
+	}
+}
+
+/** */
+function onMouseDown() {
+	mouseDown = true
+}
+
+/** The click follows directly after "mouseup" */
+function onMouseUp() {
+	setTimeout(() => {
+		mouseDown = false
+		openLine.value = focusedLine
+	})
+}
+
+// Touching the screen gives the same events. Dragging a line ends without "mouseup"
+onMounted(() => {
+	window.addEventListener('mousedown', onMouseDown, true)
+	window.addEventListener('mouseup', onMouseUp, true)
+	window.addEventListener('dragend', onMouseUp, true)
+})
+onBeforeUnmount(() => {
+	window.removeEventListener('mousedown', onMouseDown, true)
+	window.removeEventListener('mouseup', onMouseUp, true)
+	window.removeEventListener('dragend', onMouseUp, true)
+})
+
+/** @param {number} i line index */
+function lineErrors(i) {
+	const texts = Object.entries(props.errors).filter(([field]) => field.startsWith(`lines.${i}.`)).map(([, text]) => t('faktura', text))
+	return [...new Set(texts)].join(' ')
+}
 
 /** @param {object} line editor line */
 function lineAmount(line) {
@@ -464,7 +518,7 @@ defineExpose({ add })
 }
 
 /* Empty details only take room while the line is being edited */
-.linegrid__line:not(:focus-within) .linegrid__details:placeholder-shown {
+.linegrid__line:not(.linegrid__line--open) .linegrid__details:placeholder-shown {
 	display: none;
 }
 
@@ -503,6 +557,12 @@ defineExpose({ add })
 .linegrid__head > .num,
 .num {
 	text-align: end;
+}
+
+.linegrid__error {
+	grid-column: 1 / -1;
+	padding-inline: 9px;
+	color: var(--color-text-error, var(--color-error));
 }
 
 .linegrid__remove {
@@ -550,6 +610,10 @@ defineExpose({ add })
 
 	.linegrid__remove {
 		grid-area: 1 / -2;
+	}
+
+	.linegrid__error {
+		grid-row: 3;
 	}
 }
 

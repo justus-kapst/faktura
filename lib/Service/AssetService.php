@@ -277,11 +277,7 @@ class AssetService {
 			$v->addError('disposedOn', 'Before it was put into service');
 		}
 
-		$cost = $v->decimalE6('cost', true);
-		if ($cost !== null && $cost % 10000 !== 0) {
-			$v->addError('cost', 'At most 2 decimal places');
-		}
-		$a->setCost(intdiv((int)$cost, 10000));
+		$a->setCost($v->cents('cost', 1));
 		$method = (string)$v->oneOf('method', Depreciation::METHODS, Depreciation::LINEAR);
 		$a->setMethod($method);
 		$life = $v->int('usefulLifeYears', 0, 100) ?? 0;

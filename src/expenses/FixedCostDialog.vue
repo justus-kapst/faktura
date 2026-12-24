@@ -6,11 +6,17 @@
 <template>
 	<AppDialog
 		:name="fixedCost?.id ? t('faktura', 'Edit fixed cost') : t('faktura', 'New fixed cost')"
+		:input="form"
+		:busy="saving"
 		size="large"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<form class="fc-dialog" @submit.prevent="save">
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 
 			<section>
 				<h3>{{ t('faktura', 'Supplier') }}</h3>
@@ -174,7 +180,8 @@
 							v-model="form.noticeValue"
 							:label="t('faktura', 'Notice period')"
 							inputmode="numeric"
-							:error="!!fields.noticeValue" />
+							:error="!!fields.noticeValue"
+							:helperText="fields.noticeValue ? t('faktura', fields.noticeValue) : ''" />
 						<NcSelect
 							v-model="noticeUnit"
 							:inputLabel="t('faktura', 'Unit')"
@@ -187,7 +194,7 @@
 						:label="t('faktura', 'Extends automatically by (months)')"
 						inputmode="numeric"
 						:error="!!fields.renewalMonths"
-						:helperText="t('faktura', 'e.g. 12; empty = no automatic renewal')" />
+						:helperText="fields.renewalMonths ? t('faktura', fields.renewalMonths) : t('faktura', 'e.g. 12; empty = no automatic renewal')" />
 				</div>
 				<p v-if="cancelBy" class="fc-dialog__hint">
 					{{ t('faktura', 'Cancel by {date} at the latest. Faktura reminds you 30 and 7 days before.', { date: formatDate(cancelBy) }) }}
@@ -205,7 +212,7 @@
 <script setup>
 import { mdiClose } from '@mdi/js'
 import { t } from '@nextcloud/l10n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -224,6 +231,7 @@ import { amountErrors, emptyExpenseLine, isForeignRate, noInputTaxLaw, noInputTa
 import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } from '../fixedCosts.js'
 import { parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
 import { frequencyOptions, warnSkipped } from '../recurring.js'
+import { vReveal } from '../reveal.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
@@ -247,6 +255,7 @@ const paymentMethods = paymentMethodOptions()
 const form = ref(fixedCostInput(props.fixedCost, props.vatRate))
 const categories = ref([])
 const busy = ref(false)
+const saving = ref(false)
 const error = ref('')
 const fields = ref({})
 
@@ -297,18 +306,27 @@ const buttons = computed(() => [
 /** Creates or updates the fixed cost. */
 async function save() {
 	const f = form.value
-	fields.value = amountErrors(f.lines, true)
 	error.value = ''
+	// The same message once more counts as a new one and is scrolled to
+	await nextTick()
+	fields.value = amountErrors(f.lines, true)
+	for (const key of ['noticeValue', 'renewalMonths']) {
+		// "3 months" would arrive at the server as no notice period at all
+		if (!/^\d*$/.test(String(f[key] ?? '').trim())) {
+			fields.value[key] = 'Please enter a whole number.'
+		}
+	}
 	if (Object.keys(fields.value).length > 0) {
 		error.value = t('faktura', 'Please check the highlighted fields.')
 		return
 	}
 	busy.value = true
+	saving.value = true
 	const data = {
 		...f,
 		variableAmount: f.variableAmount && f.lines.length === 1,
-		noticeValue: f.noticeValue === '' || f.noticeValue === null ? null : Number(f.noticeValue),
-		renewalMonths: f.renewalMonths === '' || f.renewalMonths === null ? null : Number(f.renewalMonths),
+		noticeValue: String(f.noticeValue ?? '').trim() === '' ? null : Number(f.noticeValue),
+		renewalMonths: String(f.renewalMonths ?? '').trim() === '' ? null : Number(f.renewalMonths),
 		lines: f.lines.map((l) => ({
 			...l,
 			amount: parseAmount(l.amount),
@@ -331,6 +349,7 @@ async function save() {
 		error.value = Object.keys(fields.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
 	} finally {
 		busy.value = false
+		saving.value = false
 	}
 }
 </script>

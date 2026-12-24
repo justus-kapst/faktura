@@ -68,7 +68,7 @@ export function usualVatRate(options) {
  */
 export function isForeignRate(rate, options) {
 	const known = options?.knownVatRates ?? []
-	const value = Number(String(rate || '0').replace(',', '.'))
+	const value = Number(String(rate || '0').replace(/[,٫]/, '.'))
 	return known.length > 0 && value !== 0 && !known.some((r) => Number(r) === value)
 }
 
