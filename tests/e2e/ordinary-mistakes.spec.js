@@ -413,6 +413,46 @@ test('changing the month while the page refreshes itself does not leave it loadi
 	await expect(page.getByText('Endbestand', { exact: true })).toBeVisible()
 })
 
+test('vehicle costs ask for the licence plate; a new one is added by typing', async ({ page }) => {
+	await page.goto(app + '#/cash-book')
+	await page.getByRole('button', { name: 'Geld raus' }).click()
+	const buy = dialog(page, 'Geld raus')
+	const plate = buy.getByRole('combobox', { name: 'Fahrzeug (Kennzeichen)' })
+	const category = async (name) => {
+		await buy.getByRole('combobox', { name: 'Kategorie' }).click()
+		await page.getByRole('option', { name }).click()
+	}
+	await buy.getByRole('textbox', { name: 'Geschäft oder Lieferant' }).fill('Tankstelle')
+	await category(/^Büro/)
+	await expect(plate).toHaveCount(0)
+	await category(/^Kfz/)
+	await expect(buy.getByText('Ohne Fahrzeug lassen sich die Kosten später nicht zuordnen')).toBeVisible()
+	await plate.click()
+	await plate.pressSequentially('w-ab 12')
+	await page.getByRole('option', { name: 'Fahrzeug „w-ab 12“ anlegen' }).click()
+	await expect(buy.getByText('W-AB 12')).toBeVisible()
+	await expect(buy.getByText('Ohne Fahrzeug lassen sich')).toBeHidden()
+	await amountField(buy).fill('12')
+	await buy.getByRole('button', { name: 'Buchung erfassen' }).click()
+	await expect(buy).toBeHidden()
+	await expect(page.getByRole('row', { name: /Tankstelle, W-AB 12/ })).toBeVisible()
+
+	// The list: found however it is typed, the plate in use cannot change
+	await page.goto(app + '#/vehicles')
+	await page.getByRole('cell', { name: 'W-AB 12' }).click()
+	const edit = dialog(page, 'Fahrzeug bearbeiten')
+	await edit.getByRole('textbox', { name: 'Kennzeichen' }).fill('W-AB 13')
+	await edit.getByRole('button', { name: 'Speichern' }).click()
+	await expect(edit.getByText('Dieses Kennzeichen wird in Ausgaben verwendet')).toBeVisible()
+	await edit.getByRole('textbox', { name: 'Kennzeichen' }).fill('W-AB 12')
+	await edit.getByRole('textbox', { name: 'Name' }).fill('Crafter')
+	await edit.getByRole('button', { name: 'Speichern' }).click()
+	await expect(edit).toBeHidden()
+
+	await page.goto(app + '#/cash-basis')
+	await expect(page.getByRole('row', { name: /W-AB 12.*Crafter/ })).toBeVisible()
+})
+
 test('money back from a shop is a refund, not income; totals per category', async ({ page }) => {
 	await openBook(page)
 	await page.getByRole('button', { name: 'Geld rein' }).click()

@@ -75,7 +75,7 @@ Fixed assets above the low-value threshold go into the asset register
 ## Vehicles (Master data → Vehicles)
 
 A cost can name the vehicle it belongs to: on the lines of expenses and fixed
-costs. The licence plate is chosen from the
+costs and on purchases in the cash book. The licence plate is chosen from the
 list of vehicles, a new one is added by typing it. It is offered for vehicle
 costs, travel, leasing and insurance.
 
@@ -88,7 +88,7 @@ costs have none.
   hash. A plate in use can therefore neither be changed nor deleted, only
   archived.
 - "b ab123" finds "B-AB 123"; "BA-B 123" is another vehicle.
-- The plate is part of the booking text in the
+- The plate is part of the text in the cash book, of the booking text in the
   accounting export and a column in the CSV of the yearly summary. The yearly
   summary (also as PDF) adds up the costs per vehicle; depreciation is not
   included.
