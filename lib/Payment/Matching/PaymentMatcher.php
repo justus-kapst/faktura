@@ -33,6 +33,11 @@ use OCA\Faktura\Payment\Import\BankTransaction;
  * points; otherwise the user has to confirm (CONFIRM). Proposals below the
  * suggestion threshold are dropped.
  *
+ * A transaction that names a settled document (paid or corrected), also in
+ * short like "Rechnung 12", is only AUTO for the exact amount of an open
+ * document it names as well. The same goes for one that names another open
+ * document in short.
+ *
  * The matcher is a pure function of its inputs; booking the payment and
  * changing the document status is up to the caller.
  */
@@ -61,7 +66,7 @@ final class PaymentMatcher {
 	/**
 	 * @param list<OpenItem> $openItems
 	 */
-	public function match(BankTransaction $tx, array $openItems): MatchResult {
+	public function match(BankTransaction $tx, array $openItems, ?SettledItems $settled = null): MatchResult {
 		if ($tx->amount->isZero()) {
 			return new MatchResult($tx, MatchResult::NONE, []);
 		}
@@ -71,8 +76,10 @@ final class PaymentMatcher {
 
 		$payer = $tx->counterpartyName !== null ? self::nameParts($tx->counterpartyName) : null;
 
+		$short = SettledItems::shortNumbers($text) + SettledItems::shortNumbers((string)$tx->remittanceInfo);
 		$proposals = [];
 		$numberHits = [];
+		$named = [];
 		foreach ($openItems as $item) {
 			if ($item->expectsIncoming() !== $incoming || $item->openAmount->getCurrency() !== $paid->getCurrency()) {
 				continue;
@@ -106,7 +113,11 @@ final class PaymentMatcher {
 				$reasons[] = 'amount_over';
 			}
 
-			[$partyScore, $partyReasons] = $this->partyScore($tx, $payer, $item, $this->suggestThreshold - $score);
+			$isNamed = $short !== [] && self::places($item, $short) !== [];
+			[$partyScore, $partyReasons] = $this->partyScore($tx, $payer, $item, $isNamed ? 0 : $this->suggestThreshold - $score);
+			if ($isNamed && array_intersect(['iban', 'name'], $partyReasons) !== []) {
+				$named[] = $item;
+			}
 			$score += $partyScore;
 			$reasons = array_merge($reasons, $partyReasons);
 
@@ -129,10 +140,66 @@ final class PaymentMatcher {
 
 		usort($proposals, static fn (MatchProposal $a, MatchProposal $b) => $b->score <=> $a->score);
 
+		$settledHits = $settled === null ? [] : $this->settledHits($tx, $payer, $text, $short, $settled, $proposals[0] ?? null);
 		if ($proposals === []) {
-			return new MatchResult($tx, MatchResult::NONE, []);
+			return new MatchResult($tx, MatchResult::NONE, [], $settledHits, $settledHits !== []);
 		}
-		return new MatchResult($tx, $this->status($proposals), $proposals);
+		$namesOther = $settledHits !== [] || array_filter($named, static fn (OpenItem $i): bool => self::namedInstead($i, $proposals[0], $short)) !== [];
+		$status = $namesOther && !$proposals[0]->isNumberAndAmount() ? MatchResult::CONFIRM : $this->status($proposals);
+		return new MatchResult($tx, $status, $proposals, $settledHits, $namesOther);
+	}
+
+	/**
+	 * Settled documents whose number is in the text. The payer has to fit as
+	 * well if the number has no letters ("1001"), is given in short ("Rechnung
+	 * 12", unless the best proposal has it too), or if the money moves the
+	 * other way: suppliers have numbers like ours, but a refund names the invoice.
+	 *
+	 * @param array{0: string, 1: list<string>}|null $payer
+	 * @param array<string, true> $short
+	 * @return list<OpenItem>
+	 */
+	private function settledHits(BankTransaction $tx, ?array $payer, string $text, array $short, SettledItems $settled, ?MatchProposal $best): array {
+		$fits = fn (OpenItem $item): bool => array_intersect(['iban', 'name'], $this->partyScore($tx, $payer, $item, 0)[1]) !== [];
+		$hits = [];
+		foreach ($settled->near($text) as $item) {
+			$number = $this->numberMatch($item->documentNumber, $text);
+			$clear = $number === 'full' && preg_match('/\pL/u', $item->documentNumber) === 1 && $item->expectsIncoming() === $tx->isIncoming();
+			if ($clear || ($number !== null && $fits($item))) {
+				$hits[$item->documentId] = $item;
+			}
+		}
+		foreach ($settled->named($short) as $item) {
+			if (self::namedInstead($item, $best, $short) && $fits($item)) {
+				$hits[$item->documentId] = $item;
+			}
+		}
+		return array_values($hits);
+	}
+
+	/**
+	 * @param array<string, true> $short
+	 * @return array<int, string> numbers of the text by their place in the document number
+	 */
+	private static function places(OpenItem $item, array $short): array {
+		return array_intersect(SettledItems::shortForms($item->documentNumber), array_keys($short));
+	}
+
+	/**
+	 * Whether a number in short ("Rechnung 12") means this document rather
+	 * than the best proposal. If both have it, the proposal is as likely: this
+	 * year's invoice 12, not last year's. The place counts, 12 may also be the month.
+	 *
+	 * @param array<string, true> $short
+	 */
+	private static function namedInstead(OpenItem $item, ?MatchProposal $best, array $short): bool {
+		$own = self::places($item, $short);
+		foreach ($best?->allocations ?? [] as $allocation) {
+			if (array_diff_assoc($own, self::places($allocation->item, $short)) === []) {
+				return false;
+			}
+		}
+		return $own !== [];
 	}
 
 	/** @param non-empty-list<MatchProposal> $proposals */

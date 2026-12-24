@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - API and MCP: recording a payment takes an optional `requestId`. A request that is sent again after a timeout returns the first payment instead of recording it twice.
 - MCP: the payments of a document show which ones are in the cash book (to be reversed, not deleted) and whether more was paid than due.
 - Notifications when a recurring invoice could not be created, finalized or sent (for example because the customer's address is missing), when a fixed cost could not be processed, and when a receipt could not be imported.
+- Bank: if a payment names an invoice that is already paid or corrected, the bank view says so: the payment is recorded already, or the customer has paid twice. This also works for short numbers like "Rechnung 12" of the same customer.
+- Payments: a question appears before more than the open amount is recorded, and an invoice shows how much was paid too much. Before, 1,190.00 instead of 119.00 simply counted as paid.
+- Direct debits: the day the bank collects each invoice is shown before the file is created and in the list of files. It is later than the chosen day if the invoice announced a later one. Before, only the chosen day was shown.
 
 ### Changed
 - MCP: missing or unknown fields, values that are not allowed and invalid dates are refused with a message that names the field and lists what is allowed. Before, a misspelled field was ignored, so an invoice could get the wrong VAT rate, and a misspelled filter returned all documents or none.
@@ -27,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Company settings: switching "Small business" or cash-basis VAT shows that this also changes the reports and exports of earlier periods.
 - Accounting export: purchases without VAT from abroad or from subcontractors are listed as a warning, because the company may owe the VAT itself (reverse charge). "From abroad" means the country or the VAT ID entered for the supplier; without either Faktura cannot tell. Neither the file nor the VAT return shows this VAT. Before, nothing pointed it out.
 - Accounting export and VAT return: a payment that was deleted after the last export of the period is listed. Before, the tax advisor kept a payment that no longer existed in Faktura, and nobody was told.
+- Automatic reminders: a rest below 5.00 (cash discount taken too late, rounding, bank fees) is no longer reminded if the customer has paid more than that, except for down payment invoices, which have to be paid in full to be deducted. Before, reminders were sent even for 0.01.
+- Direct debits: "Book as paid" books the invoices the bank has collected by then. Those collected later stay open until the file is booked again. Before, all were booked at once, also with a date in the future. A file that is partly booked this way can no longer be cancelled.
 
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
@@ -49,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Accounting export with personal debtor accounts: after restoring a backup, older invoices and payments were booked on the collective account or on the account of another customer. If you have restored a backup, please export the periods since then again and compare them.
 - Accounting export: the download buttons led to an error page while the consultant or client number was missing. Now they are disabled and it says that the numbers have to be saved. The backup download is disabled as well while a backup is running.
 - Accounting export: the text says whether customers have debtor accounts of their own.
+- Bank: a second payment of an invoice that was already paid could be booked automatically on another invoice of the same customer with the same amount. Now it waits for review. The same goes for "Rechnung 12" if only invoice 13 has the amount.
+- Bank: importing a statement without anything new is no longer offered as "Import 0 transactions".
+- Return debits in the list of payments and the message for settings only owners may change are in German.
 
 ## [0.11.0] - 2026-12-24
 

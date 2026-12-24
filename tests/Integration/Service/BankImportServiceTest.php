@@ -16,6 +16,7 @@ use OCA\Faktura\Exception\MappingRequiredException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Export\Accounting\AccountingSettings;
 use OCA\Faktura\Export\Accounting\BookingCollector;
+use OCA\Faktura\Payment\Import\CamtParser;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BankAccountService;
 use OCA\Faktura\Service\BankImportService;
@@ -553,5 +554,32 @@ final class BankImportServiceTest extends TestCase {
 		sort($results);
 		self::assertSame(['bank_entry_status', 'booked'], $results);
 		self::assertSame(5000, $this->reload($a)->getPaidTotal());
+	}
+
+	/** Two invoices of the same amount; the customer pays the first one twice. */
+	public function testASecondPaymentOfAPaidInvoiceIsNotBookedOnAnotherOne(): void {
+		// The account of the customer is known from an earlier payment
+		$this->bank->import(self::USER, $this->companyId, '0.xml', self::camt(self::entry('60.00', $this->invoice('50')->getNumber(), 'R0')));
+		$paid = $this->invoice('100');
+		$other = $this->invoice('100');
+		$twice = [self::entry('120.00', 'Rechnung ' . $paid->getNumber(), 'R1'), self::entry('120.00', 'Rechnung ' . $paid->getNumber() . ' ', 'R2')];
+		// Both in one file: the invoice is settled by the first one
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(...$twice));
+		// By the daily fetch, which books by stricter rules
+		$account = Server::get(BankAccountService::class)->listActive($this->companyId)[0];
+		$this->bank->importSynced(self::USER, $this->companyId, 'sync', (new CamtParser())->parse(str_replace('<Dt>2026-12-08</Dt>', '<Dt>2026-12-09</Dt>', self::camt(self::entry('120.00', $paid->getNumber() . ' nochmals', 'R3')))), $account, true);
+
+		self::assertSame(['paid', 12000], [$this->reload($paid)->getPaymentStatus(), $this->reload($paid)->getPaidTotal()]);
+		self::assertSame('open', $this->reload($other)->getPaymentStatus());
+		$open = $this->bank->entries(self::USER, $this->companyId, 'open');
+		self::assertCount(2, $open);
+		foreach ($open as $entry) {
+			self::assertSame('confirm', $entry['matchStatus']);
+			self::assertSame([['documentId' => $paid->getId(), 'number' => $paid->getNumber()]], $entry['settled']);
+		}
+
+		// Without a number the amount and the known account are enough, as before
+		$this->bank->import(self::USER, $this->companyId, 'b.xml', str_replace('<Dt>2026-12-08</Dt>', '<Dt>2026-12-10</Dt>', self::camt(self::entry('120.00', 'Danke', 'R4'))));
+		self::assertSame('paid', $this->reload($other)->getPaymentStatus());
 	}
 }

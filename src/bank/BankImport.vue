@@ -134,6 +134,14 @@
 							<div v-if="entry.returnedOn" class="bank__muted">
 								{{ t('faktura', 'The direct debit of this invoice was returned on {date}. If this is the credit of that direct debit, ignore the transaction.', { date: formatDate(entry.returnedOn) }) }}
 							</div>
+							<div v-if="entry.settled?.length" class="bank__settled">
+								<a
+									v-for="d in entry.settled"
+									:key="d.documentId"
+									href="#"
+									@click.prevent="$emit('openDocument', d.documentId)">{{ d.number }}</a>
+								{{ t('faktura', 'has nothing left to pay. If this payment is recorded already (by hand or with a direct debit file), ignore it. Otherwise the customer may have paid twice: please check before you book it on another document.') }}
+							</div>
 							<template v-if="status === 'open' && entry.proposals.length">
 								<div v-for="(p, i) in entry.proposals.slice(0, expanded === entry.id ? 5 : 1)" :key="i" class="bank__proposal">
 									<span class="badge" :class="'badge--' + level(p.score)" :title="t('faktura', 'Confidence')">{{ p.score }} %</span>
@@ -725,6 +733,16 @@ function onBooked() {
 .num {
 	text-align: end;
 	white-space: nowrap;
+}
+
+.bank__settled {
+	margin-bottom: 4px;
+	padding: 4px 8px;
+	border-inline-start: 3px solid var(--color-warning);
+}
+
+.bank__settled a {
+	margin-inline-end: 4px;
 }
 
 .bank__in {

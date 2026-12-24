@@ -37,6 +37,7 @@ use OCA\Faktura\Service\DunningAutoService;
 use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\OpenItems;
+use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\IRootFolder;
 use OCP\IAppConfig;
@@ -460,5 +461,39 @@ final class DunningAutoServiceTest extends TestCase {
 		$open = Server::get(BankImportService::class)->entries(self::USER, $this->companyId, 'open');
 		self::assertCount(601, $open);
 		self::assertSame($old, $open[600]['id'], 'the oldest one can be reached too');
+	}
+
+	/** Cash discount, rounding or bank fees leave a rest that is not worth a reminder. */
+	public function testASmallRestIsNotRemindedAutomatically(): void {
+		$this->mode('send');
+		$rest = $this->invoice(40);
+		$unpaid = $this->invoice(40);
+		$payments = Server::get(PaymentService::class);
+		$payments->record($this->companyId, (int)$rest->getId(), $rest->getGrossTotal() - 1, date('Y-m-d'), 'transfer', null, null, self::USER);
+		$rows = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId');
+		self::assertSame(['small_rest', true, false], [$rows[$rest->getId()]['autoReason'], $rows[$rest->getId()]['smallRest'], $rows[$rest->getId()]['reminderDue']]);
+		// Corrected down to a small amount, but the customer has paid nothing
+		$corrected = $this->invoice(40);
+		$credit = $this->documents->create(self::USER, $this->companyId, [
+			'type' => 'credit_note', 'customerId' => $this->customerId, 'referencedDocumentId' => (int)$corrected->getId(),
+			'lines' => [['name' => 'Nachlass', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '98', 'vatRateKey' => 'standard']],
+		]);
+		$this->documents->finalize(self::USER, $this->companyId, (int)$credit->getId());
+		$row = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId')[$corrected->getId()];
+		self::assertSame([240, false, true], [$row['openAmount'], $row['smallRest'], $row['reminderDue']]);
+		self::assertSame([null, false, true], [$rows[$unpaid->getId()]['autoReason'], $rows[$unpaid->getId()]['smallRest'], $rows[$unpaid->getId()]['reminderDue']]);
+	}
+
+	/** Its rest matters: only a paid down payment is deducted from the final invoice. */
+	public function testASmallRestOfADownPaymentIsReminded(): void {
+		$this->mode('send');
+		$down = $this->invoice(40);
+		$mapper = Server::get(DocumentMapper::class);
+		$document = $mapper->findInCompany($this->companyId, (int)$down->getId());
+		$document->setPrepayment(true);
+		$mapper->update($document);
+		Server::get(PaymentService::class)->record($this->companyId, (int)$down->getId(), $down->getGrossTotal() - 1, date('Y-m-d'), 'transfer', null, null, self::USER);
+		$row = array_column($this->dunning->overdue(self::USER, $this->companyId), null, 'documentId')[$down->getId()];
+		self::assertSame([1, false, true], [$row['openAmount'], $row['smallRest'], $row['reminderDue']]);
 	}
 }

@@ -114,6 +114,12 @@ connection is fetched once a day) needs Nextcloud's background jobs set to
   3. no number, but exactly one open invoice with exactly this amount whose
      customer is the payer (IBAN known for the customer, or the same name).
 
+  If the text names an invoice or credit note that is paid or corrected already
+  (in full, or in short like "Rechnung 12" if the payer fits), the customer may
+  have paid twice. Then only the exact amounts of 1 and 2 are booked, and the
+  bank view names the document. The same goes for a payment that names another
+  open invoice of the payer in short.
+
   Everything else (overpayments, several candidates, only a similar name, …)
   waits under *Bank → To assign*. Automatic bookings are shown as
   "automatically" and can be undone with *Undo booking*. Return debits of

@@ -30,7 +30,7 @@ class PaymentTools implements ToolProvider {
 		$reminder = ['dunningId' => Schema::int('ID of the reminder (see list_reminders)')];
 		return [
 			new Tool('record_payment', 'payments', 'Record payment',
-				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state with the open amount, and overpaidAmount when more was paid than due (cents).',
+				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state with the open amount, and overpaidAmount when more was paid than due (cents). More than "openAmount" (see list_payments) is accepted as an overpayment: ask the user first.',
 				Schema::company($document + [
 					'amount' => Schema::decimal('Amount in the document currency.'),
 					'paidOn' => Schema::date('Payment date'),

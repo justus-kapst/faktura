@@ -288,7 +288,9 @@ file that never reached the bank can be cancelled. Invoices of a FRST or
 one-off mandate are combined into one collection, recurring ones get one
 collection each (EndToEndId = invoice number). Payments are booked by the
 statement import (the remittance text carries the invoice number) or with
-"book as paid" for banks that only show the file total.
+"book as paid" for banks that only show the file total. It books the invoices
+whose collection day has come; the run stays open until all are booked
+(`booked_on` of the item).
 
 At finalization, `DirectDebitTerms` freezes the mandate, creditor ID and
 collection date (due date moved to the next TARGET2 business day) into the

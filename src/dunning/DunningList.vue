@@ -177,6 +177,9 @@ function autoText(row) {
 	if (row.blocked) {
 		return t('faktura', 'Not reminded automatically')
 	}
+	if (row.smallRest) {
+		return t('faktura', 'Only a small rest is open: not reminded automatically')
+	}
 	if (mode.value === 'off') {
 		return ''
 	}
@@ -232,7 +235,8 @@ async function remind(row) {
 			amount: formatMoney(row.openAmount, row.currency),
 		},
 		lines: [
-			...(row.reminderDue
+			...(row.smallRest ? [t('faktura', 'Most of this invoice is paid, only a small rest is open.')] : []),
+			...(row.reminderDue || row.smallRest
 				? []
 				: [t('faktura', 'The waiting period has not passed yet: "{level}" is planned from {date}.', {
 						level: row.nextLevelName,
