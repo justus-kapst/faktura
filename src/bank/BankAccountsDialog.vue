@@ -6,6 +6,7 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Bank accounts')"
+		:input="unsaved"
 		size="large"
 		:buttons="[{ label: t('faktura', 'Close'), variant: 'tertiary', callback: () => $emit('close') }]"
 		@update:open="(open) => { if (!open) $emit('close') }">
@@ -13,7 +14,11 @@
 			<p class="fk-dialog__intro">
 				{{ t('faktura', 'Statements are assigned to an account by the IBAN in the file (CAMT) or by your choice when importing. Each account keeps its own CSV column assignment. The G/L account is used in the accounting export instead of the default bank account.') }}
 			</p>
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 			<div v-if="!rows.length" class="fk-dialog__empty">
 				{{ t('faktura', 'No bank account yet. Add the accounts whose statements you import.') }}
 				<NcButton v-if="owner" variant="primary" @click="add">
@@ -83,7 +88,7 @@
 import { mdiPlus } from '@mdi/js'
 import { showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
@@ -91,6 +96,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { vReveal } from '../reveal.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -103,10 +109,24 @@ const emit = defineEmits(['close', 'changed'])
 let next = 0
 /** @param {object} a account from the API */
 function toRow(a) {
-	return { key: 'k' + next++, id: a.id ?? null, name: a.name ?? '', iban: a.iban ?? '', bic: a.bic ?? '', ledgerAccount: a.ledgerAccount ?? '', archived: !!a.archived, errors: {}, saving: false }
+	const row = { key: 'k' + next++, id: a.id ?? null, name: a.name ?? '', iban: a.iban ?? '', bic: a.bic ?? '', ledgerAccount: a.ledgerAccount ?? '', archived: !!a.archived, errors: {}, saving: false }
+	return { ...row, savedJson: JSON.stringify(rowData(row)) }
+}
+
+/**
+ * @param {object} row edited account
+ * @param row.name
+ * @param row.iban
+ * @param row.bic
+ * @param row.ledgerAccount
+ * @param row.archived
+ */
+function rowData({ name, iban, bic, ledgerAccount, archived }) {
+	return { name, iban, bic, ledgerAccount, archived }
 }
 const rows = ref(props.accounts.map(toRow))
 const error = ref('')
+const unsaved = computed(() => rows.value.some((row) => JSON.stringify(rowData(row)) !== row.savedJson))
 
 function add() {
 	rows.value.push(toRow({}))
@@ -117,7 +137,7 @@ async function save(row) {
 	row.saving = true
 	row.errors = {}
 	error.value = ''
-	const data = { name: row.name, iban: row.iban, bic: row.bic, ledgerAccount: row.ledgerAccount, archived: row.archived }
+	const data = rowData(row)
 	try {
 		const saved = row.id
 			? await api.bank.updateAccount(props.companyId, row.id, data)

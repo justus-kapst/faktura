@@ -23,7 +23,11 @@
 		</nav>
 		<template v-if="isNew || activeTab === 'company'">
 			<NcNoteCard v-if="!isNew && !canEdit" type="info" :text="t('faktura', 'Only owners can change the company settings.')" />
-			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
+			<NcNoteCard
+				v-if="message"
+				v-reveal="message"
+				:type="message.type"
+				:text="message.text" />
 			<form @submit.prevent="save">
 				<fieldset :disabled="!canEdit || saving">
 					<EntityForm v-model="form" :fields="fields" :errors="errors" />
@@ -73,7 +77,8 @@ import DesignSettings from './DesignSettings.vue'
 import DocumentSettings from './DocumentSettings.vue'
 import MemberSettings from './MemberSettings.vue'
 import { api, errorText } from '../api.js'
-import { companyFields } from '../fields.js'
+import { companyFields, defaultCompanyCountry } from '../fields.js'
+import { vReveal } from '../reveal.js'
 import { selectCompany, upsertCompany } from '../store.js'
 
 const props = defineProps({
@@ -110,7 +115,7 @@ const taxChange = computed(() => !isNew.value && ['smallBusiness', 'vatCashBasis
 const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 
 watch(() => props.company, (company) => {
-	form.value = company ? { ...company } : { countryCode: 'AT', currency: 'EUR', smallBusiness: false, cashBook: true }
+	form.value = company ? { ...company } : { countryCode: defaultCompanyCountry(), currency: 'EUR', smallBusiness: false, cashBook: true }
 	errors.value = {}
 	message.value = null
 }, { immediate: true })

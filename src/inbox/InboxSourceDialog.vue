@@ -6,6 +6,8 @@
 <template>
 	<AppDialog
 		:name="title"
+		:input="form"
+		:busy="saving"
 		size="large"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<NcLoadingIcon v-if="!form" :size="32" />
@@ -24,7 +26,11 @@
 					<span v-if="tabHasError(tabDef)" class="source__tab-error">!</span>
 				</button>
 			</div>
-			<NcNoteCard v-if="message" :type="message.type" :text="message.text" />
+			<NcNoteCard
+				v-if="message"
+				v-reveal="message"
+				:type="message.type"
+				:text="message.text" />
 
 			<template v-if="tab.key === 'general'">
 				<EntityForm v-model="form" :fields="generalFields" :errors="errors" />
@@ -144,6 +150,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import EntityForm from '../components/EntityForm.vue'
 import { api, errorText } from '../api.js'
+import { vReveal } from '../reveal.js'
 import { errorHint, splitErrors } from './inbox.js'
 
 const props = defineProps({

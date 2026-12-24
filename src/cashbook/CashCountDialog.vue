@@ -7,13 +7,18 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Cash count')"
+		:input="filled"
+		:busy="saving"
 		size="normal"
 		:buttons="buttons"
 		:open="true"
 		@update:open="(open) => { if (!open) close() }">
 		<form @submit.prevent="save">
-			<DiscardDialog v-if="discarding" @discard="$emit('close')" @keep="discarding = false" />
-			<NcNoteCard v-if="message" type="error" :text="message" />
+			<NcNoteCard
+				v-if="message"
+				v-reveal="message"
+				type="error"
+				:text="message" />
 			<div class="cash-count__grid">
 				<NcTextField
 					v-model="date"
@@ -124,10 +129,11 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
 import AppDialog from '../components/AppDialog.vue'
-import DiscardDialog from '../components/DiscardDialog.vue'
 import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { formatMoney } from '../dunning.js'
 import { amountCents, centsToDecimal, parseAmount } from '../money.js'
+import { vReveal } from '../reveal.js'
+import { canLeave } from '../store.js'
 import { countedTotal, DENOMINATIONS, requestIds, vatRateOptions } from './cashBook.js'
 
 const props = defineProps({
@@ -170,7 +176,7 @@ const difference = computed(() => total.value === null || expectedNow.value === 
 const rateOptions = computed(() => vatRateOptions(props.vatRates))
 
 const buttons = computed(() => [
-	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => close() },
+	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: cancel },
 	{ label: t('faktura', 'Record count'), variant: 'primary', disabled: saving.value, callback: save },
 ])
 
@@ -199,15 +205,19 @@ async function loadExpected() {
 	}
 }
 
-const discarding = ref(false)
+const filled = computed(() => counted.value.trim() !== '' || hasPieces.value)
 
-/** Closes the dialog, but does not throw away a count without asking */
-function close() {
-	if (counted.value.trim() !== '' || hasPieces.value) {
-		discarding.value = true
-		return false
+/** Closes the dialog; asks before a count is thrown away, with the same question as the back button */
+async function close() {
+	if (await canLeave()) {
+		emit('close')
 	}
-	emit('close')
+}
+
+/** The button does not close the dialog, close() does so after the answer */
+function cancel() {
+	close()
+	return false
 }
 
 /**

@@ -71,13 +71,14 @@
 		<EntityDialog
 			v-if="editing"
 			v-model="editing"
-			:name="editing.id ? editTitle : newLabel"
+			:name="isViewer ? title : (editing.id ? editTitle : newLabel)"
 			:fields="fields"
 			:errors="errors"
 			:error="saveError"
 			:preview="preview(editing)"
 			:placeholder="newLabel"
-			:archivable="!!editing.id"
+			:archivable="!!editing.id && !isViewer"
+			:readonly="isViewer"
 			isForm
 			:buttons="dialogButtons"
 			@submit="save"
@@ -93,7 +94,8 @@
 </template>
 
 <script setup>
-import { showSuccess } from '@nextcloud/dialogs'
+import { mdiTrashCanOutline } from '@mdi/js'
+import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref, watch } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
@@ -107,6 +109,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import EntityDialog from '../components/EntityDialog.vue'
 import CsvImportDialog from '../import/CsvImportDialog.vue'
 import { errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { inputDecimal } from '../format.js'
 import { sendDecimal } from '../money.js'
 import { isViewer } from '../store.js'
@@ -146,10 +149,10 @@ const importing = ref(false)
 const decimalFields = computed(() => props.fields.filter((f) => f.inputmode === 'decimal'))
 
 const dialogButtons = computed(() => [
-	{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { editing.value = null } },
+	{ label: isViewer.value ? t('faktura', 'Close') : t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { editing.value = null } },
 	// The submit event saves; save() closes the dialog itself, so it stays open with the server's errors
 	{ label: t('faktura', 'Save'), type: 'submit', variant: 'primary', disabled: saving.value, callback: () => false },
-])
+].slice(0, isViewer.value ? 1 : 2))
 
 /**
  * @param {object} action entry of rowActions
@@ -178,7 +181,9 @@ async function load() {
 			rows.value = result
 		}
 	} catch (error) {
-		loadError.value = errorText(error)
+		if (id === requestId) {
+			loadError.value = errorText(error)
+		}
 	} finally {
 		if (id === requestId) {
 			loading.value = false
@@ -211,6 +216,9 @@ function edit(row) {
  *
  */
 async function save() {
+	if (isViewer.value) {
+		return
+	}
 	saving.value = true
 	errors.value = {}
 	saveError.value = ''
@@ -240,12 +248,21 @@ async function save() {
  * @param {object|null} row list row
  */
 async function remove(row) {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete this entry?'),
+		subject: { name: props.preview(row).title },
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
+		return
+	}
 	try {
 		const result = await props.service.remove(row.id)
 		showSuccess(result.deleted === false ? t('faktura', 'Still in use, archived instead') : t('faktura', 'Deleted'))
 		await load()
 	} catch (error) {
-		loadError.value = errorText(error)
+		showError(errorText(error))
 	}
 }
 </script>

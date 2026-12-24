@@ -635,16 +635,13 @@ class DunningService {
 			$name = $v->string('name', true, 64);
 			$days = $v->int('days', 0, 365);
 			$deadlineDays = $v->int('deadlineDays', 1, 90);
-			$fee = $v->decimalE6('fee');
-			if ($fee !== null && $fee % 10000 !== 0) {
-				$v->addError('fee', 'At most 2 decimal places');
-			}
+			$fee = ($raw['fee'] ?? '') === '' ? 0 : $v->cents('fee');
 			$text = $v->string('text', false, 4000);
 			foreach ($v->errors() as $field => $message) {
 				$errors['levels.' . $i . '.' . $field] = $message;
 			}
 			$levels[] = [
-				'name' => (string)$name, 'days' => $days ?? 0, 'fee' => ScaledDecimal::toString($fee ?? 0),
+				'name' => (string)$name, 'days' => $days ?? 0, 'fee' => ScaledDecimal::toString($fee * 10000),
 				'deadlineDays' => $deadlineDays ?? 7, 'text' => $text,
 			];
 		}
@@ -653,11 +650,9 @@ class DunningService {
 		if ($rate !== null && ($rate < 0 || $rate > 30_000_000)) {
 			$v->addError('interestRate', 'Out of range');
 		}
-		$smallRest = array_key_exists('smallRest', $input) ? $v->decimalE6('smallRest', true) : ScaledDecimal::toInt($current['smallRest']);
-		if ($smallRest !== null && $smallRest > self::MAX_SMALL_REST_E6) {
+		$smallRest = array_key_exists('smallRest', $input) ? $v->cents('smallRest') * 10_000 : ScaledDecimal::toInt($current['smallRest']);
+		if ($smallRest > self::MAX_SMALL_REST_E6) {
 			$v->addError('smallRest', 'Between 0 and 100');
-		} elseif ($smallRest !== null && $smallRest % 10000 !== 0) {
-			$v->addError('smallRest', 'At most 2 decimal places');
 		}
 		$errors += $v->errors();
 
@@ -683,7 +678,7 @@ class DunningService {
 		}
 		return [
 			'levels' => $levels, 'interestRate' => $rate === null || $rate === 0 ? null : ScaledDecimal::toString($rate),
-			'smallRest' => ScaledDecimal::toString($smallRest ?? 0), 'auto' => $auto,
+			'smallRest' => ScaledDecimal::toString($smallRest), 'auto' => $auto,
 		];
 	}
 

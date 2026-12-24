@@ -164,7 +164,7 @@
 </template>
 
 <script setup>
-import { mdiFileDocumentEditOutline, mdiFileDocumentOutline, mdiPlus } from '@mdi/js'
+import { mdiFileDocumentEditOutline, mdiFileDocumentOutline, mdiPlus, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, onMounted, ref, watch } from 'vue'
@@ -179,6 +179,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText } from '../api.js'
+import { confirmAction } from '../confirm.js'
 import { DOCUMENT_TYPES, formatDate, listStatus, localToday, openCents, statusLabel, typeLabel } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
@@ -397,6 +398,15 @@ async function copy(row) {
 
 /** @param {object} row list row */
 async function removeDraft(row) {
+	if (!await confirmAction({
+		title: t('faktura', 'Delete this draft?'),
+		subject: { name: row.number ?? t('faktura', 'Draft'), details: row.customerName ?? '', amount: money(row.grossTotal, row.currency) },
+		action: t('faktura', 'Delete'),
+		icon: mdiTrashCanOutline,
+		destructive: true,
+	})) {
+		return
+	}
 	busy.value = true
 	try {
 		await api.documents.remove(props.companyId, row.id)

@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Klaus Fischer
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { countryCode, decimalSeparator, decodeText, guessMapping, importFields, isWorkbook, parseCsv, toDecimal, toEntries, unitCode, vatRateKey } from './csvImport.js'
+
+const locale = vi.hoisted(() => ({ value: 'en-US' }))
+vi.mock('@nextcloud/l10n', async (original) => ({ ...await original(), getCanonicalLocale: () => locale.value }))
 
 const vatRates = [
 	{ key: 'standard', category: 'S', rate: '20', label: 'Normalsteuersatz 20 %' },
@@ -50,6 +53,13 @@ describe('CSV files', () => {
 	])('reads the numbers of a column as a whole (%s)', (column, separator, value, number) => {
 		expect(decimalSeparator(column)).toBe(separator)
 		expect(toDecimal(value, separator)).toBe(number)
+	})
+
+	it.each([['de-AT', '1.125'], ['en-US', '1125']])('reads prices that all have three decimals as in the language of the user (%s)', (code, price) => {
+		locale.value = code
+		const separator = decimalSeparator(['1,125', '12,500'])
+		expect(toDecimal('1,125', separator)).toBe(price)
+		expect(decimalSeparator(['1.500', '2.000'])).toBe(',')
 	})
 
 	it('leaves what is no number to the check of the server', () => {

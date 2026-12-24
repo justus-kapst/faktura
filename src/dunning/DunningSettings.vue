@@ -22,7 +22,12 @@
 						min="0"
 						:label="t('faktura', 'Waiting days')"
 						:error="!!errors[`levels.${i}.days`]" />
-					<NcTextField v-model="level.fee" :label="t('faktura', 'Fee')" :error="!!errors[`levels.${i}.fee`]" />
+					<AmountField
+						v-model="level.fee"
+						:currency="currentCompany?.currency ?? 'EUR'"
+						:label="t('faktura', 'Fee')"
+						:error="errors[`levels.${i}.fee`] ?? ''"
+						@update:modelValue="delete errors[`levels.${i}.fee`]" />
 					<NcTextField
 						v-model="level.deadlineDays"
 						type="number"
@@ -132,11 +137,13 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
+import AmountField from '../components/AmountField.vue'
 import MailServerNote from '../components/MailServerNote.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { formatDate, localToday } from '../documents.js'
 import { inputDecimal } from '../format.js'
-import { sendDecimal } from '../money.js'
+import { parseAmount, sendDecimal } from '../money.js'
+import { currentCompany } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -200,8 +207,8 @@ async function save() {
 	try {
 		const data = {
 			interestRate: form.value.interestRate === '' ? null : sendDecimal(form.value.interestRate),
-			smallRest: sendDecimal(form.value.smallRest),
-			levels: form.value.levels.map((l) => ({ ...l, fee: sendDecimal(l.fee), text: l.text === '' ? null : l.text })),
+			smallRest: parseAmount(form.value.smallRest) ?? String(form.value.smallRest ?? ''),
+			levels: form.value.levels.map((l) => ({ ...l, fee: parseAmount(l.fee) ?? String(l.fee ?? ''), text: l.text === '' ? null : l.text })),
 			auto: { ...form.value.auto, maxLevel: form.value.auto.maxLevel >= form.value.levels.length ? 0 : form.value.auto.maxLevel },
 		}
 		form.value = toForm(await api.dunning.updateSettings(props.companyId, data))

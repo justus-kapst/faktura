@@ -7,6 +7,8 @@
 <template>
 	<AppDialog
 		:name="kind === 'articles' ? t('faktura', 'Import articles') : t('faktura', 'Import customers')"
+		:input="[fileName, mapping]"
+		:busy="importing"
 		size="large"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
@@ -119,6 +121,8 @@ const mapping = ref({})
 const result = ref(null)
 const error = ref('')
 const busy = ref(false)
+/** not the check before, which stores nothing */
+const importing = ref(false)
 
 const columns = computed(() => header.value.map((label, value) => ({ value, label: label || t('faktura', 'Column {n}', { n: value + 1 }) })))
 const has = (key) => mapping.value[key] !== undefined && mapping.value[key] !== null
@@ -186,6 +190,7 @@ async function check() {
 	error.value = ''
 	if (!ready.value) {
 		result.value = null
+		busy.value = false
 		return
 	}
 	busy.value = true
@@ -208,6 +213,7 @@ async function check() {
 
 async function run() {
 	busy.value = true
+	importing.value = true
 	error.value = ''
 	try {
 		const done = await props.send(entries.value, false)
@@ -217,6 +223,7 @@ async function run() {
 		error.value = errorText(e)
 	} finally {
 		busy.value = false
+		importing.value = false
 	}
 }
 

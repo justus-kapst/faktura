@@ -130,6 +130,8 @@
 		<ConfirmDialog
 			v-if="reversing"
 			:name="t('faktura', 'Reverse cash payment?')"
+			:input="reversing.reason"
+			:busy="busy"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { reversing = null } },
 				{ label: t('faktura', 'Reverse'), variant: 'primary', disabled: busy, callback: () => { reverse(); return false } },
@@ -164,7 +166,7 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AmountField from '../components/AmountField.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from './SendMailDialog.vue'
-import { api, errorText, hasFieldErrors } from '../api.js'
+import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
@@ -303,7 +305,10 @@ async function add() {
 		showSuccess(entered ? t('faktura', 'Payment recorded and entered in the cash book') : t('faktura', 'Payment recorded'))
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
-		if (!hasFieldErrors(e)) {
+		if (answerLost(e)) {
+			showError(t('faktura', 'The connection was interrupted, the payment may have been recorded already. Please check the list before trying again.'))
+			load()
+		} else if (!hasFieldErrors(e)) {
 			showError(errorText(e))
 		}
 	} finally {

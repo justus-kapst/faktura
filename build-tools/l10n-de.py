@@ -1687,8 +1687,6 @@ T = {
  'What for (optional)': 'Wofür (optional)',
  'It makes the expenses smaller and is no income. Choose category and VAT rate as for the purchase.': 'Mindert die Ausgaben und zählt nicht als Einnahme. Kategorie und Steuersatz wie beim Einkauf wählen.',
  'Discard': 'Verwerfen',
- 'Continue editing': 'Weiter bearbeiten',
- 'Nothing has been recorded yet.': 'Es wurde noch nichts gebucht.',
  'Totals per category': 'Summen je Kategorie',
  'Invoices and credit notes': 'Rechnungen und Gutschriften',
  'Vehicle': 'Fahrzeug',
@@ -1955,6 +1953,18 @@ T = {
  "More settings": "Weitere Einstellungen", "Between 0 and 100": "Zwischen 0 und 100",
  "No automatic reminder below": "Keine automatische Mahnung unter",
  "Only for invoices that are mostly paid, for example when cents are missing. Up to 100. Reminders by hand stay possible. 0: every rest is reminded.": "Nur für Rechnungen, die großteils bezahlt sind, zum Beispiel wenn ein paar Cent fehlen. Höchstens 100. Von Hand mahnen geht weiterhin. 0: jeder Rest wird gemahnt.",
+ "The connection was interrupted, the payment may have been recorded already. Please check the list before trying again.": "Die Verbindung wurde unterbrochen. Vielleicht ist die Zahlung schon erfasst. Bitte erst die Liste prüfen, bevor sie noch einmal erfasst wird.",
+ "This expense is not saved yet. What was entered is lost.": "Diese Ausgabe ist noch nicht gespeichert. Die Eingaben gehen verloren.",
+ "Please enter whole kilometres, for example 120.": "Bitte ganze Kilometer eingeben, zum Beispiel 120.",
+ "Please enter a whole number.": "Bitte eine ganze Zahl eingeben.",
+ "Not everything could be loaded, so these figures are incomplete: {list}. Please reload the page.": "Nicht alles konnte geladen werden, diese Angaben sind daher unvollständig: {list}. Bitte die Seite neu laden.",
+ "Could not be loaded.": "Konnte nicht geladen werden.",
+ "Cash sales": "Barverkäufe",
+ "Leave this expense without saving?": "Ausgabe ohne Speichern verlassen?",
+ "Delete fixed asset?": "Anlagegut löschen?",
+ "Delete this entry?": "Diesen Eintrag löschen?",
+ "What was entered in this window is not saved yet.": "Die Eingaben in diesem Fenster sind noch nicht gespeichert.",
+ "At most 32 characters": "Höchstens 32 Zeichen",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

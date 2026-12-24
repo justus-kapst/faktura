@@ -237,13 +237,20 @@ function onFocus(event) {
 	focused.value = event.target.closest('[data-key]')?.dataset.key ?? null
 }
 
+/** Two fields can change before the parent hands the first change back, e.g. when the browser fills in an address */
+let latest = props.modelValue
+watch(() => props.modelValue, (value) => {
+	latest = value
+}, { flush: 'sync' })
+
 /**
  *
  * @param {string} key field key
  * @param {*} value new value
  */
 function set(key, value) {
-	emit('update:modelValue', { ...props.modelValue, [key]: value })
+	latest = { ...latest, [key]: value }
+	emit('update:modelValue', latest)
 }
 
 /**

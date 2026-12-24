@@ -13,6 +13,7 @@
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<template v-else>
+			<NcNoteCard v-if="failed.length" type="warning" :text="t('faktura', 'Not everything could be loaded, so these figures are incomplete: {list}. Please reload the page.', { list: failed.map((key) => PARTS[key]).join(', ') })" />
 			<div class="overview__kpis">
 				<a class="kpi" href="#/invoices" @click.prevent="$emit('go', 'invoices')">
 					<span>{{ t('faktura', 'Open') }}</span>
@@ -25,8 +26,8 @@
 					href="#/dunning"
 					@click.prevent="$emit('go', 'dunning')">
 					<span>{{ t('faktura', 'Past due') }}</span>
-					<strong>{{ money(stats.overdue) }}</strong>
-					<small>{{ n('faktura', '%n invoice', '%n invoices', overdue.length) }}</small>
+					<strong>{{ failed.includes('overdue') ? '–' : money(stats.overdue) }}</strong>
+					<small v-if="!failed.includes('overdue')">{{ n('faktura', '%n invoice', '%n invoices', overdue.length) }}</small>
 				</a>
 				<div class="kpi">
 					<span>{{ hasCashIncome ? t('faktura', 'Turnover in {month} (net)', { month: monthName }) : t('faktura', 'Invoiced in {month} (net)', { month: monthName }) }}</span>
@@ -58,8 +59,8 @@
 					href="#/bank"
 					@click.prevent="$emit('go', 'bank')">
 					<span>{{ t('faktura', 'Bank transactions to assign') }}</span>
-					<strong>{{ bankOpen }}</strong>
-					<small>{{ bankOpen ? t('faktura', 'Assign now') : t('faktura', 'All assigned') }}</small>
+					<strong>{{ failed.includes('bank') ? '–' : bankOpen }}</strong>
+					<small v-if="!failed.includes('bank')">{{ bankOpen ? t('faktura', 'Assign now') : t('faktura', 'All assigned') }}</small>
 				</a>
 			</div>
 
@@ -98,7 +99,7 @@
 						</li>
 					</ul>
 					<p v-else class="muted">
-						{{ t('faktura', 'Nothing overdue.') }}
+						{{ failed.includes('overdue') ? t('faktura', 'Could not be loaded.') : t('faktura', 'Nothing overdue.') }}
 					</p>
 				</section>
 				<section>
@@ -111,7 +112,7 @@
 						</li>
 					</ul>
 					<p v-else class="muted">
-						{{ t('faktura', 'No drafts.') }}
+						{{ failed.includes('quotes') ? t('faktura', 'Could not be loaded.') : t('faktura', 'No drafts.') }}
 					</p>
 				</section>
 				<section>
@@ -125,7 +126,7 @@
 						</li>
 					</ul>
 					<p v-else class="muted">
-						{{ t('faktura', 'No open quotes.') }}
+						{{ failed.includes('quotes') ? t('faktura', 'Could not be loaded.') : t('faktura', 'No open quotes.') }}
 					</p>
 				</section>
 				<section>
@@ -170,6 +171,14 @@ const invoices = ref([])
 const quotes = ref([])
 const overdue = ref([])
 const bankOpen = ref(0)
+/** parts that could not be loaded, keys of PARTS */
+const failed = ref([])
+const PARTS = {
+	quotes: t('faktura', 'Quotes'),
+	overdue: t('faktura', 'Past due'),
+	bank: t('faktura', 'Bank transactions to assign'),
+	cash: t('faktura', 'Cash sales'),
+}
 const today = localToday()
 
 const monthName = new Intl.DateTimeFormat(getCanonicalLocale(), { month: 'long' }).format(new Date())
@@ -296,6 +305,7 @@ onMounted(async () => {
 			throw inv.reason
 		}
 		invoices.value = inv.value
+		failed.value = Object.entries({ quotes: quo, overdue: due, bank, cash }).filter(([, result]) => result.status === 'rejected').map(([key]) => key)
 		quotes.value = quo.status === 'fulfilled' ? quo.value : []
 		cashIncome.value = cash.status === 'fulfilled' ? cash.value : {}
 		overdue.value = due.status === 'fulfilled' ? due.value : []

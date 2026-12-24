@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Payments: a question appears before more than the open amount is recorded, and an invoice shows how much was paid too much. Before, 1,190.00 instead of 119.00 simply counted as paid.
 - Direct debits: the day the bank collects each invoice is shown before the file is created and in the list of files. It is later than the chosen day if the invoice announced a later one. Before, only the chosen day was shown.
 - Finalizing an invoice or credit note asks if its date is in the future, in another year, or before the date of a document already issued in the same number range. Booking an expense in the app asks if the receipt or payment date is in the future. Nothing is refused, and recurring invoices are not affected.
+- Faktura asks before input is lost: when an expense, "Numbers and texts" or a dialog with unsaved input is left by the back button of the browser, a link, a switch of the company, or closing the tab. While it is being saved, Faktura waits for the result first.
+- Questions before a draft in the list, a customer, an article, a vehicle or a fixed asset is deleted.
 
 ### Changed
 - MCP: missing or unknown fields, values that are not allowed and invalid dates are refused with a message that names the field and lists what is allowed. Before, a misspelled field was ignored, so an invoice could get the wrong VAT rate, and a misspelled filter returned all documents or none.
@@ -35,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Direct debits: "Book as paid" books the invoices the bank has collected by then. Those collected later stay open until the file is booked again. Before, all were booked at once, also with a date in the future. A file that is partly booked this way can no longer be cancelled.
 - Reversals dated before the receipt date of the expense count on the receipt date now, in the VAT return and in the accounting export. **If you have such a reversal**, both months show other figures than before: please compare them with the returns you filed and tell your tax advisor.
 - A reversed expense says "Reversed" when it is opened, with a link to its reversal, and no longer offers "Reverse". The reversal links back.
+- Setting up a company: Germany is preselected when the device is set to the German time zone, otherwise Austria.
+- API and MCP: amounts of expenses, fixed costs, fixed assets, reminder fees and bank assignments with more than two decimal places are refused, also "1.200", which was taken as 1.20.
 
 ### Fixed
 - `occ faktura:audit:verify` checks all companies, also when the Nextcloud user who holds a company's archive was deleted. Before, it stopped there. The hash chain of such a company is checked as well; the command says that its anchor files could not be compared and exits with an error code.
@@ -71,6 +75,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoice PDF: a footer text, a long company name or long contact data no longer run into the text above the footer or off the page.
 - Drafts: the word "ENTWURF" lies below the text of the preview and no longer covers amounts.
 - Reminders: the standard German letters go on in lower case after "Sehr geehrte Damen und Herren,".
+- Switching the company: the open draft is saved in its own company first, and every page is loaded anew. A new expense stays with what was typed. Before, settings of one company could be saved in the other, and an expense could end up in the wrong company.
+- Expenses: a line with a text or category but without an amount is no longer dropped when saving; the amount is asked for.
+- Reminder fee: "1,500" (with German settings) was taken as 1.50. An amount that may mean two things is asked for, as in the other fields.
+- Numbers with spaces are only accepted where the spaces separate thousands: "12 50" was taken as 1250.
+- Import of articles: prices that all have three decimals, such as "1,125", were taken as thousands with German settings.
+- Business trips: kilometres that are no whole number are refused; before, they counted as 0. Fixed costs: a notice period that is no number is refused; before, it was dropped.
+- Payments: if the connection breaks while a payment is recorded, Faktura says that it may have been recorded already and loads the list.
+- Overview: when a part could not be loaded, it says so instead of "Nothing overdue" or "All assigned".
+- Invoice lines: the first click on "+ Line", "+ Discount column" and everything else below the line being edited was lost, because the empty details closed and the button moved away.
+- Error messages are scrolled into view when saving, booking or finalizing fails, on invoices, expenses, in the company data and in dialogs. Before, it seemed as if nothing happened, above all on a phone. An invoice line now also says what is wrong with it.
+- Fixed assets: a cost of 0 is refused with a message at the field. Before, it ended in a database error.
+- Members with read-only access see customers, articles and vehicles without a "Save" button.
 
 ## [0.11.0] - 2026-12-24
 

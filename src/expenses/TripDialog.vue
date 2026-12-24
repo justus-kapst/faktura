@@ -6,11 +6,17 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Add business trip')"
+		:input="form"
+		:busy="busy"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
 		<form class="trip" @submit.prevent="calculate">
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 			<div class="trip__row">
 				<NcTextField
 					v-model="form.start"
@@ -30,7 +36,7 @@
 				inputmode="numeric"
 				:label="t('faktura', 'Kilometres by private car')"
 				:error="!!errors.km"
-				:helperText="t('faktura', 'Leave at 0 if the vehicle belongs to the business; its costs are booked as vehicle expenses.')" />
+				:helperText="errors.km ? t('faktura', errors.km) : t('faktura', 'Leave at 0 if the vehicle belongs to the business; its costs are booked as vehicle expenses.')" />
 			<NcNoteCard type="warning">
 				{{ t('faktura', 'Flat rates as known to Faktura for the trip date; please check that they apply to you.') }}
 			</NcNoteCard>
@@ -46,6 +52,8 @@ import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
 import { localToday } from '../documents.js'
+import { parseDecimal } from '../money.js'
+import { vReveal } from '../reveal.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -67,11 +75,16 @@ const buttons = computed(() => [
 ])
 
 async function calculate() {
-	busy.value = true
 	errors.value = {}
 	error.value = ''
+	const km = parseDecimal(String(form.value.km).trim() || '0')
+	if (!/^\d+$/.test(km ?? '')) {
+		errors.value = { km: 'Please enter whole kilometres, for example 120.' }
+		return
+	}
+	busy.value = true
 	try {
-		const result = await api.expenses.travelAllowance(props.companyId, { ...form.value, km: Number(form.value.km) || 0 })
+		const result = await api.expenses.travelAllowance(props.companyId, { ...form.value, km: Number(km) })
 		if (result.lines.length === 0) {
 			error.value = t('faktura', 'No allowance for this trip (too short and no kilometres).')
 			return

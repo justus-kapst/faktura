@@ -6,6 +6,7 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Assign CSV columns')"
+		:input="[form, preset?.id]"
 		size="large"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
@@ -13,7 +14,11 @@
 			<p class="fk-dialog__intro">
 				{{ t('faktura', 'Tell Faktura once which column contains what. The assignment is saved for the next import of this bank account.') }}
 			</p>
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 			<div v-if="presets.length" class="csv-mapping__grid">
 				<NcSelect
 					v-model="preset"
@@ -98,6 +103,7 @@ import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import AppDialog from '../components/AppDialog.vue'
 import { DATE_FORMATS, guessColumns, guessFormats, mappingFields, mappingFits, presetColumns, presetForm } from '../bank.js'
+import { vReveal } from '../reveal.js'
 
 const props = defineProps({
 	/** first rows of the file, split with `delimiter` */

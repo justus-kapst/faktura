@@ -6,6 +6,8 @@
 <template>
 	<AppDialog
 		:name="t('faktura', 'Assign transaction')"
+		:input="loading ? null : rows"
+		:busy="busy"
 		size="normal"
 		:buttons="buttons"
 		@update:open="(open) => { if (!open) $emit('close') }">
@@ -16,7 +18,11 @@
 				<br>
 				<span class="assign__muted">{{ entry.remittance }}</span>
 			</p>
-			<NcNoteCard v-if="error" type="error" :text="error" />
+			<NcNoteCard
+				v-if="error"
+				v-reveal="error"
+				type="error"
+				:text="error" />
 			<NcLoadingIcon v-if="loading" :size="32" />
 			<template v-else>
 				<div v-for="(row, i) in rows" :key="i" class="assign__row">
@@ -64,6 +70,7 @@ import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { inputDecimal } from '../format.js'
 import { amountCents, centsToDecimal, parseAmount } from '../money.js'
+import { vReveal } from '../reveal.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },

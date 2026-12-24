@@ -121,6 +121,17 @@ final class AssetServiceTest extends TestCase {
 		}
 	}
 
+	public function testCostOfZeroOrWithThreeDecimalsGivesAMessage(): void {
+		foreach (['0', '0.00', '1.200', '-5'] as $cost) {
+			try {
+				$this->assets->create(self::USER, $this->companyId, ['name' => 'Server', 'acquiredOn' => '2026-08-20', 'cost' => $cost, 'usefulLifeYears' => 3, 'method' => 'linear']);
+				self::fail('Accepted ' . $cost);
+			} catch (ValidationException $e) {
+				self::assertSame(['cost'], array_keys($e->errors));
+			}
+		}
+	}
+
 	public function testValidationAndPrivateShare(): void {
 		try {
 			$this->assets->create(self::USER, $this->companyId, ['name' => 'Server', 'acquiredOn' => '2026-02-01', 'cost' => '5000', 'method' => 'immediate']);

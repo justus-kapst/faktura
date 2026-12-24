@@ -93,6 +93,22 @@ describe('money', () => {
 		expect(sendDecimal(null)).toBe('')
 	})
 
+	it('takes spaces only as separators of thousands', () => {
+		for (const [text, value] of [['1\u202f234\u202f567,89', '1234567.89'], ['1’234.50', '1234.50'], ['€\u00a01 234,50 ', '1234.50']]) {
+			expect(parseDecimal(text, 'de-DE'), text).toBe(value)
+		}
+		for (const text of ['12 50', '1234 567', '1 5', '1 2345', '1.234 567', '12, 50']) {
+			expect(parseDecimal(text, 'de-DE'), text).toBeNull()
+			expect(sendDecimal(text), text).toBe(text)
+		}
+	})
+
+	it('reads the Arabic decimal separator, which fields are filled in with', () => {
+		expect(parseAmount('12٫5', 'ar-EG')).toBe('12.5')
+		expect(parseDecimal('1٫234', 'ar-EG')).toBe('1.234')
+		expect(parseDecimal('1,234٫5', 'ar-EG')).toBe('1234.5')
+	})
+
 	it('calculates a line from typed numbers', () => {
 		expect(typedLineNet('2', '1.200,50', '')).toBe(240100n)
 		expect(typedLineNet('1', '100', '10')).toBe(9000n)

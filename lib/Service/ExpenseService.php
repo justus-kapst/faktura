@@ -530,10 +530,7 @@ class ExpenseService {
 			if ($category !== '' && !ExpenseCategories::has($category)) {
 				$lv->addError('category', 'Invalid value');
 			}
-			$amount = $lv->decimalE6('amount', true, true);
-			if ($amount !== null && $amount % 10000 !== 0) {
-				$lv->addError('amount', 'At most 2 decimal places');
-			}
+			$amount = $lv->cents('amount', PHP_INT_MIN);
 			$rate = $lv->decimalE6('vatRate') ?? 0;
 			if ($rate < 0 || $rate > 100_000_000) {
 				$lv->addError('vatRate', 'Out of range');
@@ -560,7 +557,7 @@ class ExpenseService {
 			if ($lv->errors() !== []) {
 				continue;
 			}
-			$split = ExpenseCalculator::split(intdiv((int)$amount, 10000), $rate, $gross);
+			$split = ExpenseCalculator::split($amount, $rate, $gross);
 			$line->setNet($split['net']);
 			$line->setTax($split['tax']);
 			$net += $split['net'];

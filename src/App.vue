@@ -67,6 +67,7 @@
 			<CompanySettings v-else-if="!currentCompany" :company="null" @saved="go('customers')" />
 			<CompanySettings
 				v-else-if="view === 'settings'"
+				:key="'settings-' + state.companyId"
 				:company="currentCompany"
 				:tab="subView"
 				@saved="afterSettingsSaved" />
@@ -214,6 +215,7 @@
 				@openSettings="go('settings')" />
 			<DocumentList
 				v-else
+				:key="'documents-' + state.companyId"
 				:companyId="state.companyId"
 				:kind="DOCUMENT_TYPES[view] ? view : 'invoices'"
 				@open="(id) => go(view, id)" />
@@ -355,10 +357,31 @@ const canEdit = computed(() => currentCompany.value?.role !== 'viewer')
 const documentId = ref(null)
 const loadError = ref('')
 
+/** Address of the view on screen */
+let shown = ''
+
 /**
- *
+ * The address changed: back button, link or go(). The open view may save or ask
+ * first, as in go().
+ */
+async function onHashChange() {
+	if (window.location.hash === shown) {
+		return
+	}
+	if (await canLeave()) {
+		fromHash()
+	} else if (window.location.hash !== shown) {
+		// A new entry: the one gone back to stays in the history
+		window.history.pushState(window.history.state, '', shown || '#/')
+		shown = window.location.hash
+	}
+}
+
+/**
+ * Shows the view of the address
  */
 function fromHash() {
+	shown = window.location.hash
 	const [name, id] = window.location.hash.replace(/^#\/?/, '').split('/')
 	view.value = name || 'overview'
 	// Settings have sections (#/settings/design), all other views document ids
@@ -382,23 +405,11 @@ async function go(name, id = null, fromCashBook = null) {
 	}
 	cashMonth.value = fromCashBook
 	window.location.hash = '/' + name + (id ? '/' + id : '')
+	shown = window.location.hash
 	view.value = name
 	subView.value = name === 'settings' ? (id ?? 'company') : ''
 	documentId.value = name === 'settings' ? null : id
 	loadCounters()
-}
-
-/**
- * Switches the company. A saved expense belongs to the old one, so its list is
- * shown; a new one stays with what was typed.
- *
- * @param {object} company chosen company
- */
-async function switchCompany(company) {
-	if (view.value === 'expenses' && typeof documentId.value === 'number') {
-		await go('expenses')
-	}
-	await selectCompany(company.id)
 }
 
 /**
@@ -408,6 +419,33 @@ async function switchCompany(company) {
  */
 function back(list) {
 	return cashMonth.value ? go('cash-book', null, cashMonth.value) : go(list)
+}
+
+/**
+ * Switches to another company, after the current view had the chance to save.
+ * An open document or expense belongs to the old company, so its list is shown;
+ * a new expense stays with what was typed, unless the user may only read there.
+ *
+ * @param {object|null} company chosen company
+ */
+async function switchCompany(company) {
+	const newExpense = view.value === 'expenses' && documentId.value === 'new' && company?.role !== 'viewer'
+	if (!company || company.id === state.companyId || !(newExpense || await canLeave())) {
+		return
+	}
+	returnTo.hash = null
+	cashMonth.value = null
+	if (documentId.value && !newExpense) {
+		// replaced, so that "back" does not look for the document in the new company
+		window.history.replaceState(window.history.state, '', '#/' + view.value)
+		shown = window.location.hash
+		documentId.value = null
+	}
+	try {
+		await selectCompany(company.id)
+	} catch (e) {
+		showError(errorText(e))
+	}
 }
 
 /**
@@ -440,14 +478,14 @@ watch(() => state.companyId, loadCounters)
 
 onMounted(async () => {
 	fromHash()
-	window.addEventListener('hashchange', fromHash)
+	window.addEventListener('hashchange', onHashChange)
 	try {
 		await loadCompanies()
 	} catch (error) {
 		loadError.value = errorText(error)
 	}
 })
-onUnmounted(() => window.removeEventListener('hashchange', fromHash))
+onUnmounted(() => window.removeEventListener('hashchange', onHashChange))
 
 const customerService = computed(() => {
 	const id = state.companyId
