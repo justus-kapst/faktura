@@ -131,6 +131,9 @@
 									<NcActionLink v-if="row.status !== 'draft'" :href="api.documents.pdfUrl(companyId, row.id)" target="_blank">
 										{{ t('faktura', 'Open PDF') }}
 									</NcActionLink>
+									<NcActionLink v-if="row.status !== 'draft'" :href="api.documents.pdfUrl(companyId, row.id, true)">
+										{{ t('faktura', 'Download PDF') }}
+									</NcActionLink>
 									<NcActionButton v-if="!isViewer && openCents(row) > 0" :disabled="busy" @click="markPaid(row)">
 										{{ t('faktura', 'Mark as paid today') }}
 									</NcActionButton>

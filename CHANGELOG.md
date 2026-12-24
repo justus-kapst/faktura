@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Expenses and fixed costs: a hint appears when the VAT rate is not usual in the country of the company, for example 20 % in Germany.
 - Expenses: a draft shows a warning if another expense with the same supplier and receipt number exists. Before, a receipt that arrived twice by e-mail gave two drafts without any hint.
 - Expenses: receipts that arrive by themselves carry a note in the draft if they are in a foreign currency, a credit note, reverse charge, or name several totals. Before, these warnings were lost.
+- Invoices, credit notes and quotes: "Download PDF" next to "Send by e-mail", in the "…" menu of the lists, and "Finalize and download" when finalizing. For documents that are not sent by e-mail from Faktura.
 
 ### Changed
 - A credit note is only finalized if it has the customer of the invoice and all corrections together do not exceed the total of the invoice. Several partial corrections may differ from it by rounding, at most one cent per line.

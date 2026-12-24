@@ -37,6 +37,9 @@
 					<NcButton :disabled="busy" @click="setStatus('sent')">
 						{{ t('faktura', 'Mark as sent') }}
 					</NcButton>
+					<NcButton :disabled="busy" @click="downloadQuote">
+						{{ t('faktura', 'Download PDF') }}
+					</NcButton>
 					<NcButton variant="primary" :disabled="busy" @click="openSendMail">
 						{{ t('faktura', 'Send by e-mail') }}
 					</NcButton>
@@ -102,9 +105,9 @@
 						<span class="badge" :class="'badge--' + rowStatus.key">{{ rowStatus.label }}</span>
 						<span class="docview__customer">{{ customerName }}</span>
 					</div>
-					<div v-if="!isViewer" class="docview__actions">
+					<div class="docview__actions">
 						<NcButton
-							v-if="doc.status === 'final' || doc.type === 'quote'"
+							v-if="!isViewer && (doc.status === 'final' || doc.type === 'quote')"
 							:variant="doc.sentAt ? 'secondary' : 'primary'"
 							:disabled="busy"
 							@click="openSendMail">
@@ -113,7 +116,13 @@
 							</template>
 							{{ doc.sentAt ? t('faktura', 'Send again') : t('faktura', 'Send by e-mail') }}
 						</NcButton>
-						<template v-if="doc.type === 'quote'">
+						<NcButton :href="api.documents.pdfUrl(companyId, doc.id, true)">
+							<template #icon>
+								<NcIconSvgWrapper :path="mdiDownload" />
+							</template>
+							{{ t('faktura', 'Download PDF') }}
+						</NcButton>
+						<template v-if="!isViewer && doc.type === 'quote'">
 							<NcButton variant="primary" :disabled="busy" @click="derive('invoice')">
 								{{ t('faktura', 'Accept and create invoice') }}
 							</NcButton>
@@ -424,8 +433,9 @@
 			:name="t('faktura', 'Finalize document?')"
 			:buttons="[
 				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { confirmFinalize = false } },
-				{ label: t('faktura', 'Finalize only'), variant: 'secondary', callback: () => finalize(false) },
-				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize(true) },
+				{ label: t('faktura', 'Finalize only'), variant: 'secondary', callback: () => finalize() },
+				{ label: t('faktura', 'Finalize and download'), variant: 'secondary', callback: () => finalize('download') },
+				{ label: t('faktura', 'Finalize and send by e-mail'), variant: 'primary', callback: () => finalize('mail') },
 			]"
 			@update:open="(open) => { if (!open) confirmFinalize = false }">
 			<ul class="fk-dialog__facts">
@@ -476,7 +486,7 @@
 </template>
 
 <script setup>
-import { mdiEmailOutline, mdiFilePdfBox, mdiTrashCanOutline } from '@mdi/js'
+import { mdiDownload, mdiEmailOutline, mdiFilePdfBox, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { n, t } from '@nextcloud/l10n'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -1046,11 +1056,32 @@ async function downloadPeppol() {
 	}
 }
 
+/** Downloads the PDF. A quote gets its number when it is sent, so a draft is marked as sent first. */
+async function downloadQuote() {
+	if (!form.value.customerId || form.value.lines.every(isBlankLine)) {
+		// An empty quote must not use up a number
+		showError(t('faktura', 'Please choose a customer and enter at least one line first.'))
+		return
+	}
+	if (await confirmAction({
+		title: t('faktura', 'Download this quote?'),
+		lines: [t('faktura', 'The quote gets its number and is marked as sent. It can no longer be changed afterwards.')],
+		action: t('faktura', 'Mark as sent and download'),
+		icon: mdiDownload,
+	}) && await setStatus('sent')) {
+		downloadPdf()
+	}
+}
+
+/** Saves the PDF instead of showing it */
+function downloadPdf() {
+	window.location.assign(api.documents.pdfUrl(props.companyId, props.id, true))
+}
+
 /**
- *
- * @param send
+ * @param {''|'mail'|'download'} next what follows once the document is finalized
  */
-async function finalize(send = false) {
+async function finalize(next = '') {
 	confirmFinalize.value = false
 	if (dirty.value && !(await save(true))) {
 		return
@@ -1062,8 +1093,10 @@ async function finalize(send = false) {
 		message.value = result.warning
 			? { type: 'warning', text: result.warning }
 			: { type: 'success', text: t('faktura', 'Finalized as {number}. PDF and e-invoice are stored in your files.', { number: result.number }) }
-		if (send && !result.warning) {
+		if (next === 'mail' && !result.warning) {
 			sendMail.value = true
+		} else if (next === 'download' && !result.warning) {
+			downloadPdf()
 		}
 	} catch (e) {
 		if (!isConflict(e)) {
@@ -1164,18 +1197,20 @@ async function saveCustomer() {
 }
 
 /**
- *
- * @param status
+ * @param {string} status new status of the quote
+ * @return {Promise<boolean>} whether it worked
  */
 async function setStatus(status) {
 	if (dirty.value && !(await save(true))) {
-		return
+		return false
 	}
 	busy.value = true
 	try {
 		apply(await api.documents.setStatus(props.companyId, props.id, status))
+		return true
 	} catch (e) {
 		showError(errorText(e))
+		return false
 	} finally {
 		busy.value = false
 	}
