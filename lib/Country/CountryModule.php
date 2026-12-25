@@ -70,6 +70,9 @@ interface CountryModule {
 	 */
 	public function getAssetFormFields(): array;
 
+	/** Whether Asset\ProfitAllowances (Investitionsfreibetrag, Grundfreibetrag) apply. */
+	public function hasProfitAllowances(): bool;
+
 	/** Depreciation of fixed assets: low-value limit, first-year rule, declining-balance periods. */
 	public function getDepreciationRules(): \OCA\Faktura\Asset\DepreciationRules;
 

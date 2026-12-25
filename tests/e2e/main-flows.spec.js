@@ -142,7 +142,9 @@ test('cash-basis summary and year-end report', async ({ page }) => {
 	await expect(page.getByRole('row', { name: new RegExp('Abschreibungen \\(AfA\\).*' + eur('600,00')) })).toBeVisible()
 	await expect(page.getByRole('row', { name: /Büro, EDV, Arbeitsmittel|Sonstige Betriebsausgaben/ })).toContainText(new RegExp(eur('100,00')))
 	// 1,000 income - 600 depreciation - 100 expense
-	await expect(page.getByRole('row', { name: /Gewinn/ })).toContainText(new RegExp(eur('300,00')))
+	await expect(page.getByRole('row', { name: /^Gewinn(?! nach)/ })).toContainText(new RegExp(eur('300,00')))
+	// basic profit allowance: 15 %
+	await expect(page.getByRole('row', { name: /^Gewinn nach Freibeträgen/ })).toContainText(new RegExp(eur('255,00')))
 
 	const href = await page.getByRole('link', { name: 'Jahresabschluss (PDF)' }).getAttribute('href')
 	const pdf = await page.request.get(href)

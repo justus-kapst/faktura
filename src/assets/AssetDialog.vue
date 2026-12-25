@@ -104,6 +104,13 @@
 				v-model="form.privatePercent"
 				inputmode="decimal"
 				:label="t('faktura', 'Private %')" />
+			<NcSelect
+				v-if="allowance"
+				v-model="form.allowance"
+				:inputLabel="t('faktura', 'Investment allowance')"
+				:options="allowances"
+				:reduce="(o) => o.id"
+				:placeholder="t('faktura', 'Not decided yet')" />
 			<NcTextField
 				v-model="form.disposedOn"
 				type="date"
@@ -148,6 +155,15 @@
 		<p v-else-if="form.disposedOn && form.disposalKind === 'withdrawn'" class="asset-dialog__hint">
 			{{ t('faktura', 'The current value counts as income. If input tax was deducted for the purchase, VAT may be due as well; Faktura does not calculate it.') }}
 		</p>
+		<p v-if="allowance" class="asset-dialog__hint">
+			{{ t('faktura', 'The investment allowance ({law}) lowers the profit of the year of the purchase by {rate} % of the cost, for ecological investments by {eco} %, in addition to the depreciation. For new assets with a useful life of at least 4 years; not for buildings, equipment that runs on fossil energy, most intangible assets, and assets used for the investment-based part of the profit allowance. If the asset leaves within 4 years, the allowance is added back.', { law: '§ 11 EStG', rate: allowance.standard, eco: allowance.eco }) }}
+			<template v-if="parseAmount(form.privatePercent) > 0">
+				{{ t('faktura', 'Faktura calculates it only for the business share.') }}
+			</template>
+		</p>
+		<p v-if="errors.allowance" class="asset-dialog__error">
+			{{ t('faktura', errors.allowance) }}
+		</p>
 		<p v-if="errors.method" class="asset-dialog__error">
 			{{ t('faktura', errors.method) }}
 		</p>
@@ -169,7 +185,7 @@ import { confirmAction } from '../confirm.js'
 import { formatMoney } from '../dunning.js'
 import { parseAmount, sendDecimal } from '../money.js'
 import { vReveal } from '../reveal.js'
-import { applyCandidate, assetToForm, disposalOptions, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, typeOptions } from './assets.js'
+import { allowanceRates, applyCandidate, assetToForm, disposalOptions, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, typeOptions } from './assets.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -192,6 +208,20 @@ const candidate = ref(null)
 const methods = methodOptions()
 const types = typeOptions()
 const disposals = disposalOptions()
+
+/** Rates of the investment allowance, null where nothing can be claimed */
+const allowance = computed(() => {
+	const f = form.value
+	const possible = f.allowance || (f.method !== 'immediate' && Number(f.usefulLifeYears) >= 4 && !f.used && f.assetType !== 'car')
+	return possible ? allowanceRates(props.rules, f.acquiredOn) : null
+})
+const allowances = computed(() => allowance.value
+	? [
+			{ id: 'standard', label: t('faktura', 'Claim {rate} %', { rate: allowance.value.standard }) },
+			{ id: 'eco', label: t('faktura', 'Claim {rate} % (ecological)', { rate: allowance.value.eco }) },
+			{ id: 'none', label: t('faktura', 'Do not claim') },
+		]
+	: [])
 
 const priceLabel = computed(() => {
 	if (form.value.disposalKind === 'withdrawn') {

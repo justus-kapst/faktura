@@ -8,9 +8,11 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use OCA\Faktura\Asset\Disposal;
+use OCA\Faktura\Asset\ProfitAllowances;
 use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
+use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
@@ -51,6 +53,7 @@ class CashBasisService {
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
+	 *   allowances: ?array<string, mixed>,
 	 *   drafts: array{count: int, gross: int},
 	 *   unregisteredAssets: list<array<string, mixed>>,
 	 *   assetWarnings: list<array{reason: string, asset: string}>,
@@ -229,12 +232,36 @@ class CashBasisService {
 			'expenseTotal' => $expenseTotal,
 			'nonDeductible' => array_values($nonDeductible),
 			'profit' => $profit,
+			'allowances' => $this->allowances($company, $year, $profit),
 			'drafts' => $this->drafts->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1), false),
 			'unregisteredAssets' => $depreciation['unregistered'],
 			'assetWarnings' => $assetWarnings,
 			'assetProceeds' => $assetProceeds,
 			'vehicles' => $this->vehicleCosts($companyId, $perVehicle),
 			'entries' => $entries,
+		];
+	}
+
+	/**
+	 * What the profit is lowered by in the Austrian tax return: investment
+	 * allowance and Grundfreibetrag. "basic" is 0 for corporations and losses.
+	 *
+	 * @return ?array{claimed: list<array<string, mixed>>, addedBack: list<array<string, mixed>>, open: list<array<string, mixed>>, capped: bool, addBackField: string, basicField: string, basic: int, owner: string, profit: int}
+	 */
+	private function allowances(Company $company, int $year, int $profit): ?array {
+		$investment = $this->assets->investmentAllowance((int)$company->getId(), $year);
+		if ($investment === null) {
+			return null;
+		}
+		$profit += array_sum(array_column($investment['addedBack'], 'amount')) - array_sum(array_column($investment['claimed'], 'amount'));
+		$owner = ProfitAllowances::owner((string)$company->getLegalForm(), $company->getName());
+		$basic = $owner === 'corporation' ? 0 : ProfitAllowances::basic($profit, $year);
+		return $investment + [
+			'addBackField' => ProfitAllowances::ADD_BACK_FIELD,
+			'basicField' => ProfitAllowances::BASIC_FIELD,
+			'basic' => $basic,
+			'owner' => $owner,
+			'profit' => $profit - $basic,
 		];
 	}
 

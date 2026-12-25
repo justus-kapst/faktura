@@ -143,6 +143,54 @@
 					</tfoot>
 				</table>
 			</div>
+			<template v-if="allowanceRows.length || report.allowances?.open.length">
+				<h3>{{ t('faktura', 'Allowances') }}</h3>
+				<NcNoteCard v-for="o in report.allowances.open" :key="o.name" type="info">
+					{{ t('faktura', '{name}: an investment allowance of {amount} ({percent} %) is probably possible. It can only be claimed for the year of the purchase. Please decide in the asset register.', { name: o.name, amount: money(o.amount), percent: o.percent }) }}
+					<a href="#/assets" class="cash-basis__link">{{ t('faktura', 'Open the asset register') }}</a>
+				</NcNoteCard>
+				<div v-if="allowanceRows.length" class="cash-basis__scroll">
+					<table v-stack-table class="cash-basis__table">
+						<thead>
+							<tr>
+								<th>{{ t('faktura', 'Position') }}</th>
+								<th>{{ t('faktura', 'Form field') }}</th>
+								<th class="num">
+									{{ t('faktura', 'Amount') }}
+								</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr v-for="r in allowanceRows" :key="r.label + r.field">
+								<td>{{ r.label }}</td>
+								<td>{{ r.field }}</td>
+								<td class="num">
+									{{ money(r.amount) }}
+								</td>
+							</tr>
+						</tbody>
+						<tfoot>
+							<tr>
+								<td colspan="2">
+									{{ report.allowances.profit >= 0 ? t('faktura', 'Profit after allowances') : t('faktura', 'Loss after allowances') }}
+								</td>
+								<td class="num">
+									{{ money(report.allowances.profit) }}
+								</td>
+							</tr>
+						</tfoot>
+					</table>
+				</div>
+				<p v-if="report.allowances.basic > 0" class="muted">
+					{{ t('faktura', 'The basic profit allowance (15 % of the profit, {law}) is granted once per person and year, also with several businesses. The tax office takes it into account by itself.', { law: '§ 10 EStG' }) }}
+					<template v-if="report.allowances.owner === 'partnership'">
+						{{ t('faktura', 'In a partnership the partners divide it by their share of the profit.') }}
+					</template>
+				</p>
+				<p v-if="report.allowances.capped" class="muted">
+					{{ t('faktura', 'The investment allowance is limited to costs of EUR 1 million per year.') }}
+				</p>
+			</template>
 			<template v-if="report.vehicles?.length">
 				<h3>{{ t('faktura', 'Costs per vehicle') }}</h3>
 				<div class="cash-basis__scroll">
@@ -192,7 +240,7 @@
 
 <script setup>
 import { t } from '@nextcloud/l10n'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
@@ -216,6 +264,19 @@ const error = ref('')
 function money(cents) {
 	return formatMoney(cents, report.value?.currency ?? 'EUR')
 }
+
+/** What changes the profit below the summary (Austria) */
+const allowanceRows = computed(() => {
+	const a = report.value?.allowances
+	if (!a) {
+		return []
+	}
+	return [
+		...a.claimed.map((c) => ({ label: t('faktura', 'Investment allowance {name}', { name: c.name }), field: c.field, amount: -c.amount })),
+		...a.addedBack.map((c) => ({ label: t('faktura', 'Investment allowance added back, {name} left within 4 years', { name: c.name }), field: a.addBackField, amount: c.amount })),
+		...(a.basic > 0 ? [{ label: t('faktura', 'Basic profit allowance'), field: a.basicField, amount: -a.basic }] : []),
+	]
+})
 
 /** @param {{reason: string, asset: string}} w something missing for an asset that left */
 function assetWarning(w) {

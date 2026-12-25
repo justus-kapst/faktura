@@ -44,6 +44,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setProceeds(?int $proceeds)
  * @method ?string getProceedsOn() day the money came in, null = day of the disposal
  * @method void setProceedsOn(?string $proceedsOn)
+ * @method ?string getAllowance() investment allowance (AT): Asset\ProfitAllowances::CHOICES, null when not decided
+ * @method void setAllowance(?string $allowance)
  * @method string getAssetType() Asset\CarRules::TYPES
  * @method void setAssetType(string $assetType)
  * @method int getUsed() 1 = bought used
@@ -78,6 +80,7 @@ class Asset extends Entity implements \JsonSerializable {
 	protected ?string $disposalKind = null;
 	protected ?int $proceeds = null;
 	protected ?string $proceedsOn = null;
+	protected ?string $allowance = null;
 	protected string $assetType = 'other';
 	protected int $used = 0;
 	protected ?string $firstRegisteredOn = null;
@@ -104,6 +107,7 @@ class Asset extends Entity implements \JsonSerializable {
 		$this->addType('disposalKind', 'string');
 		$this->addType('proceeds', 'integer');
 		$this->addType('proceedsOn', 'string');
+		$this->addType('allowance', 'string');
 		$this->addType('assetType', 'string');
 		$this->addType('used', 'integer');
 		$this->addType('firstRegisteredOn', 'string');

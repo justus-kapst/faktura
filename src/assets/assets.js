@@ -33,6 +33,17 @@ export function disposalOptions() {
 	]
 }
 
+/**
+ * Rates of the Austrian investment allowance for an acquisition date
+ *
+ * @param {object} rules rules from the API
+ * @param {string} acquiredOn date
+ * @return {{standard: number, eco: number}|null} percent
+ */
+export function allowanceRates(rules, acquiredOn) {
+	return (rules?.allowances ?? []).find((p) => acquiredOn >= p.from && (p.to === null || acquiredOn <= p.to)) ?? null
+}
+
 /** Kinds of assets, where the country has limits for cars */
 export function typeOptions() {
 	return [
@@ -92,6 +103,7 @@ export function emptyAsset() {
 		disposalKind: 'sold',
 		proceeds: '',
 		proceedsOn: '',
+		allowance: null,
 		assetType: 'other',
 		used: false,
 		firstRegisteredOn: '',

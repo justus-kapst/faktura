@@ -197,6 +197,10 @@ final class AtCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	public function hasProfitAllowances(): bool {
+		return true;
+	}
+
 	/** Guide E 2 to the Beilage E 1a, notes 20, 29 and 40 */
 	public function getAssetFormFields(): array {
 		return [

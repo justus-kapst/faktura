@@ -197,6 +197,10 @@ final class DeCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	public function hasProfitAllowances(): bool {
+		return false;
+	}
+
 	/** Anlage EÜR 2026: lines 19 and 39 */
 	public function getAssetFormFields(): array {
 		return [

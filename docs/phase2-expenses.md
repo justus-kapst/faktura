@@ -168,6 +168,25 @@ above the limit only the recognized share of the proceeds counts. Declining
 balance goes to AT 9134 as long as it is calculated by the rate, and to 9130
 after the switch to linear.
 
+Austria, below the profit (`Asset\ProfitAllowances`); the profit itself does not
+change:
+
+- Investment allowance (§ 11 EStG), chosen per asset (`allowance`: `standard`,
+  `eco`, `none`, empty = not decided, then the summary points it out): 10 % / 15 %
+  of the cost in the year of the purchase (KZ 9276 / 9277), 20 % / 22 % for assets
+  acquired from November 2025 to December 2026 (KZ 9344 / 9345), for at most EUR 1
+  million per year. Refused for used assets, cars with CO₂ emissions, a useful
+  life below 4 years, low-value assets and purchases before 2023. An asset that
+  leaves within 4 years adds it back (KZ 9337), except when it was destroyed or
+  stolen. With a private share only the business share counts.
+- Basic profit allowance (Grundfreibetrag, § 10 EStG, KZ 9221): 15 % of the
+  profit after the investment allowance, up to a profit of EUR 33,000 (EUR 30,000
+  before 2024). Not for corporations, recognized by the legal form or name.
+
+The user has to know what else excludes the investment allowance (buildings,
+fossil energy, most intangible assets). The investment-based part of the profit
+allowance is not calculated.
+
 Receipt lines of the category `depreciation`, and of `low_value_assets` above
 the limit, that no asset uses still count in full; the summary, the year-end
 report and the expense name them. The summary and the VAT return also count the

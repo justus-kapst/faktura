@@ -15,7 +15,7 @@
 	.company strong { font-size: 10.5pt; }
 	h1 { font-size: 16pt; color: {{ design.accent }}; margin: 0 0 1mm; }
 	.subtitle { font-size: 10pt; margin-bottom: 5mm; }
-	h2 { font-size: 11pt; color: {{ design.accent }}; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 0.8pt solid {{ design.accent }}; }
+	h2 { font-size: 11pt; color: {{ design.accent }}; page-break-after: avoid; margin: 7mm 0 2mm; padding-bottom: 1mm; border-bottom: 0.8pt solid {{ design.accent }}; }
 	table.t { width: 100%; border-collapse: collapse; }
 	table.t th { text-align: left; font-weight: bold; padding: 1.2mm 1mm; border-bottom: 0.5pt solid {{ design.muted }}; }
 	table.t td { padding: 1.2mm 1mm; border-bottom: 0.3pt solid #dddddd; vertical-align: top; }
@@ -70,6 +70,20 @@
 {% if country == 'DE' %}<p class="note">Die Zeilennummern der Anlage EÜR ändern sich jedes Jahr; deshalb steht hier die Bezeichnung der Zeile.</p>{% endif %}
 {% for n in nonDeductible %}<p class="note">{{ n }}</p>{% endfor %}
 {% if vatInfo %}<p class="note">{{ vatInfo }}</p>{% endif %}
+
+{% if allowances %}
+<h2>Freibeträge</h2>
+{% if allowances.rows is not empty %}
+<table class="t">
+	<tbody>
+	<tr><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }} laut Aufstellung</td><td class="r nowrap">{{ allowances.before }}</td></tr>
+	{% for row in allowances.rows %}<tr><td>{{ row.field }}{% if row.name %} <span class="muted">{{ row.name }}</span>{% endif %}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endfor %}
+	<tr class="sum"><td>Nach Freibeträgen</td><td class="r nowrap">{{ allowances.profit }}</td></tr>
+	</tbody>
+</table>
+{% endif %}
+{% for n in allowances.notes %}<p class="note">{{ n }}</p>{% endfor %}
+{% endif %}
 
 <h2>Ausgaben nach Kategorie</h2>
 {% if categories is empty %}

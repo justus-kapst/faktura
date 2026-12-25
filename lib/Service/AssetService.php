@@ -12,6 +12,7 @@ use OCA\Faktura\Asset\CarRules;
 use OCA\Faktura\Asset\Depreciation;
 use OCA\Faktura\Asset\DepreciationRules;
 use OCA\Faktura\Asset\Disposal;
+use OCA\Faktura\Asset\ProfitAllowances;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\Asset;
 use OCA\Faktura\Db\AssetMapper;
@@ -81,7 +82,7 @@ class AssetService {
 				}
 			}
 		}
-		return ['year' => $year, 'rules' => self::rulesView($rules), 'assets' => $out, 'totals' => $totals];
+		return ['year' => $year, 'rules' => self::rulesView($rules) + ['allowances' => $this->hasAllowances($companyId) ? ProfitAllowances::periods() : null], 'assets' => $out, 'totals' => $totals];
 	}
 
 	/**
@@ -133,6 +134,75 @@ class AssetService {
 				static fn (array $c): bool => $c['needsAsset'] && (int)substr((string)$c['paidOn'], 0, 4) === $year,
 			)),
 		];
+	}
+
+	private function hasAllowances(int $companyId): bool {
+		return $this->countries->get($this->companies->find($companyId)->getCountryCode())->hasProfitAllowances();
+	}
+
+	/**
+	 * Investment allowance of a year (AT, § 11 EStG): claimed, added back
+	 * because the asset left within four years, and open where the user has
+	 * not decided yet. Null in countries without it.
+	 *
+	 * @return ?array{
+	 *   claimed: list<array{name: string, percent: int, field: string, base: int, amount: int}>,
+	 *   addedBack: list<array{name: string, amount: int}>,
+	 *   open: list<array{name: string, percent: int, amount: int}>,
+	 *   capped: bool
+	 * }
+	 */
+	public function investmentAllowance(int $companyId, int $year): ?array {
+		if (!$this->hasAllowances($companyId)) {
+			return null;
+		}
+		$out = ['claimed' => [], 'addedBack' => [], 'open' => [], 'capped' => false];
+		$assets = $this->assets->findByCompany($companyId);
+		usort($assets, static fn (Asset $a, Asset $b): int => $a->getId() <=> $b->getId());
+		// Bases by year, oldest asset first, so that an added back amount is the one that was claimed
+		$left = [];
+		foreach ($assets as $a) {
+			$bought = (int)substr($a->getAcquiredOn(), 0, 4);
+			$rates = ProfitAllowances::rates($a->getAcquiredOn());
+			if ($rates === null) {
+				continue;
+			}
+			$base = self::allowanceBase($a);
+			$choice = $a->getAllowance();
+			if ($choice === null) {
+				if ($bought === $year && self::allowanceObstacle($a) === null && $a->getDisposedOn() === null) {
+					$out['open'][] = ['name' => $a->getName(), 'percent' => $rates['standard'][0], 'amount' => ProfitAllowances::percentOf($base, $rates['standard'][0])];
+				}
+				continue;
+			}
+			if ($choice === ProfitAllowances::NONE) {
+				continue;
+			}
+			$left[$bought] ??= ProfitAllowances::MAX_BASE;
+			$counted = min($base, $left[$bought]);
+			$left[$bought] -= $counted;
+			[$percent, $field] = $rates[$choice];
+			$amount = ProfitAllowances::percentOf($counted, $percent);
+			if ($bought === $year) {
+				$out['claimed'][] = ['name' => $a->getName(), 'percent' => $percent, 'field' => $field, 'base' => $counted, 'amount' => $amount];
+				$out['capped'] = $out['capped'] || $counted < $base;
+			}
+			$gone = $a->getDisposedOn();
+			// Not after an accident, a fire or theft (§ 11 Abs. 5 Z 3 EStG)
+			if ($gone !== null && (int)substr($gone, 0, 4) === $year && $a->getDisposalKind() !== Disposal::DESTROYED && ProfitAllowances::leftEarly($a->getAcquiredOn(), $gone)) {
+				$out['addedBack'][] = ['name' => $a->getName(), 'amount' => $amount];
+			}
+		}
+		return $out;
+	}
+
+	/** Cost the allowance is calculated from: recognized for tax, without the private share. */
+	private static function allowanceBase(Asset $a): int {
+		return ExpenseCalculator::businessShare($a->getRecognizedCost() ?? $a->getCost(), $a->getPrivatePercentE6());
+	}
+
+	private static function allowanceObstacle(Asset $a): ?string {
+		return ProfitAllowances::obstacle($a->getAcquiredOn(), $a->getUsefulLifeYears(), $a->getMethod(), $a->getUsed() === 1, $a->getAssetType());
 	}
 
 	/** @return array<string, mixed> */
@@ -351,6 +421,14 @@ class AssetService {
 		}
 		$a->setDecliningRateE6($rate);
 		$this->applyType($a, $rules, $v, $values);
+		$allowance = $this->hasAllowances($companyId) ? $v->oneOf('allowance', ProfitAllowances::CHOICES) : null;
+		$a->setAllowance($allowance === '' ? null : $allowance);
+		if ($allowance === ProfitAllowances::STANDARD || $allowance === ProfitAllowances::ECO) {
+			$obstacle = $acquired === '' ? null : self::allowanceObstacle($a);
+			if ($obstacle !== null) {
+				$v->addError('allowance', $obstacle);
+			}
+		}
 		$private = $v->decimalE6('privatePercent') ?? 0;
 		if ($private < 0 || $private > 100_000_000) {
 			$v->addError('privatePercent', 'Out of range');
@@ -467,12 +545,17 @@ class AssetService {
 		return $recognized === null || $a->getCost() === 0 ? $proceeds : (int)round($proceeds * $recognized / $a->getCost());
 	}
 
-	/** @return array<int, int> deductible depreciation of the years that are over */
+	/** @return array<int, int> deductible depreciation and investment allowance of the years that are over */
 	private function pastYears(Asset $a, DepreciationRules $rules): array {
 		$out = [];
 		for ($year = (int)substr($a->getInServiceOn(), 0, 4); $year < $this->currentYear(); $year++) {
 			$parts = $this->deductibleIn($a, $rules, $year);
 			$out[$year] = $parts['planned'] + $parts['residual'];
+		}
+		$bought = (int)substr($a->getAcquiredOn(), 0, 4);
+		$rate = ProfitAllowances::rates($a->getAcquiredOn())[$a->getAllowance() ?? ''][0] ?? 0;
+		if ($rate > 0 && $bought < $this->currentYear()) {
+			$out[$bought] = ($out[$bought] ?? 0) + ProfitAllowances::percentOf(self::allowanceBase($a), $rate);
 		}
 		return $out;
 	}
@@ -532,6 +615,7 @@ class AssetService {
 			'disposalKind' => $a->getDisposalKind(),
 			'proceeds' => $a->getProceeds(),
 			'proceedsOn' => $a->getProceedsOn(),
+			'allowance' => $a->getAllowance(),
 			'assetType' => $a->getAssetType(),
 			'used' => $a->getUsed() === 1,
 			'firstRegisteredOn' => $a->getFirstRegisteredOn(),
@@ -570,7 +654,7 @@ class AssetService {
 			'in_service_on' => $a->getInServiceOn(), 'cost' => $a->getCost(), 'useful_life_years' => $a->getUsefulLifeYears(),
 			'method' => $a->getMethod(), 'declining_rate_e6' => $a->getDecliningRateE6(), 'private_percent_e6' => $a->getPrivatePercentE6(),
 			'expense_line_id' => $a->getExpenseLineId(), 'disposed_on' => $a->getDisposedOn(),
-			'disposal_kind' => $a->getDisposalKind(), 'proceeds' => $a->getProceeds(), 'proceeds_on' => $a->getProceedsOn(),
+			'allowance' => $a->getAllowance(), 'disposal_kind' => $a->getDisposalKind(), 'proceeds' => $a->getProceeds(), 'proceeds_on' => $a->getProceedsOn(),
 			'asset_type' => $a->getAssetType(), 'used' => $a->getUsed(), 'first_registered_on' => $a->getFirstRegisteredOn(),
 			'new_price' => $a->getNewPrice(), 'recognized_cost' => $a->getRecognizedCost(),
 		];

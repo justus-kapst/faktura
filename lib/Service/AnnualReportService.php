@@ -10,6 +10,7 @@ namespace OCA\Faktura\Service;
 use DateTimeImmutable;
 use OCA\Faktura\Asset\Depreciation;
 use OCA\Faktura\Asset\Disposal;
+use OCA\Faktura\Asset\ProfitAllowances;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\EInvoice\Formatter;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
@@ -108,6 +109,7 @@ class AnnualReportService {
 						default => 'ausgeschieden ',
 					} . $date($a['disposedOn']) . ($a['proceeds'] !== null ? ' um ' . $money($a['proceeds']) : '') : '',
 					$a['recognizedCost'] < $a['cost'] ? 'steuerlich anerkannt ' . $money($a['recognizedCost']) : '',
+					in_array($a['allowance'], [ProfitAllowances::STANDARD, ProfitAllowances::ECO], true) ? 'Investitionsfreibetrag ' . (ProfitAllowances::rates($a['acquiredOn'])[$a['allowance']][0] ?? 0) . ' %' : '',
 					(float)$a['privatePercent'] > 0 ? $f->percent($a['privatePercent']) . ' privat' : '',
 				])),
 				'cost' => $money($a['cost']),
@@ -149,6 +151,7 @@ class AnnualReportService {
 
 		return [
 			'warnings' => $missing,
+			'allowances' => self::allowances($report['allowances'], $report['profit'], $money),
 			'country' => $country,
 			'year' => $year,
 			'vehicles' => array_map(static fn (array $v): array => ['plate' => $v['plate'] !== '' ? $v['plate'] : 'ohne Kennzeichen', 'name' => $v['name'], 'count' => $v['count'], 'amount' => $money($v['amount'])], $report['vehicles']),
@@ -204,6 +207,38 @@ class AnnualReportService {
 			], $report['entries']),
 			'seller' => ['name' => (string)$company->getName()],
 		];
+	}
+
+	/**
+	 * Rows below the profit: Investitionsfreibetrag and Grundfreibetrag (AT).
+	 *
+	 * @param ?array<string, mixed> $a allowances of the cash-basis summary
+	 * @param callable(int): string $money
+	 * @return ?array{rows: list<array{field: string, name: string, amount: string}>, before: string, profit: string, notes: list<string>}
+	 */
+	private static function allowances(?array $a, int $profit, callable $money): ?array {
+		if ($a === null) {
+			return null;
+		}
+		$rows = $notes = [];
+		foreach ($a['claimed'] as $c) {
+			$rows[] = ['field' => $c['field'], 'name' => $c['name'], 'amount' => $money(-$c['amount'])];
+		}
+		foreach ($a['addedBack'] as $c) {
+			$rows[] = ['field' => $a['addBackField'], 'name' => $c['name'], 'amount' => $money($c['amount'])];
+		}
+		if ($a['basic'] > 0) {
+			$rows[] = ['field' => $a['basicField'], 'name' => '', 'amount' => $money(-$a['basic'])];
+			$notes[] = 'Der Grundfreibetrag (15 % des Gewinns, § 10 EStG) steht jeder Person nur einmal im Jahr zu, auch bei mehreren Betrieben. Das Finanzamt berücksichtigt ihn von sich aus.'
+				. ($a['owner'] === 'partnership' ? ' Bei einer Personengesellschaft teilen ihn die Gesellschafter nach ihrem Gewinnanteil auf.' : '');
+		}
+		foreach ($a['open'] as $o) {
+			$notes[] = sprintf('%s: Ein Investitionsfreibetrag von %s (%d %%, § 11 EStG) ist wahrscheinlich möglich, im Anlagenverzeichnis aber noch nicht entschieden. Er kann nur in diesem Jahr geltend gemacht werden.', $o['name'], $money($o['amount']), $o['percent']);
+		}
+		if ($a['capped']) {
+			$notes[] = 'Der Investitionsfreibetrag gilt höchstens für Anschaffungskosten von 1 Mio. Euro im Jahr.';
+		}
+		return $rows === [] && $notes === [] ? null : ['rows' => $rows, 'before' => $money($profit), 'profit' => $money($a['profit']), 'notes' => $notes];
 	}
 
 	/**

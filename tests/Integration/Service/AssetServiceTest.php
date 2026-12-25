@@ -409,6 +409,61 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame(['opening' => 200000, 'additions' => 0, 'amount' => 100000, 'disposals' => 100000, 'closing' => 0], $row($this->assets->register(self::USER, $this->companyId, 2027)));
 	}
 
+	public function testInvestmentAllowanceAndBasicAllowance(): void {
+		$this->income('50000', '2026-02-01');
+		$machine = ['name' => 'Maschine', 'acquiredOn' => '2026-03-01', 'cost' => '10000', 'usefulLifeYears' => 5, 'method' => 'linear', 'privatePercent' => '10'];
+		$asset = $this->assets->create(self::USER, $this->companyId, $machine);
+		$cash = Server::get(CashBasisService::class);
+
+		// Not decided yet: only a hint with the possible amount, 20 % of the business share
+		$open = $cash->year(self::USER, $this->companyId, 2026)['allowances'];
+		self::assertSame([['name' => 'Maschine', 'percent' => 20, 'amount' => 180000]], $open['open']);
+		self::assertSame([], $open['claimed']);
+
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], $machine + ['allowance' => 'standard']);
+		$report = $cash->year(self::USER, $this->companyId, 2026);
+		// The depreciation stays, the allowance comes on top
+		self::assertSame(180000, array_column($report['expenses'], null, 'category')['depreciation']['amount']);
+		$a = $report['allowances'];
+		self::assertSame([], $a['open']);
+		self::assertSame(180000, $a['claimed'][0]['amount']);
+		self::assertStringStartsWith('9344', $a['claimed'][0]['field']);
+		self::assertSame(495000, $a['basic']);
+		self::assertSame($report['profit'] - 180000 - 495000, $a['profit']);
+
+		// Sold within four years: added back, but not after an accident
+		$sold = $machine + ['allowance' => 'standard', 'disposedOn' => '2028-05-01', 'proceeds' => '1000'];
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], $sold + ['disposalKind' => 'sold']);
+		self::assertSame([['name' => 'Maschine', 'amount' => 180000]], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
+		$this->assets->update(self::USER, $this->companyId, $asset['id'], ['proceeds' => ''] + $sold + ['disposalKind' => 'destroyed']);
+		self::assertSame([], $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack']);
+
+		$reports = Server::get(AnnualReportService::class);
+		self::assertCount(2, $reports->viewModel(self::USER, $this->companyId, 2026)['allowances']['rows']);
+		self::assertStringStartsWith('%PDF-', $reports->pdf(self::USER, $this->companyId, 2026)['content']);
+	}
+
+	public function testInvestmentAllowanceIsRefused(): void {
+		$base = ['name' => 'Laptop', 'acquiredOn' => '2026-03-01', 'cost' => '1800', 'usefulLifeYears' => 3, 'method' => 'linear', 'allowance' => 'standard'];
+		self::assertArrayHasKey('allowance', $this->refused($base));
+		self::assertArrayHasKey('allowance', $this->refused(['usefulLifeYears' => 5, 'used' => true] + $base));
+	}
+
+	public function testInvestmentAllowanceIsCappedPerYear(): void {
+		foreach (['A' => '800000', 'B' => '400000'] as $name => $cost) {
+			$this->assets->create(self::USER, $this->companyId, ['name' => $name, 'acquiredOn' => '2026-03-01', 'cost' => $cost, 'usefulLifeYears' => 10, 'method' => 'linear', 'allowance' => 'eco']);
+		}
+		$a = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2026)['allowances'];
+		self::assertSame([17600000, 4400000], array_column($a['claimed'], 'amount'));
+		self::assertTrue($a['capped']);
+		self::assertSame(0, $a['basic']);
+	}
+
+	public function testGermanyHasNoAllowances(): void {
+		$this->smallGermanCompany();
+		self::assertNull(Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2026)['allowances']);
+	}
+
 	public function testGermanyHasNoCarLimits(): void {
 		$this->smallGermanCompany();
 		$car = $this->assets->create(self::USER, $this->companyId, ['name' => 'Kombi', 'acquiredOn' => '2026-03-01', 'cost' => '60000', 'usefulLifeYears' => 6, 'assetType' => 'car', 'used' => true]);
