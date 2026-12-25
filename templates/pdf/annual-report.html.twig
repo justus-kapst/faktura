@@ -62,8 +62,8 @@
 	<tbody>
 	<tr class="group"><td colspan="2">Betriebseinnahmen</td></tr>
 	{% for row in form %}{% if row.kind == 'income' %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endif %}{% endfor %}
-	<tr class="group"><td colspan="2">Betriebsausgaben</td></tr>
-	{% for row in form %}{% if row.kind == 'expense' %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endif %}{% endfor %}
+	{% for row in form|filter(row => row.kind == 'expense') %}{% if loop.first %}<tr class="group"><td colspan="2">Betriebsausgaben</td></tr>
+	{% endif %}<tr><td>{{ row.field }}</td><td class="r nowrap">{{ row.amount }}</td></tr>{% endfor %}
 	<tr class="sum"><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }}</td><td class="r nowrap">{{ summary.profit }}</td></tr>
 	</tbody>
 </table>

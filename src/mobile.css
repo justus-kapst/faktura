@@ -124,11 +124,10 @@
 		overflow-wrap: anywhere;
 	}
 
-	/* Heading left, value right. A grid keeps a long heading from running
-	   into the next value; the heading spans all rows of the value. */
+	/* Heading left, value right; the heading spans all rows of the value. */
 	table.fk-stack.fk-stack > * > tr > [data-label] {
 		display: grid;
-		grid-template-columns: 38% minmax(0, 1fr);
+		grid-template-columns: 42% minmax(0, 1fr);
 		column-gap: 8px;
 		align-items: baseline;
 		justify-items: start;
@@ -146,7 +145,11 @@
 		color: var(--color-text-maxcontrast);
 		font-weight: normal;
 		text-align: start;
-		overflow-wrap: break-word;
+		/* As wide as its column, or a long word would run into the value */
+		justify-self: stretch;
+		min-width: 0;
+		overflow-wrap: anywhere;
+		-webkit-hyphens: auto;
 		hyphens: auto;
 	}
 

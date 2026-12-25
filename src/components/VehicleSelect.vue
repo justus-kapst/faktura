@@ -25,7 +25,7 @@
 				{{ option.isNew ? t('faktura', 'Add vehicle "{plate}"', { plate: option.plate }, undefined, { escape: false }) : option.label }}
 			</template>
 			<template #no-options>
-				{{ t('faktura', 'No vehicles yet. Type a licence plate to add one.') }}
+				{{ onlyArchived ? t('faktura', 'There are only archived vehicles. Type a licence plate to add another one.') : t('faktura', 'No vehicles yet. Type a licence plate to add one.') }}
 			</template>
 		</NcSelect>
 		<p v-if="problem || error" class="vehicle-select__error">
@@ -57,6 +57,7 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'busy'])
 
 const vehicles = ref([])
+const onlyArchived = ref(false)
 const adding = ref(false)
 const problem = ref('')
 
@@ -106,7 +107,9 @@ onBeforeUnmount(() => {
 
 onMounted(async () => {
 	try {
-		vehicles.value = await api.vehicles.list(props.companyId)
+		const all = await api.vehicles.list(props.companyId, undefined, true)
+		vehicles.value = all.filter((v) => !v.archived)
+		onlyArchived.value = all.length > 0 && vehicles.value.length === 0
 	} catch (e) {
 		problem.value = errorText(e)
 	}

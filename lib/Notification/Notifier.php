@@ -145,6 +145,13 @@ class Notifier implements INotifier {
 				$notification->setLink($page . '#/expenses/' . (int)($params['expense'] ?? 0));
 				break;
 			case 'fixed_cost_fetch':
+				if (isset($params['expense'])) {
+					// Paper or other: sent on the due date, together with the draft
+					$notification->setParsedSubject($l->t('Fixed cost "%s" is due: please add the receipt', [(string)($params['name'] ?? '')]));
+					$notification->setParsedMessage($l->t('Scan or photograph a paper receipt and drop it on the expenses (or into the receipt inbox folder); it is attached to the waiting draft.'));
+					$notification->setLink($page . '#/expenses');
+					break;
+				}
 				$url = (string)($params['url'] ?? '');
 				$notification->setParsedSubject($l->t('Fixed cost "%s": a new invoice is ready to be fetched', [(string)($params['name'] ?? '')]));
 				$notification->setParsedMessage($url !== ''

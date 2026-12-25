@@ -20,3 +20,12 @@ it('does not leave the form locked when it is removed while a plate is being add
 	wrapper.unmount()
 	expect(onBusy.mock.calls).toEqual([[true], [false]])
 })
+
+it('does not offer archived vehicles, but says that there are some', async () => {
+	api.vehicles.list.mockResolvedValueOnce([{ id: 1, plate: 'B-AB 123', name: null, archived: true }])
+	const NcSelect = { props: ['options'], template: '<div>{{ options.length }} <slot name="no-options" /></div>' }
+	const wrapper = mount(VehicleSelect, { props: { companyId: 1 }, global: { stubs: { NcSelect } } })
+	await flushPromises()
+	expect(wrapper.text()).toMatch(/^0 /)
+	expect(wrapper.text()).toContain('There are only archived vehicles.')
+})

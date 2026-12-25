@@ -61,23 +61,7 @@ class AnnualReportService {
 		$date = static fn (?string $d): string => $d === null || $d === '' ? '' : $f->date(new DateTimeImmutable(substr($d, 0, 10)));
 		$gross = $report['vatMethod'] === 'gross';
 
-		$separate = $report['income']['taxFreeField'] !== '' && $report['income']['taxFree'] !== 0;
-		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net'] - $report['income']['assets'] - ($separate ? $report['income']['taxFree'] : 0)), 'kind' => 'income']];
-		if ($separate) {
-			$form[] = ['field' => $report['income']['taxFreeField'], 'amount' => $money($report['income']['taxFree']), 'kind' => 'income'];
-		}
-		if ($report['income']['assets'] !== 0) {
-			$form[] = ['field' => $report['income']['assetsField'], 'amount' => $money($report['income']['assets']), 'kind' => 'income'];
-		}
-		if ($gross) {
-			$form[] = ['field' => $report['vat']['incomeField'], 'amount' => $money($report['vat']['received']), 'kind' => 'income'];
-		}
-		foreach (self::byField($report['expenses']) as $row) {
-			$form[] = ['field' => $row['field'], 'amount' => $money($row['amount']), 'kind' => 'expense'];
-		}
-		if ($gross) {
-			$form[] = ['field' => $report['vat']['inputTaxField'], 'amount' => $money($report['vat']['inputTax']), 'kind' => 'expense'];
-		}
+		$form = array_map(static fn (array $row): array => array_replace($row, ['amount' => $money($row['amount'])]), self::formRows($report));
 		$income = $report['income']['net'] + ($gross ? $report['vat']['received'] : 0);
 		$expenses = $report['expenseTotal'] + ($gross ? $report['vat']['inputTax'] : 0);
 
@@ -240,6 +224,35 @@ class AnnualReportService {
 			$notes[] = 'Der Investitionsfreibetrag gilt höchstens für Anschaffungskosten von 1 Mio. Euro im Jahr.';
 		}
 		return $rows === [] && $notes === [] ? null : ['rows' => $rows, 'before' => $money($profit), 'profit' => $money($a['profit']), 'notes' => $notes];
+	}
+
+	/**
+	 * Rows of the tax form with their amounts in cents. Rows of 0 say nothing
+	 * and are left out, except for the income of a year without any.
+	 *
+	 * @param array<string, mixed> $report of CashBasisService::year()
+	 * @return list<array{field: string, amount: int, kind: string}>
+	 */
+	public static function formRows(array $report): array {
+		$income = $report['income'];
+		$gross = $report['vatMethod'] === 'gross';
+		$taxFree = $income['taxFreeField'] !== '' ? $income['taxFree'] : 0;
+		$rows = [
+			['field' => $income['field'], 'amount' => $income['net'] - $income['assets'] - $taxFree, 'kind' => 'income'],
+			['field' => $income['taxFreeField'], 'amount' => $taxFree, 'kind' => 'income'],
+			['field' => $income['assetsField'], 'amount' => $income['assets'], 'kind' => 'income'],
+		];
+		if ($gross) {
+			$rows[] = ['field' => $report['vat']['incomeField'], 'amount' => $report['vat']['received'], 'kind' => 'income'];
+		}
+		foreach (self::byField($report['expenses']) as $row) {
+			$rows[] = $row + ['kind' => 'expense'];
+		}
+		if ($gross) {
+			$rows[] = ['field' => $report['vat']['inputTaxField'], 'amount' => $report['vat']['inputTax'], 'kind' => 'expense'];
+		}
+		$filled = array_values(array_filter($rows, static fn (array $row): bool => $row['amount'] !== 0));
+		return in_array('income', array_column($filled, 'kind'), true) ? $filled : [$rows[0], ...$filled];
 	}
 
 	/**

@@ -40,6 +40,18 @@ describe('MasterDataView', () => {
 		expect(service.remove).toHaveBeenCalledWith(4)
 	})
 
+	it('says that there are only archived entries', async () => {
+		const wrapper = await open()
+		service.list.mockImplementation(async (q, archived) => archived ? [{ id: 4, name: 'Schraube', archived: true }] : [])
+		await wrapper.vm.$.setupState.load()
+		await flushPromises()
+		expect(wrapper.text()).toContain('There are only archived entries')
+		service.list.mockResolvedValue([])
+		await wrapper.vm.$.setupState.load()
+		await flushPromises()
+		expect(wrapper.text()).not.toContain('There are only archived entries')
+	})
+
 	it('offers a viewer nothing to save', async () => {
 		const wrapper = await open('viewer')
 		await wrapper.find('tbody tr').trigger('click')

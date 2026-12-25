@@ -82,8 +82,7 @@
 						v-model="line.privatePercent"
 						class="fc-line__small"
 						:label="t('faktura', 'Private %')"
-						inputmode="decimal"
-						:helperText="i === 0 ? t('faktura', 'e.g. 20 for a phone also used privately') : ''" />
+						inputmode="decimal" />
 					<NcCheckboxRadioSwitch v-model="line.deductible" :disabled="smallBusiness">
 						{{ t('faktura', 'Input tax deductible') }}
 					</NcCheckboxRadioSwitch>
@@ -104,6 +103,9 @@
 						:wanted="wantsVehicle(line.category)"
 						:error="fields['lines.' + i + '.vehicle'] ?? ''"
 						@busy="(value) => { busy = value }" />
+					<p v-if="i === 0" class="fc-line__note">
+						{{ t('faktura', 'Private %: e.g. 20 for a phone also used privately') }}
+					</p>
 					<p v-if="!smallBusiness && noInputTaxLaw(categories, line)" class="fc-line__note">
 						{{ noInputTaxText(noInputTaxLaw(categories, line)) }}
 					</p>

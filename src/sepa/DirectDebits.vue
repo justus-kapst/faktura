@@ -166,9 +166,9 @@
 							</td>
 							<td>{{ collectionText(run) }}</td>
 							<td class="sepa__text">
-								<template v-for="(item, i) in run.items" :key="item.id">
-									<a href="#" @click.prevent="$emit('openDocument', item.documentId)">{{ item.documentNumber }}</a><span v-if="item.returnedOn" class="sepa__returned" :title="returnReasonLabel(item.returnReason)"> ({{ item.returnReason ? t('faktura', 'returned: {reason}', { reason: item.returnReason }) : t('faktura', 'returned') }})</span><span v-else-if="item.bookedOn && run.status === 'created'" class="sepa__muted"> ({{ t('faktura', 'booked') }})</span><span v-if="i < run.items.length - 1">, </span>
-								</template>
+								<div v-for="item in run.items" :key="item.id">
+									<a href="#" @click.prevent="$emit('openDocument', item.documentId)">{{ item.documentNumber }}</a><span v-if="item.returnedOn" class="sepa__returned" :title="returnReasonLabel(item.returnReason)"> ({{ item.returnReason ? t('faktura', 'returned: {reason}', { reason: item.returnReason }) : t('faktura', 'returned') }})</span><span v-else-if="item.bookedOn && run.status === 'created'" class="sepa__muted"> ({{ t('faktura', 'booked') }})</span>
+								</div>
 							</td>
 							<td class="num">
 								{{ formatMoney(run.total, run.currency) }}
@@ -625,6 +625,11 @@ function onSaved() {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
 	vertical-align: top;
+}
+
+/* Nextcloud keeps table cells on one line */
+.sepa__table td:not(.num, .sepa__nowrap) {
+	white-space: normal;
 }
 
 .sepa__table a {

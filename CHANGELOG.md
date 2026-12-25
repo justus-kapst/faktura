@@ -32,6 +32,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - RZL export: a cash discount comes before the payment and has the special code 99, as RZL needs it to clear the invoice. Before, the invoice stayed open in RZL.
 - RZL export: credit notes and their refunds have an open item number of their own (16 digits, starting with 9). Before, the credit note RK-2026-0001 had the same number as the invoice RE-2026-0001. If a credit note was exported before the update and is refunded afterwards, the tax advisor has to match the two by hand.
 - Cash book: the daily cash report (PDF) no longer shows a difference when money is taken to the bank, or otherwise moved, after the cash count on the same day. Such entries are listed separately, down to the closing balance. An entry that was missing at the count, such as a forgotten receipt, still explains its difference.
+- Direct debits: in the list of files, the invoices are shown below each other. After a returned collective debit, their texts covered the total and the status, and the "Download" button was cut off.
+- Phones: long headings such as "Anschaffungskosten" wrap instead of covering the value next to them.
+- Year-end report (PDF): lines of the tax form with 0.00 are left out. The income line stays if there was no income.
+- Vehicles, customers and articles: if all entries are archived, the list says so instead of "No vehicles yet". The same applies to choosing a vehicle for an expense.
+- Fixed costs: the reminder for receipts on paper asks to scan and add the receipt. Before, it said that an invoice was ready to be fetched.
+- Fixed costs: the help text for the private share is no longer squeezed into a narrow column.
 
 ## [0.12.0] - 2026-12-25
 

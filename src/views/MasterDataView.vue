@@ -29,7 +29,7 @@
 
 		<NcNoteCard v-if="loadError" type="error" :text="loadError" />
 		<NcLoadingIcon v-else-if="loading && rows.length === 0" :size="32" />
-		<NcEmptyContent v-else-if="rows.length === 0" :name="query ? t('faktura', 'Nothing found') : emptyText" />
+		<NcEmptyContent v-else-if="rows.length === 0" v-bind="emptyState" />
 		<table v-else v-stack-table class="master-data__table">
 			<thead>
 				<tr>
@@ -135,6 +135,8 @@ const props = defineProps({
 })
 
 const rows = ref([])
+/** Nothing is listed, but there are archived entries */
+const onlyArchived = ref(false)
 const query = ref('')
 const showArchived = ref(false)
 const loading = ref(false)
@@ -147,6 +149,15 @@ const importing = ref(false)
 
 /** Fields with a number that is typed with the separators of the user's language */
 const decimalFields = computed(() => props.fields.filter((f) => f.inputmode === 'decimal'))
+
+const emptyState = computed(() => {
+	if (query.value) {
+		return { name: t('faktura', 'Nothing found') }
+	}
+	return onlyArchived.value
+		? { name: t('faktura', 'There are only archived entries'), description: t('faktura', 'Turn on "Show archived" to see them.') }
+		: { name: props.emptyText }
+})
 
 const dialogButtons = computed(() => [
 	{ label: isViewer.value ? t('faktura', 'Close') : t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { editing.value = null } },
@@ -177,7 +188,9 @@ async function load() {
 	loadError.value = ''
 	try {
 		const result = await props.service.list(query.value || undefined, showArchived.value)
+		const archived = result.length || query.value || showArchived.value ? [] : await props.service.list(undefined, true)
 		if (id === requestId) {
+			onlyArchived.value = archived.length > 0
 			rows.value = result
 		}
 	} catch (error) {

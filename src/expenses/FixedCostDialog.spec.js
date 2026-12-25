@@ -11,7 +11,7 @@ enableAutoUnmount(afterEach)
 
 it('points out a rate that is not usual in the country', () => {
 	const options = { knownVatRates: ['19', '7', '16', '5'] }
-	const hint = (vatRate) => mount(FixedCostDialog, { props: { companyId: 1, vatRate, options } }).find('.fc-line__note').exists()
+	const hint = (vatRate) => mount(FixedCostDialog, { props: { companyId: 1, vatRate, options } }).text().includes('is not a usual VAT rate')
 	expect(hint('20')).toBe(true)
 	expect(hint('19')).toBe(false)
 })
