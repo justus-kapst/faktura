@@ -265,6 +265,8 @@ final class AtCountryModule extends AbstractCountryModule {
 			'§ 7 Abs. 1 EStG',
 			cars: new CarRules(8, 4000000, 3333333, '§ 8 Abs. 6 EStG', '§ 20 Abs. 1 Z 2 lit. b EStG'),
 			decliningNewOnly: true,
+			// Only business assets when used for more than half in the business (EStR 2000 Rz 479, 2477)
+			privatePropertyFrom: 50,
 		);
 	}
 

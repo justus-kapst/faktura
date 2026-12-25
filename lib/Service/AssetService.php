@@ -93,7 +93,8 @@ class AssetService {
 	 *
 	 * Proceeds are the sale prices of the year, and the values of assets taken
 	 * for private use; "counted" is lower for cars above the limit. Warnings
-	 * name assets with something missing: kind (how it left) or proceeds.
+	 * name assets with something missing: kind (how it left) or proceeds; or with
+	 * too much private use, see privateWarning().
 	 *
 	 * @return array{entries: list<array{category: string, date: string, reference: string, amount: int}>, proceeds: list<array{name: string, kind: string, date: string, amount: int, counted: int}>, warnings: list<array{reason: string, asset: string}>, linkedLines: list<int>, unregistered: list<array<string, mixed>>}
 	 */
@@ -106,6 +107,10 @@ class AssetService {
 			if ($parts['planned'] !== 0) {
 				$entries[] = ['category' => $parts['declining'] && $fields['declining'] !== null ? 'depreciation_declining' : $asset->getCategory(),
 					'date' => sprintf('%04d-12-31', $year), 'reference' => 'AfA ' . $asset->getName(), 'amount' => $parts['planned']];
+			}
+			$private = self::privateWarning($asset, $rules, $year);
+			if ($private !== null) {
+				$warnings[] = ['reason' => $private, 'asset' => $asset->getName()];
 			}
 			$kind = $asset->getDisposalKind();
 			if ($parts['residual'] !== 0) {
@@ -134,6 +139,26 @@ class AssetService {
 				static fn (array $c): bool => $c['needsAsset'] && (int)substr((string)$c['paidOn'], 0, 4) === $year,
 			)),
 		];
+	}
+
+	/**
+	 * Austria: an asset used for half or more privately is no business asset
+	 * (EStR 2000 Rz 479, 2477).
+	 *
+	 * @return ?string private_since: it was one before, so it has to be taken
+	 *                 out at its current value; private_always: never was one, but its book
+	 *                 value and proceeds count in this year
+	 */
+	private static function privateWarning(Asset $a, DepreciationRules $rules, int $year): ?string {
+		$limit = $rules->privatePropertyFrom === null ? null : $rules->privatePropertyFrom * 1_000_000;
+		$left = $a->getDisposedOn() === null ? null : (int)substr($a->getDisposedOn(), 0, 4);
+		if ($limit === null || (int)substr($a->getAcquiredOn(), 0, 4) > $year || $a->privateShareIn($year) < $limit) {
+			return null;
+		}
+		if ($a->getPrivatePercentE6() >= $limit) {
+			return $left === $year ? 'private_always' : null;
+		}
+		return $left === null || $left > $year ? 'private_since' : null;
 	}
 
 	private function hasAllowances(int $companyId): bool {
@@ -196,7 +221,7 @@ class AssetService {
 		return $out;
 	}
 
-	/** Cost the allowance is calculated from: recognized for tax, without the private share. */
+	/** Cost the allowance is calculated from: recognized for tax, without the private share in the year of the purchase. */
 	private static function allowanceBase(Asset $a): int {
 		return ExpenseCalculator::businessShare($a->getRecognizedCost() ?? $a->getCost(), $a->getPrivatePercentE6());
 	}
@@ -436,6 +461,7 @@ class AssetService {
 			$v->addError('privatePercent', 'Out of range');
 		}
 		$a->setPrivatePercentE6($private);
+		$this->applyPrivateByYear($a, $v, $input);
 		$allowance = $this->hasAllowances($companyId) ? $v->oneOf('allowance', ProfitAllowances::CHOICES) : null;
 		$a->setAllowance($allowance === '' ? null : $allowance);
 		if ($allowance === ProfitAllowances::STANDARD || $allowance === ProfitAllowances::ECO) {
@@ -474,6 +500,42 @@ class AssetService {
 		$cars = $rules->cars;
 		$a->setRecognizedCost($cars === null || $a->getAssetType() === CarRules::OTHER ? null
 			: $cars->recognizedCost($a->getCost(), $this->isNetCost($a), $a->getNewPrice()));
+	}
+
+	/**
+	 * Private shares of later years, a list of {year, percent}. Left as they
+	 * are when the input does not name them.
+	 *
+	 * @param array<string, mixed> $input
+	 */
+	private function applyPrivateByYear(Asset $a, Validator $v, array $input): void {
+		if (array_key_exists('privateByYear', $input)) {
+			$shares = [];
+			foreach (array_values((array)($input['privateByYear'] ?? [])) as $i => $row) {
+				$rv = new Validator((array)$row);
+				$year = $rv->int('year', 1900, 2200);
+				$percent = $rv->decimalE6('percent', true) ?? 0;
+				if ($percent < 0 || $percent > 100_000_000) {
+					$rv->addError('percent', 'Out of range');
+				}
+				if ($year === null) {
+					$rv->addError('year', 'Required');
+				} elseif (isset($shares[$year])) {
+					$rv->addError('year', 'This year is already in the list');
+				} else {
+					$shares[$year] = $percent;
+				}
+				foreach ($rv->errors() as $field => $message) {
+					$v->addError('privateByYear.' . $i . '.' . $field, $message);
+				}
+			}
+			ksort($shares);
+			$a->setPrivateByYear($shares === [] ? null : json_encode($shares, JSON_THROW_ON_ERROR));
+		}
+		$first = array_key_first($a->laterPrivateShares());
+		if ($first !== null && $a->getAcquiredOn() !== '' && $first <= (int)substr($a->getAcquiredOn(), 0, 4)) {
+			$v->addError('privateByYear', 'Only years after the purchase');
+		}
 	}
 
 	/**
@@ -542,7 +604,7 @@ class AssetService {
 	private function deductibleIn(Asset $a, DepreciationRules $rules, int $year): array {
 		$schedule = $this->schedule($a, $rules, $a->getRecognizedCost() ?? $a->getCost());
 		$parts = Depreciation::in($schedule, $year);
-		$parts['planned'] = ExpenseCalculator::businessShare($parts['planned'], $a->getPrivatePercentE6());
+		$parts['planned'] = ExpenseCalculator::businessShare($parts['planned'], $a->privateShareIn($year));
 		return $parts;
 	}
 
@@ -617,6 +679,12 @@ class AssetService {
 			'method' => $a->getMethod(),
 			'decliningRate' => ScaledDecimal::toString($a->getDecliningRateE6()),
 			'privatePercent' => ScaledDecimal::toString($a->getPrivatePercentE6()),
+			'privateByYear' => array_map(
+				static fn (int $from, int $share): array => ['year' => $from, 'percent' => ScaledDecimal::toString($share)],
+				array_keys($a->laterPrivateShares()), $a->laterPrivateShares(),
+			),
+			// Of the year shown
+			'privateShare' => ScaledDecimal::toString($a->privateShareIn($year)),
 			'expenseId' => $a->getExpenseId(),
 			'expenseLineId' => $a->getExpenseLineId(),
 			'disposedOn' => $a->getDisposedOn(),
@@ -653,6 +721,7 @@ class AssetService {
 			'decliningNewOnly' => $rules->decliningNewOnly,
 			'electric' => $rules->electric,
 			'cars' => $rules->cars,
+			'privatePropertyFrom' => $rules->privatePropertyFrom,
 		];
 	}
 
@@ -662,7 +731,7 @@ class AssetService {
 			'name' => $a->getName(), 'category' => $a->getCategory(), 'acquired_on' => $a->getAcquiredOn(),
 			'in_service_on' => $a->getInServiceOn(), 'cost' => $a->getCost(), 'useful_life_years' => $a->getUsefulLifeYears(),
 			'method' => $a->getMethod(), 'declining_rate_e6' => $a->getDecliningRateE6(), 'private_percent_e6' => $a->getPrivatePercentE6(),
-			'expense_line_id' => $a->getExpenseLineId(), 'disposed_on' => $a->getDisposedOn(),
+			'private_by_year' => $a->getPrivateByYear(), 'expense_line_id' => $a->getExpenseLineId(), 'disposed_on' => $a->getDisposedOn(),
 			'allowance' => $a->getAllowance(), 'disposal_kind' => $a->getDisposalKind(), 'proceeds' => $a->getProceeds(), 'proceeds_on' => $a->getProceedsOn(),
 			'asset_type' => $a->getAssetType(), 'used' => $a->getUsed(), 'first_registered_on' => $a->getFirstRegisteredOn(),
 			'new_price' => $a->getNewPrice(), 'recognized_cost' => $a->getRecognizedCost(),

@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { inputDecimal } from '../format.js'
-import { allowanceRates, applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice } from './assets.js'
+import { allowanceRates, applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, nextPrivateShare } from './assets.js'
 
 const de = { declining: [{ from: '2025-07-01', to: '2027-12-31', maxPercent: 30, maxFactor: 3 }] }
 
@@ -46,6 +46,14 @@ describe('assets', () => {
 		const ids = (rules) => methodOptions(rules).map((m) => m.id)
 		expect(ids({ electric: null })).not.toContain('electric')
 		expect(ids({ electric: { from: '2025-07-01' } })).toContain('electric')
+	})
+
+	it('starts a later private share with the one of the year before', () => {
+		const form = { ...emptyAsset(), acquiredOn: '2026-03-01', privatePercent: '20' }
+		expect(nextPrivateShare(form, 2026)).toEqual({ year: '2027', percent: '20' })
+		expect(nextPrivateShare(form, 2029).year).toBe('2029')
+		form.privateByYear = [{ year: '2027', percent: '35' }]
+		expect(nextPrivateShare(form, 2030)).toEqual({ year: '2028', percent: '35' })
 	})
 
 	it('knows the shortest useful life of a car like the server', () => {

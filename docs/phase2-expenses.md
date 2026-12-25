@@ -131,7 +131,20 @@ In the year of disposal the asset still has its depreciation: AT the full year
 when it was used more than six months of it, else half (§ 7 Abs. 2 EStG); DE by
 months, the month of the disposal included. The book value left (`residual`)
 is written off in the same year, in full even with a private share.
-The private share reduces the amount that counts as expense.
+The private share reduces the amount that counts as expense. It can change from
+a later year on (`private_by_year`, JSON year → share ×10^6); a year without its
+own value takes the one of the year before, and earlier years stay as they were.
+The investment allowance uses the share of the year of the purchase.
+
+Austria: used for half or less in the business, an asset is private property as a
+rule (EStR 2000 Rz 479, 2477). When a later share gets there, the summary, the
+year-end report and the dialog ask to enter it as taken for private use, at its
+current value; an investment allowance claimed less than four years ago is added
+back then (Rz 3823, 3827). Whether a single year of more private use is enough is
+not said there, so Faktura does not do it by itself. If the share was that high
+from the start, book value and proceeds do not count for tax; Faktura warns in
+the year of the disposal. Germany: less business use alone is no withdrawal (BFH
+21.8.2012, VIII R 11/11), so nothing is asked.
 
 German companies can write off purely electric vehicles bought from 1 July 2025
 to 31 December 2027, new or used, with fixed shares of the cost (method

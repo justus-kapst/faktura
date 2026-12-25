@@ -103,6 +103,7 @@ export function emptyAsset() {
 		method: 'linear',
 		decliningRate: '',
 		privatePercent: '0',
+		privateByYear: [],
 		expenseLineId: null,
 		disposedOn: '',
 		disposalKind: 'sold',
@@ -128,6 +129,7 @@ export function assetToForm(asset) {
 		...asset,
 		cost: inputDecimal((asset.cost / 100).toFixed(2)),
 		privatePercent: inputDecimal(asset.privatePercent),
+		privateByYear: (asset.privateByYear ?? []).map((p) => ({ year: String(p.year), percent: inputDecimal(p.percent) })),
 		inServiceOn: asset.inServiceOn === asset.acquiredOn ? '' : asset.inServiceOn,
 		disposedOn: asset.disposedOn ?? '',
 		disposalKind: asset.disposalKind ?? (asset.disposedOn ? null : 'sold'),
@@ -158,6 +160,22 @@ export function applyCandidate(form, c, lowValueLimit, net = false) {
 		category: c.category,
 		method: c.category === 'low_value_assets' && (net ? c.net : c.cost) <= lowValueLimit ? 'immediate' : form.method,
 		expenseLineId: c.expenseLineId,
+	}
+}
+
+/**
+ * Next private share to enter: a year later, with the share of the year before
+ *
+ * @param {object} form form values
+ * @param {number} thisYear current year
+ * @return {{year: string, percent: string}} new row
+ */
+export function nextPrivateShare(form, thisYear) {
+	const last = form.privateByYear.at(-1)
+	const first = Number(form.acquiredOn.slice(0, 4)) + 1
+	return {
+		year: String(last ? Number(last.year) + 1 : Math.max(first || 0, thisYear)),
+		percent: last ? last.percent : form.privatePercent,
 	}
 }
 

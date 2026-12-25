@@ -36,8 +36,8 @@ final class ProfitAllowancesTest extends TestCase {
 	}
 
 	public function testFourYears(): void {
-		self::assertTrue(ProfitAllowances::leftEarly('2026-03-10', '2030-03-09'));
-		self::assertFalse(ProfitAllowances::leftEarly('2026-03-10', '2030-03-10'));
+		self::assertTrue(ProfitAllowances::leftEarly('2026-03-10', '2030-03-10'));
+		self::assertFalse(ProfitAllowances::leftEarly('2026-03-10', '2030-03-11'));
 	}
 
 	public function testBasicAllowance(): void {

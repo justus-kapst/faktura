@@ -2571,6 +2571,15 @@ OC.L10N.register(
  "No longer marked as overpaid": "Wird nicht mehr als „Zu viel bezahlt“ angezeigt",
  "Marked as overpaid again": "Wird wieder als „Zu viel bezahlt“ angezeigt",
  "No cash discount: collected by direct debit": "Kein Skonto, da Einzug per Lastschrift",
- "{document}: paid too much, or paid back (negative), with the VAT in it. The VAT return contains this VAT, the export does not: the amount stays open on the customer account.": "{document}: zu viel bezahlt oder zurückgezahlt (negativ), dahinter die enthaltene Umsatzsteuer. Sie steht in der Umsatzsteuervoranmeldung, aber nicht im Export: Der Betrag bleibt auf dem Kundenkonto offen."
+ "{document}: paid too much, or paid back (negative), with the VAT in it. The VAT return contains this VAT, the export does not: the amount stays open on the customer account.": "{document}: zu viel bezahlt oder zurückgezahlt (negativ), dahinter die enthaltene Umsatzsteuer. Sie steht in der Umsatzsteuervoranmeldung, aber nicht im Export: Der Betrag bleibt auf dem Kundenkonto offen.",
+ "From year": "Ab Jahr",
+ "From the purchase on": "Ab der Anschaffung",
+ "Other private share later": "Später anderer Privatanteil",
+ "Only years after the purchase": "Nur Jahre nach der Anschaffung",
+ "This year is already in the list": "Dieses Jahr steht schon in der Liste",
+ "When at least half of the use is private, the asset becomes private property in Austria as a rule. Then please enter it as taken for private use, with the day and the current value.": "Bei mindestens 50 % privater Nutzung gehört das Anlagegut in Österreich in der Regel zum Privatvermögen. Bitte dann als privat entnommen eintragen, mit Tag und aktuellem Wert.",
+ "If only the private share of later years is different, go back and choose \"Other private share later\".": "Ist nur der Privatanteil späterer Jahre anders, gehen Sie zurück und wählen Sie „Später anderer Privatanteil“.",
+ "{name}: at least half of its use is private in this year. In Austria it then becomes private property as a rule. Please enter it as taken for private use, with the day and the current value. An investment allowance of the last four years is added back then. Business use after that counts as an expense of its own, for cars for example as kilometre allowance.": "{name}: Das Anlagegut wird in diesem Jahr mindestens zur Hälfte privat genutzt. In Österreich gehört es dann in der Regel zum Privatvermögen. Bitte als privat entnommen eintragen, mit Tag und aktuellem Wert. Ein Investitionsfreibetrag der letzten vier Jahre wird dann wieder hinzugerechnet. Die betriebliche Nutzung danach zählt als eigene Ausgabe, bei Autos zum Beispiel als Kilometergeld.",
+ "{name}: at least half of its use was private from the start. In Austria it then is private property as a rule, and its book value and sale price do not count for tax. Faktura includes both here, please check.": "{name}: Das Anlagegut wurde von Anfang an mindestens zur Hälfte privat genutzt. In Österreich gehört es dann in der Regel zum Privatvermögen, Restbuchwert und Verkaufspreis zählen steuerlich nicht. Faktura rechnet hier beide ein, bitte prüfen."
 },
 "nplurals=2; plural=(n != 1);");
