@@ -12,7 +12,7 @@ import { canLeave } from '../store.js'
 vi.mock('../confirm.js', () => ({ confirmAction: vi.fn() }))
 vi.mock('../api.js', async (original) => ({
 	...await original(),
-	api: { expenses: { categories: vi.fn(() => Promise.resolve([])), create: vi.fn(), update: vi.fn(), get: vi.fn(), reverse: vi.fn(), fileUrl: () => '/file' }, vehicles: { list: vi.fn(() => Promise.resolve([])) } },
+	api: { expenses: { categories: vi.fn(() => Promise.resolve([])), create: vi.fn(), update: vi.fn(), get: vi.fn(), reverse: vi.fn(), book: vi.fn(), remove: vi.fn(), fileUrl: () => '/file' }, vehicles: { list: vi.fn(() => Promise.resolve([])) } },
 }))
 
 enableAutoUnmount(afterEach)
@@ -133,6 +133,93 @@ describe('ExpenseEditor', () => {
 			await click('Book')
 			expect(wrapper.find('.confirm').text().split('is in the future').length - 1).toBe(hints)
 		}
+	})
+
+	it('sends the revision it has read and books the one of its own save', async () => {
+		await open({ status: 'draft', number: null }, { revision: 'r1' })
+		api.expenses.update.mockResolvedValue({ ...await api.expenses.get(), revision: 'r2' })
+		await click('Book')
+		expect(api.expenses.update.mock.lastCall[2].revision).toBe('r1')
+		api.expenses.book.mockResolvedValue(await api.expenses.get())
+		await wrapper.findAll('.confirm__button')[1].trigger('click')
+		await flushPromises()
+		expect(api.expenses.book).toHaveBeenCalledWith(1, 7, 'r2')
+	})
+
+	it('overwrites nothing that was changed elsewhere and loads it only on request', async () => {
+		const elsewhere = 'This draft was changed in the meantime'
+		await open({ status: 'draft', number: null }, { revision: 'r1' })
+		api.expenses.update.mockRejectedValue(new ApiError('x', 409, 'changed', {}, [], { message: 'x' }))
+		const supplier = () => wrapper.find('.expense__wide input')
+		await supplier().setValue('Mine')
+		await click('Save draft')
+		await click('Book')
+		expect(api.expenses.update).toHaveBeenCalledTimes(1)
+		expect(wrapper.find('.confirm').exists()).toBe(false)
+		expect(wrapper.text()).toContain(elsewhere)
+		expect(supplier().element.value).toBe('Mine')
+
+		const theirs = await api.expenses.get()
+		api.expenses.get.mockResolvedValue({ ...theirs, expense: { ...theirs.expense, supplierName: 'Theirs' }, revision: 'r9' })
+		await click('Load the current version')
+		expect(supplier().element.value).toBe('Theirs')
+		expect(wrapper.text()).not.toContain(elsewhere)
+		await supplier().setValue('Now mine')
+		await click('Save draft')
+		expect(api.expenses.update.mock.lastCall[2]).toMatchObject({ supplierName: 'Now mine', revision: 'r9' })
+	})
+
+	it('goes on with its own save when only the answer to it was lost', async () => {
+		await open({ status: 'draft', number: null }, { revision: 'r1' })
+		const stored = await api.expenses.get()
+		const supplier = () => wrapper.find('.expense__wide input')
+		const sent = () => api.expenses.update.mock.calls.map(([, , data]) => [data.supplierName, data.revision])
+		api.expenses.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await supplier().setValue('One')
+		await click('Save draft')
+		await supplier().setValue('Two')
+		api.expenses.update.mockResolvedValueOnce({ ...stored, revision: 'r2' })
+		api.expenses.update.mockResolvedValueOnce({ ...stored, expense: { ...stored.expense, supplierName: 'Two' }, revision: 'r3' })
+		await click('Save draft')
+		expect(sent()).toEqual([['One', 'r1'], ['One', 'r1'], ['Two', 'r2']])
+		expect(supplier().element.value).toBe('Two')
+
+		// Somebody else changed it in between
+		api.expenses.update.mockRejectedValueOnce(new ApiError('No connection', 0))
+		await supplier().setValue('Three')
+		await click('Save draft')
+		api.expenses.update.mockRejectedValueOnce(new ApiError('x', 409, 'changed'))
+		await supplier().setValue('Four')
+		await click('Save draft')
+		expect(sent().slice(3)).toEqual([['Three', 'r3'], ['Three', 'r3']])
+		expect(wrapper.text()).toContain('This draft was changed in the meantime')
+		expect(supplier().element.value).toBe('Four')
+	})
+
+	it('counts as changed when it was undone after a lost save', async () => {
+		await open({ status: 'draft', number: null }, { revision: 'r1' })
+		api.expenses.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		const supplier = wrapper.find('.expense__wide input')
+		await supplier.setValue('One')
+		await click('Save draft')
+		await supplier.setValue('Baumarkt')
+		confirmAction.mockResolvedValueOnce(false)
+		expect(await canLeave()).toBe(false)
+		expect(confirmAction).toHaveBeenCalledOnce()
+	})
+
+	it('deletes its own draft after a lost save, but not what somebody else changed', async () => {
+		await open({ status: 'draft', number: null }, { revision: 'r1' })
+		api.expenses.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await wrapper.find('.expense__wide input').setValue('One')
+		await click('Save draft')
+		api.expenses.update.mockRejectedValueOnce(new ApiError('x', 409, 'changed'))
+		await wrapper.vm.$.setupState.doRemove()
+		expect(api.expenses.remove).not.toHaveBeenCalled()
+		expect(wrapper.text()).toContain('This draft was changed in the meantime')
+		api.expenses.update.mockResolvedValueOnce({ revision: 'r2' })
+		await wrapper.vm.$.setupState.doRemove()
+		expect(api.expenses.remove.mock.calls).toEqual([[1, 7, 'r2']])
 	})
 
 	const amounts = () => wrapper.findAllComponents({ name: 'AmountField' }).map((a) => a.props('error'))

@@ -58,6 +58,44 @@ describe('DocumentEditor', () => {
 		expect(api.documents.update.mock.calls.map((c) => c[2].revision)).toEqual(['r1', 'r1+'])
 	})
 
+	it('goes on with its own save when only the answer to it was lost', async () => {
+		await open()
+		const sent = () => api.documents.update.mock.calls.map(([, , data]) => [data.title, data.revision])
+		api.documents.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await type('One')
+		await click('Save')
+		await type('Two')
+		await click('Save')
+		await type('Three')
+		await click('Save')
+		expect(sent()).toEqual([['One', 'r1'], ['One', 'r1'], ['Two', 'r1+'], ['Three', 'r1++']])
+		expect(wrapper.text()).not.toContain('This draft was changed in the meantime')
+	})
+
+	it('saves the text from before again when it was undone after a lost save', async () => {
+		await open()
+		api.documents.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await type('One')
+		await click('Save')
+		await type('Web')
+		expect(await canLeave()).toBe(true)
+		expect(api.documents.update.mock.calls.map(([, , data]) => [data.title, data.revision])).toEqual([['One', 'r1'], ['One', 'r1'], ['Web', 'r1+']])
+	})
+
+	it('deletes its own draft after a lost save, but not what somebody else changed', async () => {
+		await open()
+		api.documents.update.mockRejectedValueOnce(new ApiError('Bad gateway', 502))
+		await type('One')
+		await click('Save')
+		spawnDialog.mockResolvedValue(true)
+		api.documents.update.mockRejectedValueOnce(changed())
+		await wrapper.vm.$.setupState.remove()
+		expect(api.documents.remove).not.toHaveBeenCalled()
+		expect(wrapper.text()).toContain('This draft was changed in the meantime')
+		await wrapper.vm.$.setupState.remove()
+		expect(api.documents.remove.mock.calls).toEqual([[1, 5, 'r1+']])
+	})
+
 	it('creates a customer without leaving the document and selects it', async () => {
 		await open()
 		await click('New customer')

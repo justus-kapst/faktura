@@ -86,7 +86,10 @@ class BookingCollector {
 		$paid = $this->paidTaxes->between($companyId, $from, $to);
 		foreach ($paid as $t) {
 			if ($t['prepayment'] && $t['category'] !== PaidTaxes::EXCESS && !$t['surplus']) {
-				$paidDown[] = ['type' => 'invoice', 'due_date' => null] + $t;
+				// Paid back with a credit note: negative here, but an open item of its own in RZL
+				$credit = $t['document_id'] !== $t['invoice_id'];
+				$sign = $credit ? -1 : 1;
+				$paidDown[] = ['type' => $credit ? 'credit_note' : 'invoice', 'base' => $sign * $t['base'], 'tax' => $sign * $t['tax'], 'due_date' => null] + $t;
 			}
 		}
 		$issued = array_filter($this->taxes->findIssuedForExport($companyId, $from, $to), static fn (array $row): bool => !$row['prepayment']);
