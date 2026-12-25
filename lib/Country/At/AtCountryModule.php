@@ -170,6 +170,13 @@ final class AtCountryModule extends AbstractCountryModule {
 			'vatIncomeField' => '',
 			'inputTaxField' => '',
 			'taxFreeField' => '',
+			// Small businesses have to use the gross method (guide E 2, no. 18.3 and 18.4): VAT they owe
+			// as recipients is an expense when paid (EStR 2000 Rz 745), only the balance is entered
+			'vatPaidField' => $smallBusiness ? '9230 Übrige Betriebsausgaben' : '',
+			'vatRefundField' => $smallBusiness ? '9090 Übrige Betriebseinnahmen' : '',
+			'vatNetted' => true,
+			// Due and paid in January: counts in the new year (EStR 2000 Rz 4632)
+			'vatTenDays' => false,
 		];
 	}
 

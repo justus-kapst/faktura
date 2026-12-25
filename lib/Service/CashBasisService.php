@@ -17,6 +17,8 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\Db\VatPayment;
+use OCA\Faktura\Db\VatPaymentMapper;
 use OCA\Faktura\Db\VehicleMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
@@ -42,6 +44,7 @@ class CashBasisService {
 		private PaidTaxes $paidTaxes,
 		private VehicleMapper $vehicles,
 		private OpenDrafts $drafts,
+		private VatPaymentMapper $vatPayments,
 	) {
 	}
 
@@ -50,6 +53,7 @@ class CashBasisService {
 	 *   year: int, currency: string, vatMethod: string,
 	 *   income: array{field: string, net: int, tax: int, gross: int, count: int, taxFree: int, taxFreeField: string, assets: int, assetsField: string},
 	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
+	 *   vatPayments: array{paidField: string, paid: int, paidCount: int, refundField: string, refunded: int, refundCount: int},
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
@@ -211,6 +215,25 @@ class CashBasisService {
 			$entries[] = ['date' => $p['date'], 'kind' => 'income', 'reference' => ($sold ? 'Verkauf ' : 'Entnahme ') . $p['name'], 'category' => '',
 				'field' => $assetFields['proceeds'], 'net' => $p['counted'], 'tax' => 0, 'amount' => $p['counted']];
 		}
+
+		// VAT settled with the tax office: an expense or income where the form asks for it
+		$settled = ['paidField' => $rules['vatPaidField'], 'paid' => 0, 'paidCount' => 0, 'refundField' => $rules['vatRefundField'], 'refunded' => 0, 'refundCount' => 0];
+		$vatPayments = $this->vatPayments->findCountedIn($companyId, $year);
+		$balance = array_sum(array_map(static fn (VatPayment $p): int => $p->getAmount(), $vatPayments));
+		foreach ($vatPayments as $p) {
+			// Netted: refunds lower the payments, or the other way round
+			$refund = $rules['vatNetted'] ? $balance < 0 : $p->getAmount() < 0;
+			$amount = $refund ? -$p->getAmount() : $p->getAmount();
+			$settled[$refund ? 'refunded' : 'paid'] += $amount;
+			$settled[$refund ? 'refundCount' : 'paidCount']++;
+			$field = $settled[$refund ? 'refundField' : 'paidField'];
+			if ($field !== '') {
+				$entries[] = ['date' => $p->getPaidOn(), 'kind' => $refund ? 'income' : 'expense',
+					'reference' => ($p->getAmount() < 0 ? 'USt-Erstattung ' : 'USt-Zahlung ') . self::vatPeriod($p->getPeriod(), $p->getVatYear()), 'category' => '',
+					'field' => $field, 'net' => 0, 'tax' => $amount, 'amount' => $amount];
+			}
+		}
+
 		$order = array_flip(array_keys(array_merge(array_slice(ExpenseCategories::LABELS, 0, 4), ['depreciation_declining' => 0, 'asset_book_value' => 0], ExpenseCategories::LABELS)));
 		uasort($categories, static fn (array $a, array $b): int => ($order[$a['category']] ?? 99) <=> ($order[$b['category']] ?? 99));
 		$expenseTotal = array_sum(array_column($categories, 'amount'));
@@ -218,9 +241,11 @@ class CashBasisService {
 
 		$profit = $income['net'] - $expenseTotal;
 		if ($gross) {
-			// Gross method: received VAT is income, paid input tax an expense.
-			// VAT paid to or refunded by the tax office is not tracked yet.
+			// Gross method: received VAT is income, paid input tax an expense
 			$profit += $income['tax'] - $inputTax;
+		}
+		if ($settled['paidField'] !== '') {
+			$profit += $settled['refunded'] - $settled['paid'];
 		}
 		return [
 			'year' => $year,
@@ -228,6 +253,7 @@ class CashBasisService {
 			'vatMethod' => $rules['vatMethod'],
 			'income' => $income,
 			'vat' => ['incomeField' => $rules['vatIncomeField'], 'received' => $income['tax'], 'inputTaxField' => $rules['inputTaxField'], 'inputTax' => $inputTax],
+			'vatPayments' => $settled,
 			'expenses' => array_values($categories),
 			'expenseTotal' => $expenseTotal,
 			'nonDeductible' => array_values($nonDeductible),
@@ -302,6 +328,16 @@ class CashBasisService {
 		$csv = (string)stream_get_contents($out);
 		fclose($out);
 		return "\u{FEFF}" . $csv;
+	}
+
+	/** Period of a VAT payment for the German reports. */
+	private static function vatPeriod(string $period, int $year): string {
+		return match (true) {
+			$period === 'year' => 'Jahreserklärung ' . $year,
+			$period === 'special' => 'Sondervorauszahlung ' . $year,
+			$period[0] === 'Q' => $period[1] . '. Quartal ' . $year,
+			default => $period . '/' . $year,
+		};
 	}
 
 	/** Share of an amount in whole percent, commercially rounded. */

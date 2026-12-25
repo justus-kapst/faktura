@@ -98,7 +98,7 @@ interface CountryModule {
 	 * treated ("net": VAT is neither income nor expense, AT net method;
 	 * "gross": received VAT is income and paid input tax is an expense, DE EÜR).
 	 *
-	 * @return array{incomeField: string, vatMethod: 'net'|'gross', vatIncomeField: string, inputTaxField: string, taxFreeField: string} taxFreeField: own field for income without VAT, empty = none
+	 * @return array{incomeField: string, vatMethod: 'net'|'gross', vatIncomeField: string, inputTaxField: string, taxFreeField: string, vatPaidField: string, vatRefundField: string, vatNetted: bool, vatTenDays: bool} taxFreeField: own field for income without VAT, empty = none; vatPaidField, vatRefundField: VAT paid to and refunded by the tax office, empty = does not count; vatNetted: only the balance of the year is entered; vatTenDays: a payment by 10 January may count in the year before
 	 */
 	public function getCashBasisRules(bool $smallBusiness): array;
 

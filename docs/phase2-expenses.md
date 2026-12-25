@@ -217,6 +217,29 @@ VAT-registered businesses use the net method (VAT is not income/expense).
 Small businesses have no VAT, all amounts are gross. The AT gross method
 (9093 vereinnahmte USt / USt-Zahllast as expense) is not offered at first.
 
+## VAT payments to the tax office
+
+Table `faktura_vat_payments`: date, amount (cents, negative = refund), year
+and period of the VAT return (`01`–`12`, `Q1`–`Q4`, `special` for the
+Sondervorauszahlung, `year` for the annual return), the year it counts in and
+a note. Recorded below the VAT return (`VatPaymentService`), part of the
+backup, changes are in the audit log.
+
+- DE: an expense (Anlage EÜR Kz 186), a refund is income (Kz 141). Small
+  businesses too: they may owe VAT as recipients (§ 13b UStG).
+- AT: the net method leaves the profit alone (guide E 2, no. 18.4); the
+  payments are listed only. Small businesses always use the gross method: for
+  them the balance of the year counts, payments in KZ 9230, a surplus of
+  refunds in KZ 9090 (E 2, no. 18.3).
+- Ten-day rule in Germany (§ 11 EStG): an advance payment for the previous year counts
+  there if it was both due and paid by 10 January. The due date depends on the
+  permanent extension, and with a direct debit it counts instead of the day the
+  money is taken. Therefore the user chooses the year of a payment made in
+  January for November, December or the fourth quarter.
+- Interest and late charges on VAT belong into other lines of the Anlage EÜR
+  and are entered as expenses.
+- VAT a small business owes for a fixed asset is part of its cost.
+
 ## Yearly summary
 
 `GET /companies/{id}/cash-basis/{year}`: income (net, VAT), expenses per

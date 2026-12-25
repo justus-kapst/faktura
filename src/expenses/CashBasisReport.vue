@@ -41,11 +41,14 @@
 				<a href="#/assets" class="cash-basis__link">{{ t('faktura', 'Open the asset register') }}</a>
 			</NcNoteCard>
 			<p v-if="report.vatMethod === 'gross'" class="muted">
-				{{ t('faktura', 'Gross method: received VAT counts as income and paid input tax as expense. VAT payments to and refunds from the tax office are not recorded yet and have to be added.') }}
+				{{ t('faktura', 'Gross method: received VAT counts as income and paid input tax as expense, VAT paid to the tax office as expense and refunds as income.') }}
 			</p>
 			<p v-else class="muted">
 				{{ t('faktura', 'Net method: VAT is neither income nor expense; only non-deductible input tax is part of the expenses.') }}
 			</p>
+			<NcNoteCard v-if="report.vatMethod === 'gross' && settlements === 0" type="warning">
+				{{ t('faktura', 'No VAT payments to the tax office and no refunds are recorded for this year. If there were any, the profit is not complete: please record them in the view "VAT return".') }}
+			</NcNoteCard>
 			<div class="cash-basis__scroll">
 				<table v-stack-table class="cash-basis__table">
 					<thead>
@@ -102,6 +105,16 @@
 								{{ money(report.vat.received) }}
 							</td>
 						</tr>
+						<tr v-if="report.vatPayments?.refundField && report.vatPayments.refundCount">
+							<td>{{ t('faktura', 'VAT refunded by the tax office') }}</td>
+							<td>{{ report.vatPayments.refundField }}</td>
+							<td class="num">
+								{{ report.vatPayments.refundCount }}
+							</td>
+							<td class="num">
+								{{ money(report.vatPayments.refunded) }}
+							</td>
+						</tr>
 						<tr class="cash-basis__section">
 							<td colspan="4">
 								{{ t('faktura', 'Expenses') }}
@@ -123,6 +136,16 @@
 							<td />
 							<td class="num">
 								{{ money(report.vat.inputTax) }}
+							</td>
+						</tr>
+						<tr v-if="report.vatPayments?.paidField && report.vatPayments.paidCount">
+							<td>{{ t('faktura', 'VAT paid to the tax office') }}</td>
+							<td>{{ report.vatPayments.paidField }}</td>
+							<td class="num">
+								{{ report.vatPayments.paidCount }}
+							</td>
+							<td class="num">
+								{{ money(report.vatPayments.paid) }}
 							</td>
 						</tr>
 						<tr v-if="report.expenses.length === 0">
@@ -259,6 +282,8 @@ const year = ref(thisYear)
 const report = ref(null)
 const loading = ref(true)
 const error = ref('')
+/** VAT payments and refunds recorded for the year */
+const settlements = computed(() => (report.value?.vatPayments?.paidCount ?? 0) + (report.value?.vatPayments?.refundCount ?? 0))
 
 /** @param {number} cents amount */
 function money(cents) {

@@ -61,9 +61,11 @@ class AnnualReportService {
 		$date = static fn (?string $d): string => $d === null || $d === '' ? '' : $f->date(new DateTimeImmutable(substr($d, 0, 10)));
 		$gross = $report['vatMethod'] === 'gross';
 
+		$settled = $report['vatPayments'];
+		$settles = $settled['paidField'] !== '';
 		$form = array_map(static fn (array $row): array => array_replace($row, ['amount' => $money($row['amount'])]), self::formRows($report));
-		$income = $report['income']['net'] + ($gross ? $report['vat']['received'] : 0);
-		$expenses = $report['expenseTotal'] + ($gross ? $report['vat']['inputTax'] : 0);
+		$income = $report['income']['net'] + ($gross ? $report['vat']['received'] : 0) + ($settles ? $settled['refunded'] : 0);
+		$expenses = $report['expenseTotal'] + ($gross ? $report['vat']['inputTax'] : 0) + ($settles ? $settled['paid'] : 0);
 
 		$small = null;
 		if ($company->getSmallBusiness()) {
@@ -153,7 +155,8 @@ class AnnualReportService {
 				'smallBusiness' => (bool)$company->getSmallBusiness(),
 			],
 			'method' => match (true) {
-				$gross => 'Bruttomethode: vereinnahmte Umsatzsteuer zählt als Einnahme, gezahlte Vorsteuer als Ausgabe. Umsatzsteuer-Zahlungen an das Finanzamt und Erstattungen sind nicht erfasst und noch zu ergänzen.',
+				$gross => 'Bruttomethode: vereinnahmte Umsatzsteuer zählt als Einnahme, gezahlte Vorsteuer als Ausgabe. Umsatzsteuer-Zahlungen an das Finanzamt zählen als Ausgabe, Erstattungen als Einnahme.'
+					. ($settled['paidCount'] + $settled['refundCount'] === 0 ? ' Für dieses Jahr sind keine erfasst; falls es welche gab, fehlen sie im Gewinn.' : ''),
 				$company->getSmallBusiness() => 'Kleinunternehmer: alle Beträge brutto, ohne Vorsteuerabzug.',
 				default => 'Nettomethode: Umsatzsteuer ist weder Einnahme noch Ausgabe; nur nicht abziehbare Vorsteuer zählt zu den Ausgaben.',
 			},
@@ -245,11 +248,20 @@ class AnnualReportService {
 		if ($gross) {
 			$rows[] = ['field' => $report['vat']['incomeField'], 'amount' => $report['vat']['received'], 'kind' => 'income'];
 		}
-		foreach (self::byField($report['expenses']) as $row) {
-			$rows[] = $row + ['kind' => 'expense'];
+		$settled = $report['vatPayments'];
+		$settles = $settled['paidField'] !== '';
+		if ($settles) {
+			$rows[] = ['field' => $settled['refundField'], 'amount' => $settled['refunded'], 'kind' => 'income'];
 		}
+		$expenses = $report['expenses'];
 		if ($gross) {
-			$rows[] = ['field' => $report['vat']['inputTaxField'], 'amount' => $report['vat']['inputTax'], 'kind' => 'expense'];
+			$expenses[] = ['field' => $report['vat']['inputTaxField'], 'amount' => $report['vat']['inputTax']];
+		}
+		if ($settles) {
+			$expenses[] = ['field' => $settled['paidField'], 'amount' => $settled['paid']];
+		}
+		foreach (self::byField($expenses) as $row) {
+			$rows[] = $row + ['kind' => 'expense'];
 		}
 		$filled = array_values(array_filter($rows, static fn (array $row): bool => $row['amount'] !== 0));
 		return in_array('income', array_column($filled, 'kind'), true) ? $filled : [$rows[0], ...$filled];

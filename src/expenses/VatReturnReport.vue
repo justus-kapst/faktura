@@ -110,6 +110,7 @@
 				</ul>
 			</template>
 		</template>
+		<VatPayments :companyId="companyId" :year="year" />
 	</div>
 </template>
 
@@ -122,6 +123,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import DraftNote from './DraftNote.vue'
 import LateRecords from './LateRecords.vue'
+import VatPayments from './VatPayments.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'

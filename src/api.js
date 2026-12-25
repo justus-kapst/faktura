@@ -367,6 +367,12 @@ export const api = {
 	},
 	vatReturn: (companyId, year, period) => request('get', `/companies/${companyId}/vat-return/${year}/${period}`),
 	chooseVatMonth: (companyId, documentId, month) => request('put', `/companies/${companyId}/documents/${documentId}/vat-month`, { month }),
+	vatPayments: {
+		list: (companyId, year) => request('get', `/companies/${companyId}/vat-payments/${year}`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/vat-payments`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/vat-payments/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/vat-payments/${id}`),
+	},
 	cashBasis: {
 		year: (companyId, year) => request('get', `/companies/${companyId}/cash-basis/${year}`),
 		csvUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/csv`),

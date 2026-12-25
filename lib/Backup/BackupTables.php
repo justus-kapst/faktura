@@ -42,6 +42,7 @@ final class BackupTables {
 		'faktura_bank_imports' => Db\BankImport::class,
 		'faktura_bank_entries' => Db\BankEntry::class,
 		'faktura_assets' => Db\Asset::class,
+		'faktura_vat_payments' => Db\VatPayment::class,
 		// after the documents, payments and expenses they were made from
 		'faktura_cash_books' => Db\CashBook::class,
 		'faktura_cash_entries' => Db\CashEntry::class,
@@ -127,6 +128,7 @@ final class BackupTables {
 		'sepa_run' => 'faktura_sepa_runs',
 		'inbox_source' => 'faktura_inbox_sources',
 		'asset' => 'faktura_assets',
+		'vat_payment' => 'faktura_vat_payments',
 		'cash_book' => 'faktura_cash_books',
 		'cash_entry' => 'faktura_cash_entries',
 		'cash_count' => 'faktura_cash_counts',

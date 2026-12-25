@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 **Please note when updating**
+- **Germany, VAT payments:** if you have entered VAT payments to the tax office as expenses, please reverse those expenses and record the payments under "VAT return" instead. Otherwise they count twice.
 - **VAT return, down payments:** some down payments without VAT now count in another month: in Germany for supplies and services to businesses in other EU countries, for exports, and for services to businesses outside the EU, in Austria for supplies to other EU countries and exports. For the services outside the EU and for both cases in Austria, please choose the month in the VAT return; until then they are in no return. If you have issued such down payment invoices, compare the VAT returns with what you filed.
 - **Austria, cars in the asset register:** cars entered so far keep their depreciation, because Faktura does not know which assets are cars. Please open them and choose the kind of asset, so that the limits for cars apply.
 - **Assets sold or scrapped:** their book value is no longer depreciation but has a line of its own, and it counts in full even if the asset was used privately in part. Summaries of years with such an asset can therefore change. Please open these assets and enter how they left the business and the sale price.
@@ -21,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Germany: electric vehicles bought from July 2025 to December 2027 can be written off with 75 % of the cost in the first year, then 10, 5, 5, 3 and 2 % (§ 7 Abs. 2a EStG).
 - Austria: investment allowance (§ 11 EStG) in the asset register. The cash-basis summary and the year-end report show it with its form field, name new assets where it is still undecided, and add it back when an asset leaves within four years.
 - Austria: the cash-basis summary and the year-end report show the basic profit allowance (§ 10 EStG, KZ 9221) and the profit after allowances.
+- VAT payments to the tax office and refunds can be recorded below the VAT return. In Germany they count in the cash-basis summary and the year-end report (Anlage EÜR, Kz 186 and 141), so the profit is complete. For the last return of a year paid in January, Faktura asks in which year it counts (ten-day rule, § 11 EStG). In Austria they only count for small businesses (KZ 9230 and 9090); with the net method they do not change the profit.
 - Company data, reminder settings and invoice design: Faktura asks before unsaved input is lost, as in the other forms.
 - VAT return: down payments are listed that are reported later with their final invoice. Where no official source names the month (Austria: supplies to other EU countries, KZ 017, and exports, KZ 011; Germany: services to businesses outside the EU, field 45), Faktura warns and lets you choose the month.
 

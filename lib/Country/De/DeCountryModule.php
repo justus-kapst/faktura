@@ -145,6 +145,11 @@ final class DeCountryModule extends AbstractCountryModule {
 			'vatIncomeField' => $smallBusiness ? '' : 'Vereinnahmte Umsatzsteuer',
 			'inputTaxField' => $smallBusiness ? '' : 'Gezahlte Vorsteuerbeträge',
 			'taxFreeField' => $smallBusiness ? '' : 'Umsatzsteuerfreie und nicht umsatzsteuerbare Betriebseinnahmen',
+			// Small businesses too: they owe VAT as recipients (§ 13b UStG)
+			'vatPaidField' => 'An das Finanzamt gezahlte und ggf. verrechnete Umsatzsteuer (Kz 186)',
+			'vatRefundField' => 'Vom Finanzamt erstattete und ggf. verrechnete Umsatzsteuer (Kz 141)',
+			'vatNetted' => false,
+			'vatTenDays' => true,
 		];
 	}
 

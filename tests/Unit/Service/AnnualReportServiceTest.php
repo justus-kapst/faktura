@@ -15,11 +15,12 @@ final class AnnualReportServiceTest extends TestCase {
 	 * @param array<string, int> $expenses amount by form field
 	 * @return array<string, int> amount by form field
 	 */
-	private static function rows(string $method, int $net, int $taxFree, int $tax, array $expenses = [], int $inputTax = 0, int $assets = 0): array {
+	private static function rows(string $method, int $net, int $taxFree, int $tax, array $expenses = [], int $inputTax = 0, int $assets = 0, int $paid = 0, int $refunded = 0): array {
 		return array_column(AnnualReportService::formRows([
 			'vatMethod' => $method,
 			'income' => ['field' => 'taxed', 'taxFreeField' => $method === 'gross' ? 'free' : '', 'net' => $net, 'taxFree' => $taxFree, 'assetsField' => 'assets', 'assets' => $assets],
 			'vat' => ['incomeField' => 'vat', 'received' => $tax, 'inputTaxField' => 'input tax', 'inputTax' => $inputTax],
+			'vatPayments' => ['paidField' => $method === 'gross' ? 'paid' : '', 'refundField' => 'refund', 'paid' => $paid, 'refunded' => $refunded],
 			'expenses' => array_map(static fn (string $field, int $amount): array => ['field' => $field, 'amount' => $amount], array_keys($expenses), $expenses),
 		]), 'amount', 'field');
 	}
@@ -29,6 +30,11 @@ final class AnnualReportServiceTest extends TestCase {
 		self::assertSame(['free' => 500, 'rent' => 300], self::rows('gross', 500, 500, 0, ['gifts' => 0, 'rent' => 300]));
 		self::assertSame(['taxed' => -1000, 'vat' => -190], self::rows('gross', -1000, 0, -190), 'a credit note counts');
 		self::assertSame(['taxed' => 700, 'assets' => 300], self::rows('net', 1000, 0, 0, [], 0, 300), 'proceeds of an asset have a row of their own');
+	}
+
+	public function testVatPaymentsAreRowsOnlyWhereTheyCount(): void {
+		self::assertSame(['taxed' => 1000, 'refund' => 20, 'rent' => 300, 'paid' => 80], self::rows('gross', 1000, 0, 0, ['rent' => 300], 0, 0, 80, 20));
+		self::assertSame(['taxed' => 1000], self::rows('net', 1000, 0, 0, [], 0, 0, 80, 20));
 	}
 
 	public function testAYearWithoutIncomeKeepsTheIncomeRow(): void {
