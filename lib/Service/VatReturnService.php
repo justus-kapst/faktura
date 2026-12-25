@@ -76,7 +76,12 @@ class VatReturnService {
 		$outputTax = 0;
 		$fieldOf = static fn (array $r): ?string => $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
 		// Down payments that do not count when they are paid
-		$deferred = static fn (array $r): bool => ($r['prepayment'] ?? false) && $country->getDownPaymentTiming($r['category'], $r['buyer_country']) !== 'payment';
+		$chosen = array_flip($this->documents->findIdsWithVatMonth($companyId));
+		$deferred = static fn (array $r): bool => ($r['prepayment'] ?? false) && match ($country->getDownPaymentTiming($r['category'], $r['buyer_country'])) {
+			'payment' => false,
+			'final' => true,
+			'ask' => isset($chosen[$r['invoice_id']]),
+		};
 		// Some fields follow the invoice date, also when the VAT is due on payment. So does the rest
 		// after a down payment that is reported with its final invoice: the total belongs in one return.
 		$deducting = $cash ? $this->lines->findAllDeducting($companyId) : [];
@@ -229,8 +234,8 @@ class VatReturnService {
 	}
 
 	/**
-	 * The user chooses the month a down payment is reported in, or takes the
-	 * choice back. Only where the country module cannot tell it.
+	 * The user chooses the month a down payment is reported in, or goes back to
+	 * the month of the payment. Only where the country module cannot tell it.
 	 *
 	 * @param mixed $month "Y-m" or null
 	 * @return array{documentId: int, month: ?string}

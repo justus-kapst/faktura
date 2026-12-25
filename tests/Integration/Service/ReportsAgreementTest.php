@@ -491,14 +491,13 @@ final class ReportsAgreementTest extends TestCase {
 		// Order over 1,000: 30 % invoiced in September and paid in October, final invoice in November
 		$total = ['09' => null, '10' => null, '11' => 100000];
 		$payment = ['09' => null, '10' => 30000, '11' => 70000];
-		$rest = ['09' => null, '10' => null, '11' => 70000];
 		yield 'DE supply to the EU' => ['DE', 'FR', 'intra_community', '41', $total];
 		yield 'DE service to the EU' => ['DE', 'FR', 'reverse_charge', '21', $total];
 		yield 'DE domestic reverse charge' => ['DE', 'DE', 'reverse_charge', '60', $payment];
-		yield 'DE service outside the EU' => ['DE', 'CH', 'reverse_charge', '45', $rest];
+		yield 'DE service outside the EU' => ['DE', 'CH', 'reverse_charge', '45', $total];
 		yield 'DE export' => ['DE', 'CH', 'export', '43', $total];
-		yield 'AT export' => ['AT', 'CH', 'export', '011', $rest];
-		yield 'AT supply to the EU' => ['AT', 'FR', 'intra_community', '017', $rest];
+		yield 'AT export' => ['AT', 'CH', 'export', '011', $payment];
+		yield 'AT supply to the EU' => ['AT', 'FR', 'intra_community', '017', $total];
 		yield 'AT service to the EU' => ['AT', 'FR', 'reverse_charge', null, $total];
 		yield 'AT domestic reverse charge' => ['AT', 'AT', 'reverse_charge', '021', $payment];
 	}
@@ -534,7 +533,7 @@ final class ReportsAgreementTest extends TestCase {
 		$id = (int)$down->getId();
 		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $id, ['amount' => '300', 'paidOn' => '2026-10-05']);
 		$deferred = $expected['11'] === 100000;
-		$ask = in_array($field, ['45', '017', '011'], true);
+		$ask = $field === '011';
 		self::assertSame($deferred ? [$id] : [], array_column($report('10')['downPayments']['waiting'], 'id'));
 		$final = $issue($documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'invoice'), '2026-11-20');
 		self::assertSame(70000, $final->getNetTotal());
@@ -542,7 +541,8 @@ final class ReportsAgreementTest extends TestCase {
 		$months = static fn (): array => array_map(static fn (string $m): ?int => $base($report($m)), array_combine(['09', '10', '11'], ['09', '10', '11']));
 		self::assertSame($expected, $months());
 		self::assertSame([], $report('11')['downPayments']['waiting']);
-		self::assertSame($ask ? [[$id, null, true]] : [], array_map(static fn (array $d): array => [$d['id'], $d['month'], $d['paid']], $report('11')['downPayments']['choices']));
+		self::assertSame($ask ? [[$id, '2026-10', false, true]] : [], array_map(static fn (array $d): array => [$d['id'], $d['month'], $d['chosen'], $d['paid']], $report('10')['downPayments']['choices']));
+		self::assertSame([], $report('11')['downPayments']['choices']);
 
 		if (!$ask) {
 			$this->expectException(FinalizationException::class);

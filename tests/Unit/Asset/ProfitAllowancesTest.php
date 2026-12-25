@@ -23,7 +23,7 @@ final class ProfitAllowancesTest extends TestCase {
 	}
 
 	public function testObstacles(): void {
-		$check = static fn (string $date = '2026-03-01', int $life = 5, string $method = Depreciation::LINEAR, bool $used = false, string $type = CarRules::OTHER): ?string => ProfitAllowances::obstacle($date, $life, $method, $used, $type);
+		$check = static fn (string $date = '2026-03-01', int $life = 5, string $method = Depreciation::LINEAR, bool $used = false, string $type = CarRules::OTHER, int $private = 0): ?string => ProfitAllowances::obstacle($date, $life, $method, $used, $type, $private);
 		self::assertNull($check());
 		self::assertNull($check(type: CarRules::CAR_ZERO));
 		self::assertNotNull($check(date: '2022-05-01'));
@@ -31,6 +31,8 @@ final class ProfitAllowancesTest extends TestCase {
 		self::assertNotNull($check(method: Depreciation::IMMEDIATE));
 		self::assertNotNull($check(used: true));
 		self::assertNotNull($check(type: CarRules::CAR));
+		self::assertNull($check(private: 50_000_000), 'the user may count it as a business asset');
+		self::assertNotNull($check(private: 50_000_001));
 	}
 
 	public function testFourYears(): void {

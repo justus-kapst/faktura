@@ -202,7 +202,7 @@ class AssetService {
 	}
 
 	private static function allowanceObstacle(Asset $a): ?string {
-		return ProfitAllowances::obstacle($a->getAcquiredOn(), $a->getUsefulLifeYears(), $a->getMethod(), $a->getUsed() === 1, $a->getAssetType());
+		return ProfitAllowances::obstacle($a->getAcquiredOn(), $a->getUsefulLifeYears(), $a->getMethod(), $a->getUsed() === 1, $a->getAssetType(), $a->getPrivatePercentE6());
 	}
 
 	/** @return array<string, mixed> */
@@ -428,6 +428,11 @@ class AssetService {
 		}
 		$a->setDecliningRateE6($rate);
 		$this->applyType($a, $rules, $v, $values);
+		$private = $v->decimalE6('privatePercent') ?? 0;
+		if ($private < 0 || $private > 100_000_000) {
+			$v->addError('privatePercent', 'Out of range');
+		}
+		$a->setPrivatePercentE6($private);
 		$allowance = $this->hasAllowances($companyId) ? $v->oneOf('allowance', ProfitAllowances::CHOICES) : null;
 		$a->setAllowance($allowance === '' ? null : $allowance);
 		if ($allowance === ProfitAllowances::STANDARD || $allowance === ProfitAllowances::ECO) {
@@ -436,11 +441,6 @@ class AssetService {
 				$v->addError('allowance', $obstacle);
 			}
 		}
-		$private = $v->decimalE6('privatePercent') ?? 0;
-		if ($private < 0 || $private > 100_000_000) {
-			$v->addError('privatePercent', 'Out of range');
-		}
-		$a->setPrivatePercentE6($private);
 		$a->setNote($v->string('note', false, 2000));
 
 		if (array_key_exists('expenseLineId', $input)) {

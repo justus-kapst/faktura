@@ -152,9 +152,11 @@ final class AtCountryModule extends AbstractCountryModule {
 
 	public function getDownPaymentTiming(string $category, string $buyerCountry): string {
 		return match (true) {
-			// Art. 21 Abs. 7 and 11 UStG name the invoice for the supply; nothing official on down payments
-			$category === 'K' => 'ask',
-			// Exports (KZ 011): U 1a no. 1 has received down payments in KZ 000 in general, but does not name exports
+			// Art. 21 Abs. 7 and 11 UStG: with the invoice for the supply. The rule for down payments
+			// (Art. 65 of the VAT Directive) does not apply to supplies to other EU countries (Art. 67)
+			$category === 'K' => 'final',
+			// Exports (KZ 011): U 1a no. 1 has received down payments in KZ 000, together with exempt turnover,
+			// which speaks for the month of the payment, but does not name exports
 			$category === 'G' => 'ask',
 			// Not in the U 30, and in the EC sales list only when performed (BMF 10.3.2010, SZK-010219/0059-USt/2010)
 			$category === 'AE' && $buyerCountry !== 'AT' => 'final',

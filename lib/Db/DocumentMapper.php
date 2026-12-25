@@ -86,6 +86,19 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<int> down payment invoices with a chosen month of the VAT return */
+	public function findIdsWithVatMonth(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('vat_month'));
+		$result = $qb->executeQuery();
+		$ids = array_map(static fn (array $row): int => (int)$row['id'], $result->fetchAll());
+		$result->closeCursor();
+		return $ids;
+	}
+
 	/**
 	 * Finalized credit notes that correct the given invoice.
 	 *

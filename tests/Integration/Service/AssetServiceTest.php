@@ -447,6 +447,11 @@ final class AssetServiceTest extends TestCase {
 		$base = ['name' => 'Laptop', 'acquiredOn' => '2026-03-01', 'cost' => '1800', 'usefulLifeYears' => 3, 'method' => 'linear', 'allowance' => 'standard'];
 		self::assertArrayHasKey('allowance', $this->refused($base));
 		self::assertArrayHasKey('allowance', $this->refused(['usefulLifeYears' => 5, 'used' => true] + $base));
+		self::assertArrayHasKey('allowance', $this->refused(['usefulLifeYears' => 5, 'privatePercent' => '60'] + $base));
+
+		// Not decided: no hint for it either
+		$this->assets->create(self::USER, $this->companyId, ['usefulLifeYears' => 5, 'privatePercent' => '60', 'allowance' => null] + $base);
+		self::assertSame([], Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2026)['allowances']['open']);
 	}
 
 	public function testInvestmentAllowanceIsCappedPerYear(): void {

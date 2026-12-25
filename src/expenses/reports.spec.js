@@ -62,18 +62,19 @@ it.each(reports)('%s: shows the figures of the year chosen last', async (name, c
 	expect(report.report).toEqual(last)
 })
 
-it('VAT return: lets the user choose the month of a down payment without an official rule', async () => {
+it('VAT return: suggests the month of the payment for a down payment without an official rule', async () => {
 	vi.useFakeTimers({ now: new Date('2026-12-10T12:00:00'), toFake: ['Date'] })
-	const down = { id: 7, number: 'AR-1', issuedOn: '2026-09-10', paidOn: '2026-10-05', finalOn: '2026-11-20', paid: true, month: null, base: 30000, field: '011' }
+	const down = { id: 7, number: 'AR-1', issuedOn: '2026-09-10', paidOn: '2026-10-05', finalOn: '2026-11-20', paid: true, month: '2026-10', chosen: false, base: 30000, field: '011' }
 	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, shallow: true, global: { renderStubDefaultSlot: true } })
 	const report = (choices) => ({ form: 'U 30', fields: [], unreported: [], vat: 0, inputVat: 0, payable: 0, year: 2026, downPayments: { waiting: [], choices } })
-	answers[0].resolve(report([down, { ...down, id: 8, number: 'AR-2', paid: false, finalOn: null }]))
+	answers[0].resolve(report([down, { ...down, id: 8, number: 'AR-2', paid: false, month: null, finalOn: null }]))
 	await flushPromises()
 
 	expect(wrapper.html()).toContain('on exports (KZ 011)')
 	expect(wrapper.html()).toContain('Not paid in full yet')
 	const month = wrapper.findAllComponents('.vat-return__month')
 	expect(month).toHaveLength(1)
+	expect(month[0].props('modelValue')).toBe('2026-10')
 	const options = month[0].props('options')
 	expect(options.map((o) => o.value)).toEqual(['2026-09', '2026-10', '2026-11', '2026-12'])
 	expect(options[1].label).toContain('(payment)')

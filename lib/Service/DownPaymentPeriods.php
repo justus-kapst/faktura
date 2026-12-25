@@ -15,12 +15,13 @@ use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\PaymentMapper;
 
 /**
- * Down payments that are not reported in the VAT return when they are paid
+ * Down payments that are not, or not necessarily, reported in the VAT return when they are paid
  * (see CountryModule::getDownPaymentTiming()):
  *
  * - "final": with the final invoice that deducts them. Together with the rest
  *   on that invoice, the return shows the total of the supply once.
- * - "ask": in the month the user chose. Until then they are in no return.
+ * - "ask": in the month the user chose. Without a choice they count when they
+ *   are paid, like any other down payment, and are not among the rows here.
  */
 class DownPaymentPeriods {
 	public function __construct(
@@ -33,7 +34,7 @@ class DownPaymentPeriods {
 
 	/**
 	 * Rows for the return, down payments that wait for their final invoice, and
-	 * those whose month the user chooses.
+	 * those whose month the user can choose.
 	 *
 	 * @param string $from first day, Y-m-d
 	 * @param string $to day after the last day, Y-m-d
@@ -56,10 +57,13 @@ class DownPaymentPeriods {
 			$credits = $this->documents->findCorrections($companyId, $id);
 			$payments = $this->payments->findByDocument($companyId, $id);
 			$paid = array_sum(array_map(static fn ($p): int => $p->getAmount(), $payments)) >= $invoice->getGrossTotal();
-			$paidOn = $payments === [] ? null : max(array_map(static fn ($p): string => substr($p->getPaidOn(), 0, 10), $payments));
+			$paidDays = array_map(static fn ($p): string => substr($p->getPaidOn(), 0, 10), $payments);
+			$paidOn = $paidDays === [] ? null : max($paidDays);
 			$finals = $this->finals($invoice);
 			$entry = ['id' => $id, 'number' => $invoice->getNumber(), 'issuedOn' => substr((string)$invoice->getIssueDate(), 0, 10), 'paidOn' => $paidOn,
-				'finalOn' => $finals === [] ? null : $finals[0]['date'], 'paid' => $paid, 'month' => $invoice->getVatMonth()];
+				'finalOn' => $finals === [] ? null : $finals[0]['date'], 'paid' => $paid,
+				'month' => $invoice->getVatMonth() ?? ($paidOn === null ? null : substr($paidOn, 0, 7)), 'chosen' => $invoice->getVatMonth() !== null];
+			$inPeriod = static fn (string $day): bool => $day >= $from && $day < $to;
 			foreach ($timings as $timing => $taxes) {
 				$base = 0;
 				$open = 0;
@@ -77,7 +81,7 @@ class DownPaymentPeriods {
 						if ($date < $to) {
 							$counted[] = $amount;
 						}
-						if ($date >= $from && $date < $to) {
+						if ($inPeriod($date)) {
 							$result['rows'][] = ['number' => (string)$invoice->getNumber(), 'type' => 'down_payment', 'date' => $date, 'category' => $t->getVatCategory(),
 								'rate_e6' => $t->getVatRateE6(), 'base' => $amount, 'tax' => 0, 'buyer_country' => $buyerCountry];
 						}
@@ -87,7 +91,7 @@ class DownPaymentPeriods {
 					if ($open !== 0 && array_sum($counted) === 0) {
 						$result['waiting'][] = ['base' => $open] + $entry;
 					}
-				} elseif (($chosen === null && $open !== 0 && $payments !== []) || ($chosen !== null && $chosen . '-01' >= $from && $chosen . '-01' < $to)) {
+				} elseif ($entry['chosen'] ? $inPeriod($entry['month'] . '-01') : array_filter($paidDays, $inPeriod) !== []) {
 					$result['choices'][] = ['base' => $base, 'field' => $country->getVatReturnField($taxes[0]->getVatCategory(), $taxes[0]->getVatRateE6(), $buyerCountry)] + $entry;
 				}
 			}

@@ -216,7 +216,7 @@ const disposals = disposalOptions()
 /** Rates of the investment allowance, null where nothing can be claimed */
 const allowance = computed(() => {
 	const f = form.value
-	const possible = f.allowance || (f.method !== 'immediate' && Number(f.usefulLifeYears) >= 4 && !f.used && f.assetType !== 'car')
+	const possible = f.allowance || (f.method !== 'immediate' && Number(f.usefulLifeYears) >= 4 && !f.used && f.assetType !== 'car' && !(Number(parseAmount(f.privatePercent)) > 50))
 	return possible ? allowanceRates(props.rules, f.acquiredOn) : null
 })
 const allowances = computed(() => allowance.value

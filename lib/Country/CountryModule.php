@@ -135,7 +135,8 @@ interface CountryModule {
 	/**
 	 * When a down payment is reported in the VAT return: "payment" (when it is
 	 * paid), "final" (in full with the final invoice) or "ask" (the official
-	 * sources do not say, so the user chooses the month).
+	 * sources do not name the case: when it is paid, unless the user chooses
+	 * another month).
 	 *
 	 * @return 'payment'|'final'|'ask'
 	 */

@@ -182,9 +182,13 @@ change:
   of the cost in the year of the purchase (KZ 9276 / 9277), 20 % / 22 % for assets
   acquired from November 2025 to December 2026 (KZ 9344 / 9345), for at most EUR 1
   million per year. Refused for used assets, cars with CO₂ emissions, a useful
-  life below 4 years, low-value assets and purchases before 2023. An asset that
+  life below 4 years, low-value assets, purchases before 2023 and assets used
+  privately for more than half, which belong to the private assets (EStR 2000 Rz
+  479 to 481 and 3811). An asset that
   leaves within 4 years adds it back (KZ 9337), except when it was destroyed or
-  stolen. With a private share only the business share counts.
+  stolen. With a smaller private share only the business share counts;
+  probably the full cost would be right (EStR 2000 Rz 3716 says so for the
+  investment-based profit allowance), but no source says it for this one.
 - Basic profit allowance (Grundfreibetrag, § 10 EStG, KZ 9221): 15 % of the
   profit after the investment allowance, up to a profit of EUR 33,000 (EUR 30,000
   before 2024). Not for corporations, recognized by the legal form or name.
@@ -230,7 +234,13 @@ backup, changes are in the audit log.
 - AT: the net method leaves the profit alone (guide E 2, no. 18.4); the
   payments are listed only. Small businesses always use the gross method: for
   them the balance of the year counts, payments in KZ 9230, a surplus of
-  refunds in KZ 9090 (E 2, no. 18.3).
+  refunds in KZ 9090 (E 2, no. 18.3). It counts in the year of the payment, also
+  in January for the year before (EStR 2000 Rz 760). The sources do not name
+  VAT owed as the customer, but do not exclude it either.
+- The special prepayment (Sondervorauszahlung, 1/11) is an advance payment on
+  the VAT of the year (BFH VII R 17/08): it counts when it is paid (guide to the
+  Anlage EÜR 2026, line 59). When it is set off in the last return of the year
+  (§ 48 Abs. 4 UStDV), only the rest that is paid counts.
 - Ten-day rule in Germany (§ 11 EStG): an advance payment for the previous year counts
   there if it was both due and paid by 10 January. The due date depends on the
   permanent extension, and with a direct debit it counts instead of the day the
@@ -262,9 +272,10 @@ that year. The USt 2 A asks for the declared advance payments, which Faktura
 does not know, so a hint asks to compare them.
 
 Not included: VAT owed as the customer (reverse charge, intra-Community
-acquisitions). Not confirmed by an official source: whether the U 1 accepts
-negative tax bases. Faktura puts 0 there and the VAT into KZ 090, as in the
-U 30.
+acquisitions). A negative tax base in the U 1 becomes 0 and its VAT goes into
+KZ 090, as the guide U 30a asks for in the U 30. KZ 000 is lowered or raised with
+it, because the BMF checks that it fits the single fields and never lets it be
+negative (checks and XSD for the annual returns 2026).
 
 ## Yearly summary
 

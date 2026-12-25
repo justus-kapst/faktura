@@ -158,6 +158,30 @@ final class VatReturnServiceTest extends TestCase {
 		$this->assertSame([[-100000, -20000]], array_map(static fn (array $e): array => [$e['base'], $e['tax']], $r['earlierYears']));
 	}
 
+	/** Less than nothing left in one field: it is 0, and KZ 000 still is the sum of the others, as the BMF checks for the U 1. */
+	public function testAustriaTotalFitsTheFieldsSetToZero(): void {
+		$invoiceId = $this->setUpCompany('AT');
+		$service = Server::get(VatReturnService::class);
+		$documents = Server::get(DocumentService::class);
+		$customer = $documents->get(self::USER, $this->companyId, $invoiceId)['document']->getCustomerId();
+		$export = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Muster AG', 'countryCode' => 'CH', 'vatId' => 'CHE123456788MWST', 'city' => 'Bern', 'postalCode' => '3000', 'street' => 'Weg 1'])->getId();
+		$year = (int)date('Y');
+		$issue = fn (int $customerId, string $rate, string $price): int => $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $customerId, 'lines' => [['name' => 'Ware', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => $price, 'vatRateKey' => $rate]],
+		])->getId())->getId();
+		$issue($customer, 'reduced_10', '200');
+		$old = $issue($export, 'export', '500');
+		$documents->finalize(self::USER, $this->companyId, $documents->derive(self::USER, $this->companyId, $old, 'credit_note')->getId());
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('faktura_documents')->set('issue_date', $qb->createNamedParameter(($year - 1) . '-12-01'))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($old)))->executeStatement();
+
+		$f = array_column($service->report(self::USER, $this->companyId, $year, 'year')['fields'], 'base', 'key');
+		$this->assertArrayNotHasKey('011', $f, 'credit note for an export of the year before');
+		$this->assertSame(120000, $f['000']);
+		$this->assertSame($f['000'], $f['022'] + $f['029']);
+	}
+
 	public function testGermanyShowsZeroLines(): void {
 		$this->setUpCompany('DE');
 		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y') - 3, '01');

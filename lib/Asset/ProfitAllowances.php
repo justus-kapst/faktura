@@ -58,13 +58,15 @@ final class ProfitAllowances {
 	}
 
 	/** Why an asset gets no investment allowance, or null when nothing known speaks against it. */
-	public static function obstacle(string $acquiredOn, int $usefulLifeYears, string $method, bool $used, string $assetType): ?string {
+	public static function obstacle(string $acquiredOn, int $usefulLifeYears, string $method, bool $used, string $assetType, int $privatePercentE6): ?string {
 		return match (true) {
 			self::rates($acquiredOn) === null => 'Only for assets acquired since 2023',
 			$method === Depreciation::IMMEDIATE => 'Not for low-value assets that are written off at once',
 			$usefulLifeYears < self::YEARS => 'Only with a useful life of at least 4 years',
 			$used => 'Not for used assets',
 			$assetType === CarRules::CAR => 'Not for cars with CO₂ emissions',
+			// Then the asset belongs to the private assets (EStR 2000 Rz 479 to 481 and 3811)
+			$privatePercentE6 > 50_000_000 => 'Not for assets used privately for more than half',
 			default => null,
 		};
 	}
