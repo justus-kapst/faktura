@@ -43,6 +43,7 @@ class VatReturnService {
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
+		private ChangedFigures $changed,
 		private DownPaymentPeriods $downPayments,
 		private OpenDrafts $drafts,
 		private VatPaymentMapper $vatPayments,
@@ -205,6 +206,7 @@ class VatReturnService {
 			// Without cash-basis VAT only down payments and cash discounts change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false,
 				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r)),
+			'changed' => $this->changed->find($companyId, $from, $until, static fn (array $r): bool => !$cash || $byInvoiceDate($r)),
 		];
 	}
 

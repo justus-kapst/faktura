@@ -28,6 +28,7 @@
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<template v-else-if="report">
 			<DraftNote :drafts="report.drafts" :currency="report.currency" />
+			<ChangedFigures :changed="report.changed" />
 			<NcNoteCard v-if="report.unregisteredAssets?.length" type="warning">
 				{{ t('faktura', 'These receipts are purchases to be written off, but not in the asset register. They count in full this year instead of over the useful life:') }}
 				<ul class="cash-basis__list">
@@ -268,6 +269,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import ChangedFigures from './ChangedFigures.vue'
 import DraftNote from './DraftNote.vue'
 import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'

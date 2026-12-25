@@ -98,3 +98,12 @@ it('VAT return: shows what is left of the year after the recorded payments', asy
 	expect(wrapper.html()).not.toContain('The year is not over yet')
 	expect(wrapper.html()).not.toContain('USt 2 A')
 })
+
+it('VAT return: names the invoices whose figures an update changed', async () => {
+	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, global: { stubs: { NcSelect: true, VatPayments: true } } })
+	const changed = { since: 1798200000, documents: [{ invoice: 'RE-1', creditNotes: ['GS-1', 'GS-2'] }] }
+	answers[0].resolve({ form: 'U 30', year: 2025, fields: [], unreported: [], currency: 'EUR', drafts: { count: 0, gross: 0 }, changed })
+	await flushPromises()
+	expect(wrapper.text()).toContain('RE-1 · GS-1 · GS-2')
+	expect(wrapper.text()).toContain('The Faktura update of')
+})
