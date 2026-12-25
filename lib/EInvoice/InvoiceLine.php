@@ -12,8 +12,8 @@ use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
 
 final class InvoiceLine {
-	/** A discounted price can have more places than the 6 of a price; with 8, 100,000 times the price is still right to the cent */
-	private const NET_PRICE_SCALE = 8;
+	/** 6 places of the price and 4 of a discount such as 12.25 %: with 10 the price is exact, so quantity times price is the amount of the line */
+	private const NET_PRICE_SCALE = 10;
 
 	public function __construct(
 		public readonly int $position,

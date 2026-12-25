@@ -24,7 +24,7 @@ use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdSettings;
  *
  * horstoeko's API takes floats. Amounts are converted from exact decimals
  * only here, at the very last step; all values have at most 2 (amounts) or
- * 8 (quantities, prices) decimals, which floats represent closely enough for
+ * 10 (quantities, prices) decimals, which floats represent closely enough for
  * horstoeko to print them back exactly. It rounds everything to 2 decimals
  * unless told otherwise, see printAllDecimals().
  */

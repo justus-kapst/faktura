@@ -42,7 +42,7 @@ final class TranslationsTest extends TestCase {
 		$root = dirname(__DIR__, 2);
 		$known = json_decode((string)file_get_contents($root . '/l10n/de.json'), true, 512, JSON_THROW_ON_ERROR)['translations'];
 		$string = "'((?:[^'\\\\]|\\\\.)*)'";
-		$places = 'new (?:Validation|Finalization|EInvoice|Forbidden)Exception\(|->addError\(|->fail\(|\$errors\[[^=;]*\]\s*=\s|\$out\[\'(?:errors|warnings)\'\]\[\]\s*=\s|\$error\s*=\s';
+		$places = 'new (?:Validation|Finalization|EInvoice|Forbidden)Exception\(|->addError\(|->fail\(|\$errors\[[^=;]*\]\s*=\s|\$(?:out|result)\[\'(?:errors|warnings)\'\]\[\]\s*=\s|\$error\s*=\s';
 		$missing = [];
 		$count = 0;
 		foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($root . '/lib', \FilesystemIterator::SKIP_DOTS)) as $file) {

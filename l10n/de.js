@@ -2484,6 +2484,8 @@ OC.L10N.register(
  "Row count of \"{1}\" does not match": "Die Anzahl der Zeilen in „{1}“ stimmt nicht",
  "Table not in backup: {1}": "Tabelle nicht in der Sicherung: {1}",
  "{1} referenced files were already missing when the backup was made": "Schon beim Erstellen der Sicherung fehlende Dateien: {1}",
+ "The backup belongs to another company": "Die Sicherung gehört zu einer anderen Firma",
+ "The template must not be larger than {1} KB": "Die Vorlage darf höchstens {1} KB groß sein",
  "Missing in the backup: {1}": "Fehlt in der Sicherung: {1}",
  "Columns unknown to this version were left out: {1}": "Spalten, die diese Version nicht kennt, wurden ausgelassen: {1}",
  "A document of this type cannot be created from this one.": "Aus diesem Beleg kann kein Beleg dieser Art erstellt werden.",
