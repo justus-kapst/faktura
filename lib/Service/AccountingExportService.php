@@ -64,6 +64,8 @@ class AccountingExportService {
 		private LateRecordMapper $late,
 		private CountryRegistry $countries,
 		private ChangedFigures $changed,
+		private PaidTaxes $paidTaxes,
+		private DownPaymentPeriods $downPayments,
 	) {
 	}
 
@@ -280,6 +282,16 @@ class AccountingExportService {
 						$this->audit->record($companyId, $userId, 'creditor', (int)$new->getId(), 'create', ['name' => $new->getName(), 'account' => $new->getAccount()]);
 					}
 				}, $this->db);
+			}
+		}
+		if (!$company->getVatCashBasis()) {
+			// Booked on its own date, but the VAT return has it when the money is paid back. Not for
+			// small businesses (E), whose advance return does not have it at all.
+			$whenRefunded = $this->downPayments->countsWhenRefunded($this->countries->get($company->getCountryCode()), $companyId);
+			$corrections = $this->paidTaxes->corrections($companyId, $from, $to, static fn (array $r): bool => $r['category'] !== 'E' && $whenRefunded($r));
+			$refundedLater = array_filter($corrections['rows'], static fn (array $r): bool => $r['type'] === 'credit_note' && $r['issued'] < $from);
+			foreach (array_unique([...array_column($corrections['pending'], 'number'), ...array_column($refundedLater, 'number')]) as $number) {
+				$warnings[] = ['code' => 'vat_when_refunded', 'document' => $number];
 			}
 		}
 		return ['bookings' => $result['bookings'], 'warnings' => [...$warnings, ...$result['warnings']], 'settings' => $settings, 'from' => $from, 'until' => $until];

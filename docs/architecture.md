@@ -213,6 +213,17 @@ scoped libraries and validating it with Mustang.
   method `discount`, so the invoice is paid without a change to it. It is no
   income: the VAT return and the booking export reduce turnover and VAT in the
   ratio of the invoice's VAT rates on the day of the payment.
+- Credit notes for paid invoices, where the VAT goes by the invoice: in Germany
+  they lower turnover and VAT when the money is paid back
+  (`CountryModule::correctsVatWhenRefunded()`, `PaidTaxes::correctionRows()`),
+  in Austria on the date of the credit note, as no official source says
+  otherwise. What was still open is lowered with the credit note in both.
+  Exception: final invoices that report their down payments with them
+  (`DownPaymentPeriods::countsWhenRefunded()`).
+- `ChangedFigures` compares the calculation of release 0.12.0
+  (`PaidTaxesUntil012`) with the current one for periods that were over before
+  the update, whose time a migration stored, and names the invoices in the
+  reports. Both can go once nobody updates from 0.12.0 any more.
 - Down payments (`DownPayments`): a down payment invoice is an invoice with
   `prepayment`, whose lines are a share of the order per VAT rate. Its VAT
   belongs to the period of the payment. Exceptions (`DownPaymentPeriods`,

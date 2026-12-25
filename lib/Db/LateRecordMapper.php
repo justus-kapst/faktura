@@ -42,9 +42,10 @@ class LateRecordMapper {
 	 * @param bool $allPayments false: only those that change the VAT with accrual taxation, i.e. of down payment invoices and cash discounts
 	 * @param bool $byPayment also reversals only paid in the period; their tax belongs to the period of Expense::taxDate()
 	 * @param ?callable(array<string, mixed>): bool $byInvoice whether the VAT of a row of PaidTaxes counts by the invoice; null: always, as in the export
+	 * @param ?callable(array<string, mixed>): bool $whenRefunded whether a row of a credited invoice also changes with other payments, see DownPaymentPeriods::countsWhenRefunded(); null: never
 	 * @return ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>} null without an export of the whole period
 	 */
-	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'reversal', 'payment', 'cash'], bool $allPayments = true, bool $byPayment = true, ?callable $byInvoice = null): ?array {
+	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'reversal', 'payment', 'cash'], bool $allPayments = true, bool $byPayment = true, ?callable $byInvoice = null, ?callable $whenRefunded = null): ?array {
 		$since = null;
 		foreach ($this->log->findByEntity($companyId, 'company', $companyId) as $entry) {
 			$p = $entry->getAction() === 'accounting_export' ? json_decode((string)$entry->getPayload(), true) : null;
@@ -93,12 +94,13 @@ class LateRecordMapper {
 					}
 				}
 				$document = $kind === 'payment' ? $this->documents->findInCompany($companyId, (int)$row['document_id']) : null;
-				if (!$allPayments && $document !== null && !$this->changesAccrualVat($companyId, $document, $row['method'])) {
+				$certain = $allPayments || $document === null || $this->changesAccrualVat($companyId, $document, $row['method']);
+				if (!$certain && $whenRefunded === null) {
 					continue;
 				}
 				$sign = ($document?->getType() ?? $row['type'] ?? '') === 'credit_note' ? -1 : 1;
 				$record = ['kind' => $kind, 'number' => (string)($document?->getNumber() ?? $row[$number]), 'date' => $day, 'amount' => $sign * (int)$row[$amount]];
-				if ($kind === 'payment' && $day < $from) {
+				if (!$certain || ($kind === 'payment' && $day < $from)) {
 					$earlier[] = ['record' => $record, 'payment' => self::payment((int)$row['id'], $row, (int)$row['document_id'])];
 				} else {
 					$records[] = $record;
@@ -107,21 +109,21 @@ class LateRecordMapper {
 			$result->closeCursor();
 		}
 		if (in_array('payment', $kinds, true)) {
-			foreach ($this->deletedPayments($companyId, $until, $since, $allPayments) as $deleted) {
-				if ($deleted['record']['date'] < $from) {
+			foreach ($this->deletedPayments($companyId, $until, $since, $allPayments, $whenRefunded !== null) as $deleted) {
+				if (!$deleted['certain'] || $deleted['record']['date'] < $from) {
 					$earlier[] = $deleted;
 				} else {
 					$records[] = $deleted['record'];
 				}
 			}
-			$records = [...$records, ...$this->changingLater($companyId, $from, $until, $earlier, $byInvoice)];
+			$records = [...$records, ...$this->changingLater($companyId, $from, $until, $earlier, $byInvoice, $whenRefunded)];
 		}
 		usort($records, static fn (array $a, array $b): int => [$a['date'], $a['number']] <=> [$b['date'], $b['number']]);
 		return ['since' => $since, 'records' => $records];
 	}
 
-	/** @return list<array{record: array{kind: string, number: string, date: string, amount: int}, payment: array{id: int, document_id: int, amount: int, date: string, discount: bool}}> payments until the end of the period that were exported and deleted afterwards */
-	private function deletedPayments(int $companyId, string $until, int $since, bool $all): array {
+	/** @return list<array{certain: bool, record: array{kind: string, number: string, date: string, amount: int}, payment: array{id: int, document_id: int, amount: int, date: string, discount: bool}}> certain: false if it has to be calculated whether it changes the VAT; payments until the end of the period that were exported and deleted afterwards */
+	private function deletedPayments(int $companyId, string $until, int $since, bool $all, bool $whenRefunded): array {
 		$records = [];
 		foreach ($this->log->findByAction($companyId, 'payment_delete', $since) as $entry) {
 			$deleted = json_decode((string)$entry->getPayload(), true);
@@ -130,27 +132,29 @@ class LateRecordMapper {
 				continue;
 			}
 			$document = $this->documents->findInCompany($companyId, (int)$entry->getEntityId());
-			if (!$all && !$this->changesAccrualVat($companyId, $document, $deleted['method'] ?? null)) {
+			$certain = $all || $this->changesAccrualVat($companyId, $document, $deleted['method'] ?? null);
+			if (!$certain && !$whenRefunded) {
 				continue;
 			}
 			$sign = $document->getType() === 'credit_note' ? 1 : -1;
-			$records[] = ['record' => ['kind' => 'payment_deleted', 'number' => (string)$document->getNumber(), 'date' => $deleted['paid_on'], 'amount' => $sign * (int)$deleted['amount']],
+			$records[] = ['certain' => $certain, 'record' => ['kind' => 'payment_deleted', 'number' => (string)$document->getNumber(), 'date' => $deleted['paid_on'], 'amount' => $sign * (int)$deleted['amount']],
 				'payment' => self::payment((int)($deleted['payment_id'] ?? 0), $deleted, (int)$document->getId())];
 		}
 		return $records;
 	}
 
 	/**
-	 * Payments dated before the period that change it all the same, because a
-	 * credit note of the period takes back the cash discount or splits what
-	 * was received in another way: the period is calculated with and without
-	 * them.
+	 * Payments that change the period although they are dated before it, because
+	 * a credit note of the period takes back the cash discount or splits what
+	 * was received in another way, and those that only matter for a credited
+	 * invoice: the period is calculated with and without them.
 	 *
 	 * @param list<array{record: array{kind: string, number: string, date: string, amount: int}, payment: array{id: int, document_id: int, amount: int, date: string, discount: bool}}> $earlier added or deleted since
 	 * @param ?callable(array<string, mixed>): bool $byInvoice see find()
 	 * @return list<array{kind: string, number: string, date: string, amount: int}>
 	 */
-	private function changingLater(int $companyId, string $from, string $until, array $earlier, ?callable $byInvoice): array {
+	private function changingLater(int $companyId, string $from, string $until, array $earlier, ?callable $byInvoice, ?callable $whenRefunded): array {
+		$whenRefunded ??= static fn (array $r): bool => false;
 		$records = [];
 		$to = date('Y-m-d', (int)strtotime($until . ' +1 day'));
 		foreach ($earlier === [] ? [] : $this->taxes->findSettlements($companyId, $from, $to) as ['invoice' => $invoice, 'credits' => $credits, 'payments' => $payments]) {
@@ -161,9 +165,13 @@ class LateRecordMapper {
 			$before = [...array_filter($payments, static fn (array $p): bool => !in_array($p['id'], $added, true)), ...$deleted];
 			$found = [];
 			foreach ([false, true] as $whenPaid) {
-				$sums = static function (array $payments) use ($invoice, $credits, $from, $until, $byInvoice, $whenPaid): array {
+				$sums = static function (array $payments) use ($invoice, $credits, $from, $until, $byInvoice, $whenPaid, $whenRefunded): array {
 					$sums = [];
-					foreach ($whenPaid ? PaidTaxes::rows($invoice, $credits, $payments) : PaidTaxes::discountRows($invoice, $credits, $payments) as $r) {
+					$rows = $whenPaid ? PaidTaxes::rows($invoice, $credits, $payments) : [
+						...array_filter(PaidTaxes::correctionRows($invoice, $credits, $payments), $whenRefunded),
+						...array_filter(PaidTaxes::discountRows($invoice, $credits, $payments), static fn (array $r): bool => !$whenRefunded($r)),
+					];
+					foreach ($rows as $r) {
 						if ($r['date'] >= $from && $r['date'] <= $until && $r['category'] !== PaidTaxes::EXCESS
 							&& $whenPaid === ($invoice['prepayment'] || ($byInvoice !== null && !$byInvoice($r)))) {
 							$key = $r['category'] . '|' . $r['rate_e6'];
@@ -173,7 +181,10 @@ class LateRecordMapper {
 					return array_filter($sums, static fn (array $s): bool => $s !== [0, 0]);
 				};
 				if ($sums($before) != $sums($payments)) {
-					$found += array_filter($changes, static fn (array $e): bool => $whenPaid || $e['payment']['discount']);
+					// Those that matter on their own, if there are any
+					$without = static fn (array $e): array => $e['record']['kind'] === 'payment_deleted' ? [...$payments, $e['payment']]
+						: array_filter($payments, static fn (array $p): bool => $p['id'] !== $e['payment']['id']);
+					$found += array_filter($changes, static fn (array $e): bool => $whenPaid || $sums($without($e)) != $sums($payments)) ?: $changes;
 				}
 			}
 			array_push($records, ...array_column($found, 'record'));

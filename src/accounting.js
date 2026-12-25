@@ -83,6 +83,9 @@ export function exportWarning(w) {
 	if (w.code === 'overpaid') {
 		return t('faktura', '{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.', { document: w.document })
 	}
+	if (w.code === 'vat_when_refunded') {
+		return t('faktura', '{document}: the customer had already paid the invoice. This file has the credit note on its own date, but its VAT counts in the month in which the money is paid back, as in the VAT return. Please tell your tax advisor.', { document: w.document })
+	}
 	if (w.code === 'reverse_charge') {
 		return t('faktura', '{document}: bought without VAT from abroad or from a subcontractor. If your company owes the VAT itself (reverse charge), please tell your tax advisor: neither this file nor the VAT return shows it.', { document: w.document })
 	}
