@@ -27,7 +27,6 @@ use OCP\Files\NotFoundException;
 use OCP\IConfig;
 use OCP\IDBConnection;
 use OCP\ITempManager;
-use OCP\Lock\ILockingProvider;
 use OCP\Lock\LockedException;
 use OCP\Notification\IManager as INotificationManager;
 use Psr\Log\LoggerInterface;
@@ -40,14 +39,16 @@ use Psr\Log\LoggerInterface;
  * It complements, not replaces, the backup of the Nextcloud server: the
  * ZIP lies in the same Nextcloud unless a desktop client syncs it elsewhere.
  *
- * Nextcloud concept: ILockingProvider gives a lock shared by all PHP
- * processes (the cron job and a click on "Back up now"), so one company is
- * never backed up twice at the same time.
+ * LockService gives a lock shared by all PHP processes (the cron job and a
+ * click on "Back up now"), so one company is never backed up twice at the
+ * same time.
  */
 class BackupService {
 	use TTransactional;
 
 	public const FILE_PREFIX = 'Faktura-Sicherung-F';
+	/** Seconds: storing a large ZIP is a single step that can take minutes */
+	private const LOCK_LIFETIME = 900;
 
 	public function __construct(
 		private CompanyMapper $companies,
@@ -57,7 +58,7 @@ class BackupService {
 		private AuditLogService $audit,
 		private ITimeFactory $time,
 		private IDBConnection $db,
-		private ILockingProvider $locks,
+		private LockService $locks,
 		private INotificationManager $notifications,
 		private IConfig $config,
 		private ITempManager $temp,
@@ -251,12 +252,10 @@ class BackupService {
 	 * job goes on with the next company.
 	 */
 	private function run(int $companyId, ?string $userId): void {
-		$lock = 'faktura/backup/' . $companyId;
-		try {
-			$this->locks->acquireLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
-		} catch (LockedException) {
+		$lock = 'backup/' . $companyId;
+		if (!$this->locks->acquire($lock, self::LOCK_LIFETIME)) {
 			if ($userId !== null) {
-				throw new ValidationException(['backup' => 'A backup of this company is running right now']);
+				throw new ValidationException(['backup' => 'A backup of this company is running right now. If it was interrupted, please try again in 15 minutes.']);
 			}
 			return;
 		}
@@ -272,6 +271,7 @@ class BackupService {
 			for ($i = 2; $folder->nodeExists($name); $i++) {
 				$name = substr($this->fileName($companyId), 0, -4) . ' (' . $i . ').zip';
 			}
+			$this->locks->renew();
 			$in = fopen($result['path'], 'r');
 			if ($in === false) {
 				throw new \RuntimeException('Cannot read the temporary backup');
@@ -297,12 +297,12 @@ class BackupService {
 			}
 		} catch (\Throwable $e) {
 			$this->logger->error('Faktura backup failed', ['exception' => $e, 'company' => $companyId]);
-			$this->saveState($companyId, ['lastRunAt' => $started, 'lastError' => mb_substr($e->getMessage(), 0, 1000)]);
+			$this->saveState($companyId, ['lastRunAt' => $started, 'lastError' => $e instanceof LockedException ? LockService::LOCKED : mb_substr($e->getMessage(), 0, 1000)]);
 			if (!$hadError) {
 				$this->notifyFailure($companyId);
 			}
 		} finally {
-			$this->locks->releaseLock($lock, ILockingProvider::LOCK_EXCLUSIVE);
+			$this->locks->release($lock);
 		}
 	}
 

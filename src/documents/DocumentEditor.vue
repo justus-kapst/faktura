@@ -95,6 +95,11 @@
 						{{ t('faktura', 'Complete customer data') }}
 					</NcButton>
 				</div>
+				<div v-if="message.retry" class="editor__fix">
+					<NcButton :disabled="busy" @click="message.retry">
+						{{ t('faktura', 'Try again') }}
+					</NcButton>
+				</div>
 			</NcNoteCard>
 			<NcNoteCard
 				v-if="isTemplate"
@@ -109,7 +114,9 @@
 			</NcNoteCard>
 			<div v-if="viewMode" class="docview">
 				<div class="docview__paper">
+					<!-- key: loads the PDF once it is stored -->
 					<iframe
+						:key="doc.pdfFileId"
 						:src="api.documents.pdfUrl(companyId, doc.id) + '#view=FitH&navpanes=0'"
 						:title="t('faktura', 'PDF of {number}', { number: doc.number ?? '' })"
 						class="docview__pdf" />
@@ -1276,10 +1283,12 @@ async function finalize(next = '') {
 	}
 	busy.value = true
 	try {
-		const result = await api.documents.finalize(props.companyId, props.id, doc.value.revision)
+		// Only the files are missing once it is final, and opening the PDF may have stored them meanwhile
+		const revision = doc.value.status === 'draft' ? doc.value.revision : undefined
+		const result = await api.documents.finalize(props.companyId, props.id, revision)
 		apply(result)
 		message.value = result.warning
-			? { type: 'warning', text: t('faktura', withValues(result.warning)) }
+			? { type: 'warning', text: t('faktura', withValues(result.warning)), retry: () => finalize(next) }
 			: { type: 'success', text: t('faktura', 'Finalized as {number}. PDF and e-invoice are stored in your files.', { number: result.number }) }
 		if (next === 'mail' && !result.warning) {
 			sendMail.value = true

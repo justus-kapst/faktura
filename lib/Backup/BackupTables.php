@@ -12,7 +12,8 @@ use OCA\Faktura\Db;
 /**
  * Tables in a backup, in an order that a restore can insert them (master
  * data before the rows that point to it). Every table of the app belongs
- * here; BackupTablesTest fails when a migration adds one that is missing.
+ * here, except those in NOT_DATA; BackupTablesTest fails when a migration
+ * adds one that is missing.
  */
 final class BackupTables {
 	/** table => entity class (for the column types) */
@@ -54,6 +55,9 @@ final class BackupTables {
 		'faktura_inbox_items' => Db\InboxItem::class,
 		'faktura_audit_log' => Db\AuditLogEntry::class,
 	];
+
+	/** Locks of work that is running right now */
+	public const NOT_DATA = ['faktura_locks'];
 
 	/**
 	 * Passwords, encrypted with the secret of this Nextcloud. Useless

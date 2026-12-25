@@ -24,6 +24,7 @@ use OCA\Faktura\Vendor\Twig\Loader\FilesystemLoader;
 use OCA\Faktura\Vendor\Twig\Sandbox\SecurityPolicy;
 use OCA\Faktura\Vendor\Twig\Sandbox\SourcePolicyInterface;
 use OCA\Faktura\Vendor\Twig\Source;
+use RuntimeException;
 
 /**
  * Renders the human-readable invoice: Twig template -> HTML -> PDF (dompdf).
@@ -325,9 +326,11 @@ class InvoicePdfRenderer {
 
 	/** @param array{label: string, font: string, y: int} $page y: points from the bottom */
 	private function toPdf(string $html, string $title, string $author, ?array $page = ['label' => 'Seite', 'font' => 'DejaVu Sans', 'y' => 28]): string {
-		if (!is_dir($this->fontCacheDir)) {
-			mkdir($this->fontCacheDir, 0770, true);
+		// @: another request may create it at the same moment
+		if (!is_dir($this->fontCacheDir) && !@mkdir($this->fontCacheDir, 0770, true) && !is_dir($this->fontCacheDir)) {
+			throw new RuntimeException('Cannot create the directory for the fonts');
 		}
+		$lock = str_contains($html, $this->fontDir) ? $this->lockFonts() : null;
 		$options = new Options();
 		// No network and no local files: the template is self-contained
 		$options->setIsRemoteEnabled(false);
@@ -347,6 +350,10 @@ class InvoicePdfRenderer {
 		$dompdf->addInfo('Title', $title);
 		$dompdf->addInfo('Author', $author);
 		$dompdf->render();
+		if ($lock !== null) {
+			touch($this->fontCacheDir . '/ready');
+			fclose($lock);
+		}
 		// Page numbers only on documents with more than one page
 		$dompdf->getCanvas()->page_script(static function (int $number, int $count, $canvas, $metrics) use ($page): void {
 			if ($count < 2 || $page === null) {
@@ -361,6 +368,29 @@ class InvoicePdfRenderer {
 			$canvas->text($canvas->get_width() - 56.7 - $metrics->getTextWidth($text, $font, $size), $canvas->get_height() - $page['y'], $text, $font, $size, [$grey, $grey, $grey]);
 		});
 		return (string)$dompdf->output();
+	}
+
+	/**
+	 * dompdf copies the fonts of FONT_FACES into the cache when they are used
+	 * for the first time. A copy that another request is still writing, or
+	 * that a crash cut off, would spoil this PDF and all later ones.
+	 *
+	 * @return resource|null to be closed when the copies are complete, null if they are
+	 */
+	private function lockFonts() {
+		$ready = $this->fontCacheDir . '/ready';
+		$lock = is_file($ready) ? false : @fopen($this->fontCacheDir . '/lock', 'c');
+		if ($lock === false) {
+			return null;
+		}
+		flock($lock, LOCK_EX);
+		if (is_file($ready)) {
+			fclose($lock);
+			return null;
+		}
+		// dompdf makes the copies again if it does not know them
+		array_map('unlink', glob($this->fontCacheDir . '/*.json') ?: []);
+		return $lock;
 	}
 
 	/** @return array<string, ?string> */

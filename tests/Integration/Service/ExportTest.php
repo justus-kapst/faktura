@@ -25,10 +25,15 @@ use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\DocumentExportService;
 use OCA\Faktura\Service\DocumentFinalizer;
+use OCA\Faktura\Service\LockService;
 use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdDocumentPdfReader;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
+use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
@@ -62,6 +67,7 @@ final class ExportTest extends TestCase {
 			$qb = $this->db->getQueryBuilder();
 			$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))->executeStatement();
 		}
+		$this->db->getQueryBuilder()->delete('faktura_locks')->executeStatement();
 		$userFolder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
 		if ($userFolder->nodeExists('FakturaTest')) {
 			$userFolder->get('FakturaTest')->delete();
@@ -302,5 +308,201 @@ final class ExportTest extends TestCase {
 		Server::get(IRootFolder::class)->getUserFolder(self::USER)->getFirstNodeById($files['pdf']->getId())?->delete();
 		self::nextRequest();
 		self::assertStringStartsWith('%PDF', $this->export->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER)['pdf']->getContent());
+	}
+
+	/** @param ?callable(Folder): void $beforeStoring called with the folder of the invoices, just before a file is stored */
+	private function exportWithLocks(ITimeFactory $time, ?callable $beforeStoring = null): DocumentExportService {
+		$locks = new class(Server::get(IDBConnection::class), $time, $beforeStoring) extends LockService {
+			/** @var ?callable */
+			private $beforeStoring;
+
+			public function __construct(IDBConnection $db, ITimeFactory $time, ?callable $beforeStoring) {
+				parent::__construct($db, $time);
+				$this->beforeStoring = $beforeStoring;
+			}
+
+			public function acquire(string $name, int $lifetime = 60): bool {
+				if ($this->beforeStoring !== null && str_ends_with($name, '/Rechnungen/2026')) {
+					($this->beforeStoring)(Server::get(IRootFolder::class)->get($name));
+				}
+				return parent::acquire($name, $lifetime);
+			}
+		};
+		$arguments = array_map(
+			static fn (\ReflectionParameter $p): object => (string)$p->getType() === LockService::class ? $locks : Server::get((string)$p->getType()),
+			(new \ReflectionMethod(DocumentExportService::class, '__construct'))->getParameters(),
+		);
+		return new DocumentExportService(...$arguments);
+	}
+
+	private function minutesLater(int $minutes): ITimeFactory {
+		$time = $this->createMock(ITimeFactory::class);
+		$time->method('getTime')->willReturn(time() + $minutes * 60);
+		return $time;
+	}
+
+	/** @param array{pdf: ?int, xml: ?int} $files */
+	private function link(Document $doc, array $files): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update('faktura_documents')
+			->set('pdf_file_id', $qb->createNamedParameter($files['pdf']))
+			->set('xml_file_id', $qb->createNamedParameter($files['xml']))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($doc->getId())))
+			->executeStatement();
+	}
+
+	/**
+	 * Lock and files as a process leaves them that dies after it stored the files.
+	 *
+	 * @return array{pdf: int, xml: int}
+	 */
+	private function cutOff(Document $doc): array {
+		$files = $this->export->export($doc->getCompanyId(), $doc->getId(), self::USER);
+		$this->link($doc, ['pdf' => null, 'xml' => null]);
+		$this->db->insertIgnoreConflict('faktura_locks', ['lock_key' => md5('document/' . $doc->getId()), 'token' => 'dead', 'expires_at' => time() + 60]);
+		return ['pdf' => $files['pdf']->getId(), 'xml' => $files['xml']->getId()];
+	}
+
+	private function invoiceFolder(): Folder {
+		return Server::get(IRootFolder::class)->getUserFolder(self::USER)->get('FakturaTest/Rechnungen/2026');
+	}
+
+	/** @return list<string> */
+	private static function names(Folder $folder): array {
+		$names = array_map(static fn ($node): string => $node->getName(), $folder->getDirectoryListing());
+		sort($names);
+		return $names;
+	}
+
+	public function testExportGoesOnAfterACrash(): void {
+		$doc = $this->finalizedInvoice();
+		$left = $this->cutOff($doc);
+		// The PDF must not contain when it was rendered
+		sleep(1);
+		$files = $this->exportWithLocks($this->minutesLater(2))->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER);
+		self::assertSame($left, ['pdf' => $files['pdf']->getId(), 'xml' => $files['xml']->getId()]);
+		self::assertSame(['RE-2026-0001.pdf', 'RE-2026-0001.xml'], self::names($this->invoiceFolder()));
+	}
+
+	public function testChangedFileIsNotTakenAfterACrash(): void {
+		$doc = $this->finalizedInvoice();
+		$left = $this->cutOff($doc);
+		$this->changeFile($left['pdf'], 'something else');
+		$files = $this->exportWithLocks($this->minutesLater(2))->export($doc->getCompanyId(), $doc->getId(), self::USER);
+		self::assertSame('RE-2026-0001 (2).pdf', $files['pdf']->getName());
+		self::assertSame('something else', $this->invoiceFolder()->get('RE-2026-0001.pdf')->getContent());
+	}
+
+	/** Two companies with the same data and the same folder, such as a restored copy. */
+	public function testFilesOfAnotherDocumentAreNotTaken(): void {
+		$doc = $this->finalizedInvoice();
+		$left = $this->cutOff($doc);
+		$this->link($this->finalizedInvoice(), $left);
+		$files = $this->exportWithLocks($this->minutesLater(2))->export($doc->getCompanyId(), $doc->getId(), self::USER);
+		self::assertSame(['RE-2026-0001 (2).pdf', 'RE-2026-0001 (2).xml'], [$files['pdf']->getName(), $files['xml']->getName()]);
+	}
+
+	public function testRunningExportIsReportedAsLocked(): void {
+		$doc = $this->finalizedInvoice();
+		$this->cutOff($doc);
+		try {
+			$this->export->export($doc->getCompanyId(), $doc->getId(), self::USER);
+			self::fail('Two exports of one document at the same time');
+		} catch (LockedException) {
+			self::assertSame(['RE-2026-0001.pdf', 'RE-2026-0001.xml'], self::names($this->invoiceFolder()));
+		}
+	}
+
+	/** Nextcloud keeps the lock of a file that was being written for an hour or longer. */
+	public function testLockLeftOnAFileNameDoesNotStopTheExport(): void {
+		$doc = $this->finalizedInvoice();
+		$this->cutOff($doc);
+		$folder = $this->invoiceFolder();
+		$folder->get('RE-2026-0001.pdf')->delete();
+		$locks = Server::get(ILockingProvider::class);
+		$path = $folder->getInternalPath() . '/RE-2026-0001.pdf';
+		$folder->getStorage()->acquireLock($path, ILockingProvider::LOCK_EXCLUSIVE, $locks);
+		try {
+			$files = $this->exportWithLocks($this->minutesLater(2))->export($doc->getCompanyId(), $doc->getId(), self::USER);
+		} finally {
+			$folder->getStorage()->releaseLock($path, ILockingProvider::LOCK_EXCLUSIVE, $locks);
+		}
+		self::assertSame('RE-2026-0001 (2).pdf', $files['pdf']->getName());
+		self::assertStringStartsWith('%PDF', $files['pdf']->getContent());
+	}
+
+	/** Storing takes longer than the lock lasts, and another request takes over meanwhile. */
+	public function testLostLockDoesNotLeadToSecondFiles(): void {
+		$doc = $this->finalizedInvoice();
+		$first = null;
+		$slow = $this->exportWithLocks(Server::get(ITimeFactory::class), function () use ($doc, &$first): void {
+			$first ??= $this->exportWithLocks($this->minutesLater(2))->export($doc->getCompanyId(), $doc->getId(), self::USER);
+		});
+		try {
+			$slow->export($doc->getCompanyId(), $doc->getId(), self::USER);
+			self::fail('The files were linked a second time');
+		} catch (LockedException) {
+		}
+		self::nextRequest();
+		$again = $this->export->export($doc->getCompanyId(), $doc->getId(), self::USER);
+		self::assertSame([$first['pdf']->getId(), $first['xml']->getId()], [$again['pdf']->getId(), $again['xml']->getId()]);
+		self::assertSame(['RE-2026-0001.pdf', 'RE-2026-0001.xml'], [$again['pdf']->getName(), $again['xml']->getName()]);
+	}
+
+	/** Another request takes over, picks up the PDF of the slow one, and has not linked it yet when the slow one fails. */
+	public function testExportThatLostItsLockLeavesItsFiles(): void {
+		$doc = $this->finalizedInvoice();
+		// Each waits with the PDF there, before it stores the XML
+		$slow = new \Fiber(fn () => $this->exportWithLocks(Server::get(ITimeFactory::class), static function (Folder $folder): void {
+			if (self::names($folder) === ['RE-2026-0001.pdf']) {
+				\Fiber::suspend();
+			}
+		})->export($doc->getCompanyId(), $doc->getId(), self::USER));
+		$slow->start();
+		$left = $this->invoiceFolder()->get('RE-2026-0001.pdf')->getId();
+
+		$files = $this->exportWithLocks($this->minutesLater(2), static function () use ($slow): void {
+			try {
+				$slow->throw(new \DomainException());
+				self::fail('The slow export goes on');
+			} catch (\DomainException) {
+			}
+		})->export($doc->getCompanyId(), $doc->getId(), self::USER);
+
+		self::assertTrue($slow->isTerminated());
+		self::assertSame($left, $files['pdf']->getId());
+		self::assertSame(['RE-2026-0001.pdf', 'RE-2026-0001.xml'], self::names($this->invoiceFolder()));
+		self::nextRequest();
+		self::assertSame($left, $this->export->exportUnchanged($doc->getCompanyId(), $doc->getId(), self::USER)['pdf']->getId());
+	}
+
+	/**
+	 * Fails when the PDF is there and the XML is not.
+	 *
+	 * @param ?Document $user a document that uses the PDF by then
+	 * @return list<string> the files that are left
+	 */
+	private function failingExport(Document $doc, ?Document $user = null): array {
+		try {
+			$this->exportWithLocks(Server::get(ITimeFactory::class), function (Folder $folder) use ($user): void {
+				if (self::names($folder) === ['RE-2026-0001.pdf']) {
+					if ($user !== null) {
+						$this->link($user, ['pdf' => $folder->get('RE-2026-0001.pdf')->getId(), 'xml' => null]);
+					}
+					throw new \DomainException();
+				}
+			})->export($doc->getCompanyId(), $doc->getId(), self::USER);
+			self::fail('The export goes on');
+		} catch (\DomainException) {
+		}
+		return self::names($this->invoiceFolder());
+	}
+
+	public function testFailedExportLeavesNoFileBehind(): void {
+		self::assertSame([], $this->failingExport($this->finalizedInvoice()));
+	}
+
+	public function testFailedExportKeepsAFileThatIsInUse(): void {
+		self::assertSame(['RE-2026-0001.pdf'], $this->failingExport($this->finalizedInvoice(), $this->finalizedInvoice()));
 	}
 }
