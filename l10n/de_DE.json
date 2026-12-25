@@ -1427,7 +1427,6 @@
    "%n Jahr",
    "%n Jahre"
   ],
-  "Business share of the depreciation (counts in the cash-basis summary): {amount}": "Betrieblicher Anteil der AfA (zählt in der E/A-Rechnung): {amount}",
   "Only for low-value assets": "Nur für geringwertige Wirtschaftsgüter",
   "Declining balance is not allowed for this acquisition date": "Degressive AfA ist für dieses Anschaffungsdatum nicht zulässig",
   "Receipt line not available": "Diese Ausgabe ist nicht verfügbar",
@@ -2321,7 +2320,42 @@
   "final invoice": "Schlussrechnung",
   "Down payments reported later": "Anzahlungen, die später gemeldet werden",
   "These down payments are reported in full with the final invoice that deducts them. Please issue it in the month of the supply or service if possible.": "Diese Anzahlungen werden vollständig mit der Schlussrechnung gemeldet, die sie abzieht. Bitte die Schlussrechnung möglichst im Monat der Lieferung oder Leistung ausstellen.",
-  "The month can only be chosen for down payments whose period is not clear.": "Der Monat lässt sich nur für Anzahlungen wählen, bei denen der Zeitraum nicht eindeutig ist."
+  "The month can only be chosen for down payments whose period is not clear.": "Der Monat lässt sich nur für Anzahlungen wählen, bei denen der Zeitraum nicht eindeutig ist.",
+  "_An expense draft of this period is not booked yet and does not count ({amount})._::_%n expense drafts of this period are not booked yet and do not count (together {amount})._": [
+   "Eine Ausgabe dieses Zeitraums ist noch ein Entwurf und zählt nicht mit ({amount}).",
+   "%n Ausgaben dieses Zeitraums sind noch Entwürfe und zählen nicht mit (zusammen {amount})."
+  ],
+  "Show expenses": "Ausgaben anzeigen",
+  "These receipts are purchases to be written off, but not in the asset register. They count in full this year instead of over the useful life:": "Diese Belege sind Anschaffungen, die abgeschrieben werden, stehen aber nicht im Anlagenverzeichnis. Sie zählen in diesem Jahr in voller Höhe statt verteilt über die Nutzungsdauer:",
+  "{name} ({amount}) is not in the asset register and counts in full at once. Purchases above the limit for low-value assets are written off over their useful life.": "{name} ({amount}) steht nicht im Anlagenverzeichnis und zählt sofort in voller Höhe. Anschaffungen über der Grenze für geringwertige Wirtschaftsgüter werden über die Nutzungsdauer abgeschrieben.",
+  "Take over into the asset register": "Ins Anlagenverzeichnis übernehmen",
+  "Kind of asset": "Art des Anlageguts",
+  "Other (also taxis and driving school cars)": "Sonstiges (auch Taxi und Fahrschulauto)",
+  "Car with CO₂ emissions (also hybrid)": "Auto mit CO₂-Ausstoß (auch Hybrid)",
+  "Car without CO₂ emissions (electric)": "Auto ohne CO₂-Ausstoß (Elektro)",
+  "Bought used": "Gebraucht gekauft",
+  "First registration": "Erstzulassung",
+  "New price at the first registration, incl. VAT": "Neupreis bei der Erstzulassung inkl. USt.",
+  "Needed for used cars of up to five years": "Nötig bei Gebrauchtwagen bis fünf Jahre",
+  "_At least %n year for this car_::_At least %n years for this car_": [
+   "Bei diesem Auto mindestens %n Jahr",
+   "Bei diesem Auto mindestens %n Jahre"
+  ],
+  "Too short for a car": "Für ein Auto zu kurz",
+  "After the acquisition": "Nach der Anschaffung",
+  "Declining balance is not allowed for cars with CO₂ emissions": "Degressiv ist für Autos mit CO₂-Ausstoß nicht erlaubt",
+  "Declining balance is not allowed for used assets": "Degressiv ist für gebrauchte Anlagegüter nicht erlaubt",
+  "Cars: a useful life of at least 8 years and at most {limit} of the cost including VAT count ({law}). Above that, interest and comprehensive insurance count only in the same proportion, and so do the proceeds when the car is sold. Please enter those reduced yourself.": "Autos: Es gelten mindestens 8 Jahre Nutzungsdauer und höchstens {limit} der Anschaffungskosten inkl. USt. ({law}). Darüber zählen auch Zinsen und Kaskoversicherung nur im selben Verhältnis, ebenso der Erlös beim Verkauf. Diese Beträge bitte selbst gekürzt erfassen.",
+  "Declining balance is also not allowed for buildings, most intangible assets and equipment that runs on fossil energy ({law}).": "Degressiv ist auch für Gebäude, die meisten unkörperlichen Wirtschaftsgüter und Anlagen für fossile Energieträger nicht erlaubt ({law}).",
+  "Change past years?": "Vergangene Jahre ändern?",
+  "Change past years": "Vergangene Jahre ändern",
+  "The depreciation of years that are over changes:": "Die Abschreibung vergangener Jahre ändert sich:",
+  "{year}: {before} → {after}": "{year}: {before} → {after}",
+  "If the tax return of such a year was already filed, it no longer matches. The useful life may usually not be changed afterwards.": "Wurde die Steuererklärung für so ein Jahr schon abgegeben, passt sie nicht mehr. Die Nutzungsdauer darf nachträglich in der Regel nicht geändert werden.",
+  "This changes the depreciation of past years": "Das ändert die Abschreibung vergangener Jahre",
+  "Its depreciation of past years disappears as well. If the asset was sold or scrapped, enter the date instead.": "Auch die Abschreibung vergangener Jahre fällt damit weg. Wurde das Anlagegut verkauft oder verschrottet, stattdessen das Datum eintragen.",
+  "only {amount} of the cost count": "nur {amount} der Kosten zählen",
+  "Deductible part of the depreciation (counts in the cash-basis summary): {amount}": "Abziehbarer Teil der Abschreibung (zählt in der Einnahmen-Ausgaben-Rechnung): {amount}"
  },
  "pluralForm": "nplurals=2; plural=(n != 1);"
 }

@@ -70,6 +70,13 @@
 				</template>
 			</NcNoteCard>
 
+			<NcNoteCard v-for="line in assetLines" :key="line.expenseLineId" type="warning">
+				{{ t('faktura', '{name} ({amount}) is not in the asset register and counts in full at once. Purchases above the limit for low-value assets are written off over their useful life.', { name: line.description || line.supplierName, amount: formatMoney(line.cost, currency) }) }}
+				<NcButton v-if="canEdit" class="expense-editor__asset" @click="$emit('asset', line.expenseLineId)">
+					{{ t('faktura', 'Take over into the asset register') }}
+				</NcButton>
+			</NcNoteCard>
+
 			<!-- Not to be changed while it is being saved: the answer replaces the form -->
 			<div v-if="!missing" class="expense" :inert="saving || null">
 				<section class="receipt" :aria-label="t('faktura', 'Receipt file')">
@@ -370,7 +377,7 @@ const props = defineProps({
 	/** where the back button leads to, if not to the list */
 	backLabel: { type: String, default: '' },
 })
-const emit = defineEmits(['close', 'open', 'fixedCost'])
+const emit = defineEmits(['close', 'open', 'asset', 'fixedCost'])
 
 const isNew = computed(() => props.id === 'new')
 const expense = ref(null)
@@ -866,6 +873,22 @@ onMounted(async () => {
 	}
 })
 
+/** Lines of a booked expense that should be in the asset register but are not */
+const assetLines = ref([])
+
+watch(() => booked.value && !expense.value.reversesId && serverLines.value.some((l) => ['depreciation', 'low_value_assets'].includes(l.category)), async (possible) => {
+	assetLines.value = []
+	if (!possible) {
+		return
+	}
+	try {
+		const list = await api.assets.candidates(props.companyId)
+		assetLines.value = list.filter((c) => c.expenseId === expense.value?.id && c.needsAsset)
+	} catch {
+		// Only a hint; the cash-basis summary shows it as well
+	}
+})
+
 /** Opens the fixed-cost dialog prefilled with this expense. */
 async function toFixedCost() {
 	if (!readonly.value && dirty.value && (await save(true)) === null) {
@@ -879,6 +902,10 @@ async function toFixedCost() {
 <style scoped>
 .expense-editor__link {
 	text-decoration: underline;
+}
+
+.expense-editor__asset {
+	margin-top: 8px;
 }
 
 .expense-editor {

@@ -129,14 +129,33 @@ declining balance switches to linear on the remaining value as soon as that
 is higher. In the year of disposal the remaining book value is written off.
 The private share reduces the amount that counts as expense.
 
+Austrian cars (`Asset\CarRules`, chosen as "Kind of asset"): a useful life of at
+least 8 years (§ 8 Abs. 6 EStG; used cars keep the rest, counted in half years
+since the first registration and rounded up), and at most EUR 40,000 including
+VAT and NoVA of the cost count (EUR 33,333.33 when the VAT of an electric car
+was deducted). For used cars up to five years old the original new price
+decides: with EUR 50,000 when new, 80 % of the purchase price count. The
+register shows the depreciation of the full cost; the recognized part
+(`recognized_cost`, fixed when the asset is saved) counts as expense. Taxis and
+driving school cars have no limits and are entered as "Other".
+
+A change that alters the deductible depreciation of a year that is over is
+refused with the error `past_years` and the old and new amounts, unless
+`confirmPastYears` is sent. The app asks the user.
+
 In the cash-basis summary a linked receipt line no longer counts as expense
 (its deductible input tax still does); each asset adds its business share of
 the year's depreciation to its category, dated 31 December
 (reference `AfA <name>`). Assets are part of the backup and the restore.
+Receipt lines of the category `depreciation`, and of `low_value_assets` above
+the limit, that no asset uses still count in full; the summary, the year-end
+report and the expense name them. The summary and the VAT return also count the
+expense drafts of the period (by payment or receipt date, else by the due day of
+the fixed cost, else by the day they were entered).
 
 Not modelled: DE pool for EUR 250–1,000 (Sammelposten), AT exclusions from
-declining balance (buildings, intangible and used assets, cars other than
-electric ones: the user chooses), proceeds of a sale (income, enter it
+declining balance for buildings, most intangible assets and fossil energy (the
+user chooses), proceeds of a sale (income, enter it
 separately), the booking export of depreciation.
 
 ## Income

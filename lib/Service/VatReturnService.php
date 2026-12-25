@@ -42,6 +42,7 @@ class VatReturnService {
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
 		private DownPaymentPeriods $downPayments,
+		private OpenDrafts $drafts,
 		private DocumentMapper $documents,
 		private DocumentLineMapper $lines,
 		private AuditLogService $audit,
@@ -166,6 +167,7 @@ class VatReturnService {
 			'payable' => $payable,
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
+			'drafts' => $this->drafts->between($companyId, $from, $to, true),
 			'unreported' => $unreported,
 			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
 			// Without cash-basis VAT only down payments and cash discounts change this return

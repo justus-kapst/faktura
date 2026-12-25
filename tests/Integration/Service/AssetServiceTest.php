@@ -9,6 +9,7 @@ namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Backup\BackupTables;
 use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\PastYearsException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AnnualReportService;
 use OCA\Faktura\Service\AssetService;
@@ -16,6 +17,7 @@ use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\VatReturnService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -263,6 +265,95 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame('2026-12-01', $asset['disposedOn']);
 		$this->expectException(ValidationException::class);
 		$this->assets->update(self::USER, $this->companyId, $id, ['cost' => '941'] + $input);
+	}
+
+	/** Rows of a refused input: field => message */
+	private function refused(array $input): array {
+		try {
+			$this->assets->create(self::USER, $this->companyId, $input);
+			self::fail('Accepted');
+		} catch (ValidationException $e) {
+			return $e->errors;
+		}
+	}
+
+	public function testReceiptOutsideTheRegisterAndDraftsAreReported(): void {
+		$this->bookLaptop();
+		$expenses = Server::get(ExpenseService::class);
+		// Low-value: may be written off at once, so nothing is missing
+		$low = $expenses->create(self::USER, $this->companyId, [
+			'supplierName' => 'Elektro GmbH', 'receiptDate' => '2026-08-21', 'paidOn' => '2026-08-21', 'amountsAreGross' => true,
+			'lines' => [['category' => 'low_value_assets', 'description' => 'Monitor', 'amount' => '480', 'vatRate' => '20']],
+		]);
+		$expenses->book(self::USER, $this->companyId, $low->getId());
+		$expenses->create(self::USER, $this->companyId, [
+			'supplierName' => 'Post', 'receiptDate' => '2026-08-31', 'paidOn' => '2027-01-02', 'amountsAreGross' => true,
+			'lines' => [['category' => 'office', 'description' => 'Porto', 'amount' => '12', 'vatRate' => '0']],
+		]);
+		$cashBasis = Server::get(CashBasisService::class);
+		$report = $cashBasis->year(self::USER, $this->companyId, 2026);
+		self::assertSame(['Laptop'], array_column($report['unregisteredAssets'], 'description'));
+		self::assertSame(['count' => 0, 'gross' => 0], $report['drafts']);
+		$next = $cashBasis->year(self::USER, $this->companyId, 2027);
+		self::assertSame([], $next['unregisteredAssets']);
+		self::assertSame(['count' => 1, 'gross' => 1200], $next['drafts']);
+		// Input tax goes by the receipt date
+		$vat = Server::get(VatReturnService::class);
+		self::assertSame(1, $vat->report(self::USER, $this->companyId, 2026, '08')['drafts']['count']);
+		self::assertSame(0, $vat->report(self::USER, $this->companyId, 2027, '01')['drafts']['count']);
+		$reports = Server::get(AnnualReportService::class);
+		self::assertStringContainsString('Laptop', $reports->viewModel(self::USER, $this->companyId, 2026)['warnings'][0]);
+		self::assertStringStartsWith('1 Ausgabe dieses Jahres', $reports->viewModel(self::USER, $this->companyId, 2027)['warnings'][0]);
+
+		$candidate = $this->assets->candidates(self::USER, $this->companyId);
+		$laptop = array_column($candidate, null, 'description')['Laptop'];
+		$this->assets->create(self::USER, $this->companyId, ['name' => 'Laptop', 'acquiredOn' => '2026-08-20', 'cost' => '1800', 'usefulLifeYears' => 3, 'expenseLineId' => $laptop['expenseLineId']]);
+		self::assertSame([], $cashBasis->year(self::USER, $this->companyId, 2026)['unregisteredAssets']);
+	}
+
+	public function testAustrianCarLimits(): void {
+		$car = ['name' => 'Kombi', 'acquiredOn' => '2026-03-01', 'cost' => '60000', 'usefulLifeYears' => 8, 'assetType' => 'car'];
+		self::assertSame(['usefulLifeYears'], array_keys($this->refused(['usefulLifeYears' => 3] + $car)));
+		self::assertSame(['method'], array_keys($this->refused(['method' => 'declining', 'decliningRate' => '30'] + $car)));
+		self::assertSame(['firstRegisteredOn'], array_keys($this->refused(['used' => true] + $car)));
+		// Not older than five years: the original price decides
+		$used = ['used' => true, 'firstRegisteredOn' => '2023-08-01', 'cost' => '32000', 'usefulLifeYears' => 5] + $car;
+		self::assertSame(['newPrice'], array_keys($this->refused($used)));
+		self::assertSame(3200000, $this->assets->create(self::USER, $this->companyId, ['newPrice' => '40000'] + $used)['recognizedCost']);
+		self::assertSame(2560000, $this->assets->create(self::USER, $this->companyId, ['newPrice' => '50000'] + $used)['recognizedCost']);
+
+		$new = $this->assets->create(self::USER, $this->companyId, $car);
+		// 60,000 / 8 in the register, 40,000 / 8 for tax
+		$row = array_column($this->assets->register(self::USER, $this->companyId, 2026)['assets'], null, 'id')[$new['id']];
+		self::assertSame([750000, 500000], [$row['amount'], $row['deductible']]);
+		// Electric: the VAT is deducted, so the limit is net; new ones may be written off by declining balance
+		$electric = ['assetType' => 'car_zero', 'method' => 'declining', 'decliningRate' => '30'] + $car;
+		self::assertSame(3333333, $this->assets->create(self::USER, $this->companyId, $electric)['recognizedCost']);
+		self::assertSame(['method'], array_keys($this->refused(['used' => true, 'firstRegisteredOn' => '2020-01-01'] + $electric)));
+		self::assertSame(['method'], array_keys($this->refused(['name' => 'Fräse', 'assetType' => 'other', 'used' => true] + $electric)));
+	}
+
+	public function testGermanyHasNoCarLimits(): void {
+		$this->smallGermanCompany();
+		$car = $this->assets->create(self::USER, $this->companyId, ['name' => 'Kombi', 'acquiredOn' => '2026-03-01', 'cost' => '60000', 'usefulLifeYears' => 6, 'assetType' => 'car', 'used' => true]);
+		self::assertSame(['other', 6000000], [$car['assetType'], $car['recognizedCost']]);
+	}
+
+	public function testChangesOfPastYearsAreConfirmed(): void {
+		$past = (int)date('Y') - 1;
+		$input = ['name' => 'Server', 'acquiredOn' => $past . '-03-01', 'cost' => '3000', 'usefulLifeYears' => 3, 'method' => 'linear'];
+		$id = $this->assets->create(self::USER, $this->companyId, $input)['id'];
+		// The name and a disposal this year leave the past alone
+		$this->assets->update(self::USER, $this->companyId, $id, ['name' => 'Server 1', 'disposedOn' => ($past + 1) . '-01-02'] + $input);
+		try {
+			$this->assets->update(self::USER, $this->companyId, $id, ['usefulLifeYears' => 6] + $input);
+			self::fail('Past year changed without asking');
+		} catch (PastYearsException $e) {
+			self::assertSame([['year' => $past, 'before' => 100000, 'after' => 50000]], $e->years);
+		}
+		self::assertSame(3, $this->assets->get(self::USER, $this->companyId, $id)['usefulLifeYears']);
+		$changed = $this->assets->update(self::USER, $this->companyId, $id, ['usefulLifeYears' => 6, 'confirmPastYears' => true] + $input);
+		self::assertSame(6, $changed['usefulLifeYears']);
 	}
 
 	public function testByFieldMergesKennzahlen(): void {

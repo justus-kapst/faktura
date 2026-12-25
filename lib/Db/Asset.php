@@ -38,6 +38,16 @@ use OCP\AppFramework\Db\Entity;
  * @method void setExpenseLineId(?int $expenseLineId)
  * @method ?string getDisposedOn()
  * @method void setDisposedOn(?string $disposedOn)
+ * @method string getAssetType() Asset\CarRules::TYPES
+ * @method void setAssetType(string $assetType)
+ * @method int getUsed() 1 = bought used
+ * @method void setUsed(int $used)
+ * @method ?string getFirstRegisteredOn() used cars
+ * @method void setFirstRegisteredOn(?string $firstRegisteredOn)
+ * @method ?int getNewPrice() used cars up to five years old: original price including VAT, cents
+ * @method void setNewPrice(?int $newPrice)
+ * @method ?int getRecognizedCost() cents; part of the cost that counts for tax, null = all of it
+ * @method void setRecognizedCost(?int $recognizedCost)
  * @method ?string getNote()
  * @method void setNote(?string $note)
  * @method int getCreatedAt()
@@ -59,6 +69,11 @@ class Asset extends Entity implements \JsonSerializable {
 	protected ?int $expenseId = null;
 	protected ?int $expenseLineId = null;
 	protected ?string $disposedOn = null;
+	protected string $assetType = 'other';
+	protected int $used = 0;
+	protected ?string $firstRegisteredOn = null;
+	protected ?int $newPrice = null;
+	protected ?int $recognizedCost = null;
 	protected ?string $note = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
@@ -77,6 +92,11 @@ class Asset extends Entity implements \JsonSerializable {
 		$this->addType('expenseId', 'integer');
 		$this->addType('expenseLineId', 'integer');
 		$this->addType('disposedOn', 'string');
+		$this->addType('assetType', 'string');
+		$this->addType('used', 'integer');
+		$this->addType('firstRegisteredOn', 'string');
+		$this->addType('newPrice', 'integer');
+		$this->addType('recognizedCost', 'integer');
 		$this->addType('note', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');

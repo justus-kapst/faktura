@@ -23,6 +23,8 @@ final class DepreciationRules {
 	 *                                                                                                           periods (by acquisition date) in which declining-balance depreciation is allowed
 	 * @param string $lowValueLaw legal basis of the immediate write-off
 	 * @param bool $lowValueNet the limit is meant without VAT, also when the VAT is part of the cost
+	 * @param ?CarRules $cars limits for cars, null when the country has none
+	 * @param bool $decliningNewOnly declining balance is not allowed for used assets
 	 */
 	public function __construct(
 		public readonly int $lowValueLimit,
@@ -31,6 +33,8 @@ final class DepreciationRules {
 		public readonly string $lowValueLaw,
 		public readonly string $linearLaw,
 		public readonly bool $lowValueNet = false,
+		public readonly ?CarRules $cars = null,
+		public readonly bool $decliningNewOnly = false,
 	) {
 	}
 

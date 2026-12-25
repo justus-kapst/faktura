@@ -27,6 +27,15 @@
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<template v-else-if="report">
+			<DraftNote :drafts="report.drafts" :currency="report.currency" />
+			<NcNoteCard v-if="report.unregisteredAssets?.length" type="warning">
+				{{ t('faktura', 'These receipts are purchases to be written off, but not in the asset register. They count in full this year instead of over the useful life:') }}
+				<ul class="cash-basis__list">
+					<li v-for="a in report.unregisteredAssets" :key="a.expenseLineId">
+						<a :href="'#/assets/' + a.expenseLineId">{{ [a.number, a.supplierName, a.description].filter(Boolean).join(' · ') }}</a>: {{ money(a.cost) }}
+					</li>
+				</ul>
+			</NcNoteCard>
 			<p v-if="report.vatMethod === 'gross'" class="muted">
 				{{ t('faktura', 'Gross method: received VAT counts as income and paid input tax as expense. VAT payments to and refunds from the tax office are not recorded yet and have to be added.') }}
 			</p>
@@ -171,6 +180,7 @@ import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import DraftNote from './DraftNote.vue'
 import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
 
@@ -237,6 +247,16 @@ onMounted(load)
 
 .cash-basis__year {
 	min-width: 120px;
+}
+
+.cash-basis__list {
+	margin-top: 4px;
+	padding-inline-start: 20px;
+	list-style: disc;
+}
+
+.cash-basis__list a {
+	text-decoration: underline;
 }
 
 .cash-basis__scroll {

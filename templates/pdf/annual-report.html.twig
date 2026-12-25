@@ -52,6 +52,7 @@
 		<tr class="profit"><td>{{ summary.loss ? 'Verlust' : 'Gewinn' }}</td><td class="r nowrap">{{ summary.profit }}</td></tr>
 	</table>
 </div>
+{% for w in warnings %}<p class="note warn">{{ w }}</p>{% endfor %}
 <p class="note">{{ method }}</p>
 <p class="note">Erstellt mit Faktura aus den erfassten Zahlungseingängen, dem Kassenbuch und den gebuchten Belegen nach Zahlungsdatum. Die Aufstellung hilft beim Ausfüllen der Steuererklärung und ersetzt sie nicht; Formularfelder und Beträge vor der Übernahme prüfen. Einnahmen und Ausgaben außerhalb von Faktura sind nicht enthalten.</p>
 
@@ -110,7 +111,7 @@
 	<tr class="sum"><td colspan="3">Summe</td><td class="r nowrap">{{ assetTotals.cost }}</td><td class="r nowrap">{{ assetTotals.opening }}</td><td class="r nowrap">{{ assetTotals.amount }}</td><td class="r nowrap">{{ assetTotals.deductible }}</td><td class="r nowrap">{{ assetTotals.closing }}</td></tr>
 	</tbody>
 </table>
-<p class="note">{{ assetRules }} In den Betriebsausgaben zählt der betriebliche Anteil.</p>
+<p class="note">{{ assetRules }} In den Betriebsausgaben zählt der steuerlich anerkannte betriebliche Anteil.</p>
 {% endif %}
 
 {% if smallBusiness %}

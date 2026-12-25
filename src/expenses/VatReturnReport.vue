@@ -35,6 +35,7 @@
 			<NcNoteCard v-else type="info">
 				{{ t('faktura', 'VAT that you owe yourself as the customer is not included: services from abroad and other reverse charge purchases, and goods bought in other EU countries. Please add them to the return yourself.') }}
 			</NcNoteCard>
+			<DraftNote :drafts="report.drafts" :currency="report.currency" />
 			<LateRecords :late="report.late" :currency="report.currency" />
 			<p class="muted">
 				{{ report.cashBasis
@@ -119,6 +120,7 @@ import { computed, onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import DraftNote from './DraftNote.vue'
 import LateRecords from './LateRecords.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'

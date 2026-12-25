@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Country\At;
 
 use DateTimeImmutable;
+use OCA\Faktura\Asset\CarRules;
 use OCA\Faktura\Asset\DepreciationRules;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
@@ -199,8 +200,11 @@ final class AtCountryModule extends AbstractCountryModule {
 	/**
 	 * Low-value assets up to EUR 1,000 (§ 13 EStG, since 2023), half-year rule
 	 * (§ 7 Abs. 2 EStG), declining balance up to 30 % for assets acquired
-	 * since 1 July 2020 (§ 7 Abs. 1a EStG; not for buildings, intangible or
-	 * used assets and cars other than electric ones: the user's choice).
+	 * since 1 July 2020 (§ 7 Abs. 1a EStG; not for used assets and cars with
+	 * CO2 emissions, nor for buildings and most intangible assets, which is the
+	 * user's choice). Cars: at least 8 years (§ 8 Abs. 6 Z 1 EStG), at most
+	 * EUR 40,000 including VAT and NoVA (PKW-Angemessenheitsverordnung); if the
+	 * VAT of an electric car is deducted, EUR 33,333.33.
 	 */
 	public function getDepreciationRules(): DepreciationRules {
 		return new DepreciationRules(
@@ -209,6 +213,8 @@ final class AtCountryModule extends AbstractCountryModule {
 			[['from' => '2020-07-01', 'to' => null, 'maxPercent' => 30, 'maxFactor' => null, 'law' => '§ 7 Abs. 1a EStG']],
 			'§ 13 EStG',
 			'§ 7 Abs. 1 EStG',
+			cars: new CarRules(8, 4000000, 3333333, '§ 8 Abs. 6 EStG', '§ 20 Abs. 1 Z 2 lit. b EStG'),
+			decliningNewOnly: true,
 		);
 	}
 

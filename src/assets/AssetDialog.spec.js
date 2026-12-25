@@ -4,13 +4,13 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import AssetDialog from './AssetDialog.vue'
-import { api } from '../api.js'
+import { api, ApiError } from '../api.js'
 import { confirmAction } from '../confirm.js'
 
 vi.mock('../confirm.js', () => ({ confirmAction: vi.fn() }))
 vi.mock('../api.js', async (original) => ({
 	...await original(),
-	api: { assets: { remove: vi.fn(() => Promise.resolve()), candidates: vi.fn(() => Promise.resolve([])) } },
+	api: { assets: { update: vi.fn(), create: vi.fn(), remove: vi.fn(() => Promise.resolve()), candidates: vi.fn(() => Promise.resolve([])) } },
 }))
 
 it('asks before a fixed asset is deleted', async () => {
@@ -24,4 +24,36 @@ it('asks before a fixed asset is deleted', async () => {
 	expect(api.assets.remove).not.toHaveBeenCalled()
 	await remove()
 	expect(api.assets.remove).toHaveBeenCalledWith(1, 3)
+})
+
+const rules = { lowValueLimit: 100000, firstYear: 'half_year', declining: [], cars: { minLife: 8, maxCost: 4000000, lifeLaw: '§ 8', costLaw: '§ 20' } }
+
+it('asks before years that are over change', async () => {
+	const AppDialog = { name: 'AppDialog', props: ['buttons'], template: '<div><slot /></div>' }
+	const asset = { id: 3, name: 'Laptop', cost: 180000, acquiredOn: '2024-01-02', inServiceOn: '2024-01-02', usefulLifeYears: 3, method: 'linear', decliningRate: '0', privatePercent: '0', assetType: 'other', disposedOn: null, note: null }
+	const wrapper = mount(AssetDialog, { props: { companyId: 1, asset, rules }, global: { stubs: { AppDialog } } })
+	await flushPromises()
+	const save = () => wrapper.findComponent(AppDialog).props('buttons').at(-1).callback()
+	const refused = new ApiError('', 409, 'past_years', {}, [], { years: [{ year: 2024, before: 60000, after: 30000 }] })
+	api.assets.update.mockRejectedValueOnce(refused)
+	confirmAction.mockReset()
+	confirmAction.mockResolvedValueOnce(false)
+	await save()
+	expect(wrapper.emitted('saved')).toBeUndefined()
+	expect(confirmAction.mock.calls[0][0].lines[1]).toContain('2024')
+	api.assets.update.mockRejectedValueOnce(refused).mockResolvedValueOnce({ id: 3 })
+	confirmAction.mockResolvedValueOnce(true)
+	await save()
+	expect(api.assets.update).toHaveBeenLastCalledWith(1, 3, expect.objectContaining({ confirmPastYears: true }))
+	expect(wrapper.emitted('saved')).toHaveLength(1)
+})
+
+it('takes the receipt line over it was opened for', async () => {
+	const AppDialog = { name: 'AppDialog', props: ['buttons'], template: '<div><slot /></div>' }
+	api.assets.candidates.mockResolvedValueOnce([{ expenseLineId: 7, description: 'Kombi', supplierName: 'Autohaus', receiptDate: '2026-02-03', cost: 3000000, net: 2500000, privatePercent: '0', category: 'depreciation' }])
+	api.assets.create.mockResolvedValueOnce({ id: 4 })
+	const wrapper = mount(AssetDialog, { props: { companyId: 1, rules, receiptLine: 7 }, global: { stubs: { AppDialog } } })
+	await flushPromises()
+	await wrapper.findComponent(AppDialog).props('buttons').at(-1).callback()
+	expect(api.assets.create).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Kombi', expenseLineId: 7, acquiredOn: '2026-02-03' }))
 })

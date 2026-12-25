@@ -81,6 +81,16 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<Expense> all drafts, they are few */
+	public function findDrafts(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('draft')));
+		return $this->findEntities($qb);
+	}
+
 	/**
 	 * Booked expenses whose input tax falls into [from, to): originals by
 	 * receipt date, reversals by their date, see Expense::taxDate(). Used by the VAT return and the

@@ -63,7 +63,8 @@
 				min="1"
 				max="100"
 				:label="t('faktura', 'Useful life (years)')"
-				:error="!!errors.usefulLifeYears" />
+				:error="!!errors.usefulLifeYears"
+				:helperText="isCar ? n('faktura', 'At least %n year for this car', 'At least %n years for this car', minLife) : ''" />
 			<NcTextField
 				v-if="form.method === 'declining'"
 				v-model="form.decliningRate"
@@ -71,6 +72,34 @@
 				:label="t('faktura', 'Rate (%)')"
 				:error="!!errors.decliningRate"
 				:helperText="maxRate !== null ? t('faktura', 'At most {rate} %', { rate: maxRate }) : t('faktura', 'Not allowed for this acquisition date')" />
+			<NcSelect
+				v-if="rules.cars"
+				v-model="form.assetType"
+				:inputLabel="t('faktura', 'Kind of asset')"
+				:options="types"
+				:reduce="(o) => o.id"
+				:clearable="false"
+				@update:modelValue="raiseLife" />
+			<NcCheckboxRadioSwitch
+				v-if="rules.cars && (isCar || form.method === 'declining')"
+				v-model="form.used"
+				class="asset-dialog__switch">
+				{{ t('faktura', 'Bought used') }}
+			</NcCheckboxRadioSwitch>
+			<NcTextField
+				v-if="isCar && form.used"
+				v-model="form.firstRegisteredOn"
+				type="date"
+				:label="t('faktura', 'First registration')"
+				:error="!!errors.firstRegisteredOn"
+				:helperText="errors.firstRegisteredOn ? t('faktura', errors.firstRegisteredOn) : ''" />
+			<AmountField
+				v-if="isCar && form.used && needsNewPrice(form.acquiredOn, form.firstRegisteredOn)"
+				v-model="form.newPrice"
+				currency="EUR"
+				:label="t('faktura', 'New price at the first registration, incl. VAT')"
+				:error="errors.newPrice ?? ''"
+				:hint="t('faktura', 'Needed for used cars of up to five years')" />
 			<NcTextField
 				v-model="form.privatePercent"
 				inputmode="decimal"
@@ -86,6 +115,12 @@
 		<p class="asset-dialog__hint">
 			{{ hint }}
 		</p>
+		<p v-if="isCar" class="asset-dialog__hint">
+			{{ t('faktura', 'Cars: a useful life of at least 8 years and at most {limit} of the cost including VAT count ({law}). Above that, interest and comprehensive insurance count only in the same proportion, and so do the proceeds when the car is sold. Please enter those reduced yourself.', { limit: formatMoney(rules.cars.maxCost, 'EUR'), law: rules.cars.lifeLaw + ', ' + rules.cars.costLaw }) }}
+		</p>
+		<p v-else-if="rules.cars && form.method === 'declining'" class="asset-dialog__hint">
+			{{ t('faktura', 'Declining balance is also not allowed for buildings, most intangible assets and equipment that runs on fossil energy ({law}).', { law: '§ 7 Abs. 1a EStG' }) }}
+		</p>
 		<p v-if="errors.method" class="asset-dialog__error">
 			{{ t('faktura', errors.method) }}
 		</p>
@@ -94,8 +129,9 @@
 
 <script setup>
 import { mdiTrashCanOutline } from '@mdi/js'
-import { t } from '@nextcloud/l10n'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { n, t } from '@nextcloud/l10n'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
@@ -106,7 +142,7 @@ import { confirmAction } from '../confirm.js'
 import { formatMoney } from '../dunning.js'
 import { parseAmount, sendDecimal } from '../money.js'
 import { vReveal } from '../reveal.js'
-import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions } from './assets.js'
+import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, typeOptions } from './assets.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -114,6 +150,8 @@ const props = defineProps({
 	asset: { type: Object, default: null },
 	rules: { type: Object, required: true },
 	smallBusiness: { type: Boolean, default: false },
+	/** booked receipt line the new asset is taken from */
+	receiptLine: { type: Number, default: null },
 })
 
 const emit = defineEmits(['close', 'saved'])
@@ -125,6 +163,17 @@ const saving = ref(false)
 const candidates = ref([])
 const candidate = ref(null)
 const methods = methodOptions()
+const types = typeOptions()
+
+const isCar = computed(() => !!props.rules.cars && form.value.assetType !== 'other')
+const minLife = computed(() => minCarLife(props.rules.cars?.minLife ?? 1, form.value.acquiredOn, form.value.used ? form.value.firstRegisteredOn : ''))
+
+/** A car chosen: the useful life is raised to the shortest one allowed */
+function raiseLife() {
+	if (isCar.value && Number(form.value.usefulLifeYears) < minLife.value) {
+		form.value.usefulLifeYears = minLife.value
+	}
+}
 
 const maxRate = computed(() => maxDecliningRate(props.rules, form.value.acquiredOn, Number(form.value.usefulLifeYears)))
 
@@ -161,18 +210,26 @@ async function save() {
 	// The same message once more counts as a new one and is scrolled to
 	await nextTick()
 	const cost = parseAmount(form.value.cost)
+	const newPrice = parseAmount(form.value.newPrice)
 	if (cost === null) {
 		errors.value = { cost: String(form.value.cost).trim() === '' ? 'Required' : 'Invalid number' }
 		message.value = t('faktura', 'Please check the highlighted fields.')
 		return false
 	}
+	if (newPrice === null && String(form.value.newPrice).trim() !== '') {
+		errors.value = { newPrice: 'Invalid number' }
+		message.value = t('faktura', 'Please check the highlighted fields.')
+		return false
+	}
 	saving.value = true
 	try {
-		const data = { ...form.value, cost, decliningRate: sendDecimal(form.value.decliningRate), privatePercent: sendDecimal(form.value.privatePercent), usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
+		const data = { ...form.value, cost, newPrice, decliningRate: sendDecimal(form.value.decliningRate), privatePercent: sendDecimal(form.value.privatePercent), usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
 		const saved = props.asset
-			? await api.assets.update(props.companyId, props.asset.id, data)
+			? await updateAsset(data)
 			: await api.assets.create(props.companyId, data)
-		emit('saved', saved)
+		if (saved) {
+			emit('saved', saved)
+		}
 	} catch (e) {
 		errors.value = e.fields ?? {}
 		message.value = Object.keys(errors.value).length ? t('faktura', 'Please check the highlighted fields.') : errorText(e)
@@ -182,11 +239,41 @@ async function save() {
 	return false
 }
 
+/**
+ * Saves a changed asset; asks first when years that are over would change
+ *
+ * @param {object} data form values for the API
+ * @return {Promise<object|null>} null when the user does not want that
+ */
+async function updateAsset(data) {
+	try {
+		return await api.assets.update(props.companyId, props.asset.id, data)
+	} catch (e) {
+		if (e.code !== 'past_years') {
+			throw e
+		}
+		const agreed = await confirmAction({
+			title: t('faktura', 'Change past years?'),
+			subject: { name: props.asset.name },
+			lines: [
+				t('faktura', 'The depreciation of years that are over changes:'),
+				...e.body.years.map((y) => t('faktura', '{year}: {before} → {after}', { year: y.year, before: formatMoney(y.before, 'EUR'), after: formatMoney(y.after, 'EUR') })),
+				t('faktura', 'If the tax return of such a year was already filed, it no longer matches. The useful life may usually not be changed afterwards.'),
+			],
+			action: t('faktura', 'Change past years'),
+		})
+		return agreed ? await api.assets.update(props.companyId, props.asset.id, { ...data, confirmPastYears: true }) : null
+	}
+}
+
 /** Deletes the asset */
 async function remove() {
 	if (!await confirmAction({
 		title: t('faktura', 'Delete fixed asset?'),
 		subject: { name: props.asset.name },
+		lines: Number(props.asset.inServiceOn.slice(0, 4)) < new Date().getFullYear()
+			? [t('faktura', 'Its depreciation of past years disappears as well. If the asset was sold or scrapped, enter the date instead.')]
+			: [],
 		action: t('faktura', 'Delete'),
 		icon: mdiTrashCanOutline,
 		destructive: true,
@@ -202,6 +289,12 @@ async function remove() {
 	return false
 }
 
+watch(() => [form.value.used, form.value.firstRegisteredOn], () => {
+	if (form.value.used === false) {
+		raiseLife()
+	}
+})
+
 onMounted(async () => {
 	if (props.asset) {
 		return
@@ -212,6 +305,10 @@ onMounted(async () => {
 			...c,
 			text: [c.receiptDate, c.number, c.supplierName, c.description, formatMoney(c.cost, 'EUR')].filter(Boolean).join(' · '),
 		}))
+		candidate.value = candidates.value.find((c) => c.expenseLineId === props.receiptLine) ?? null
+		if (candidate.value) {
+			takeOver(candidate.value)
+		}
 	} catch {
 		// taking over is optional
 	}
@@ -232,6 +329,10 @@ onMounted(async () => {
 
 .asset-dialog__wide {
 	grid-column: 1 / -1;
+}
+
+.asset-dialog__switch {
+	align-self: center;
 }
 
 .asset-dialog__hint {

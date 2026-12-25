@@ -38,6 +38,7 @@ class CashBasisService {
 		private CashEntryMapper $cashEntries,
 		private PaidTaxes $paidTaxes,
 		private VehicleMapper $vehicles,
+		private OpenDrafts $drafts,
 	) {
 	}
 
@@ -49,6 +50,8 @@ class CashBasisService {
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
+	 *   drafts: array{count: int, gross: int},
+	 *   unregisteredAssets: list<array<string, mixed>>,
 	 *   vehicles: list<array{plate: string, name: string, amount: int, count: int}>,
 	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int, vehicle?: string, depreciation?: true}>
 	 * }
@@ -201,6 +204,8 @@ class CashBasisService {
 			'expenseTotal' => $expenseTotal,
 			'nonDeductible' => array_values($nonDeductible),
 			'profit' => $profit,
+			'drafts' => $this->drafts->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1), false),
+			'unregisteredAssets' => $depreciation['unregistered'],
 			'vehicles' => $this->vehicleCosts($companyId, $perVehicle),
 			'entries' => $entries,
 		];

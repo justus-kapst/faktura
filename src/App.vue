@@ -128,6 +128,7 @@
 				:backLabel="cashMonth ? t('faktura', 'Cash book') : ''"
 				@close="back('expenses')"
 				@open="(id) => go('expenses', id, cashMonth)"
+				@asset="(lineId) => go('assets', lineId)"
 				@fixedCost="go('fixed-costs')" />
 			<ExpenseList
 				v-else-if="view === 'expenses'"
@@ -149,8 +150,10 @@
 				v-else-if="view === 'assets'"
 				:key="'assets-' + state.companyId"
 				:companyId="state.companyId"
+				:receiptLine="Number(documentId) || null"
 				:viewer="!canEdit"
-				:smallBusiness="!!currentCompany.smallBusiness" />
+				:smallBusiness="!!currentCompany.smallBusiness"
+				@receiptDone="go('assets')" />
 			<CashBasisReport
 				v-else-if="view === 'cash-basis'"
 				:key="'cash-basis-' + state.companyId"

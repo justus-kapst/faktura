@@ -23,6 +23,48 @@ export function methodLabel(id) {
 	return methodOptions().find((m) => m.id === id)?.label ?? id
 }
 
+/** Kinds of assets, where the country has limits for cars */
+export function typeOptions() {
+	return [
+		{ id: 'other', label: t('faktura', 'Other (also taxis and driving school cars)') },
+		{ id: 'car', label: t('faktura', 'Car with CO₂ emissions (also hybrid)') },
+		{ id: 'car_zero', label: t('faktura', 'Car without CO₂ emissions (electric)') },
+	]
+}
+
+/**
+ * Half years since year 0, the second half starts in July
+ *
+ * @param {string} ymd date
+ */
+function half(ymd) {
+	return Number(ymd.slice(0, 4)) * 2 + (Number(ymd.slice(5, 7)) > 6 ? 1 : 0)
+}
+
+/**
+ * Shortest useful life of a car in years: a used one keeps the rest, see Asset\CarRules
+ *
+ * @param {number} minLife years for a new car
+ * @param {string} acquiredOn date
+ * @param {string} firstRegisteredOn date, empty for a new car
+ */
+export function minCarLife(minLife, acquiredOn, firstRegisteredOn) {
+	if (!acquiredOn || !firstRegisteredOn) {
+		return minLife
+	}
+	return Math.max(Math.ceil((minLife * 2 - (half(acquiredOn) - half(firstRegisteredOn) + 1)) / 2), 1)
+}
+
+/**
+ * Whether the original new price is needed: a used car of up to five years
+ *
+ * @param {string} acquiredOn date
+ * @param {string} firstRegisteredOn date
+ */
+export function needsNewPrice(acquiredOn, firstRegisteredOn) {
+	return !!acquiredOn && !!firstRegisteredOn && acquiredOn <= (Number(firstRegisteredOn.slice(0, 4)) + 5) + firstRegisteredOn.slice(4)
+}
+
 /** Empty form for a new asset */
 export function emptyAsset() {
 	return {
@@ -37,6 +79,10 @@ export function emptyAsset() {
 		privatePercent: '0',
 		expenseLineId: null,
 		disposedOn: '',
+		assetType: 'other',
+		used: false,
+		firstRegisteredOn: '',
+		newPrice: '',
 		note: '',
 	}
 }
@@ -54,6 +100,8 @@ export function assetToForm(asset) {
 		privatePercent: inputDecimal(asset.privatePercent),
 		inServiceOn: asset.inServiceOn === asset.acquiredOn ? '' : asset.inServiceOn,
 		disposedOn: asset.disposedOn ?? '',
+		firstRegisteredOn: asset.firstRegisteredOn ?? '',
+		newPrice: asset.newPrice ? inputDecimal((asset.newPrice / 100).toFixed(2)) : '',
 		note: asset.note ?? '',
 		decliningRate: asset.method === 'declining' ? inputDecimal(asset.decliningRate) : '',
 	}

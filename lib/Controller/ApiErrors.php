@@ -10,6 +10,7 @@ namespace OCA\Faktura\Controller;
 use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ForbiddenException;
+use OCA\Faktura\Exception\PastYearsException;
 use OCA\Faktura\Exception\ValidationException;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
@@ -30,6 +31,8 @@ trait ApiErrors {
 			return new JSONResponse(['error' => 'validation', 'message' => $e->getMessage(), 'fields' => $e->errors], Http::STATUS_UNPROCESSABLE_ENTITY);
 		} catch (ForbiddenException $e) {
 			return new JSONResponse(['error' => 'forbidden', 'message' => $e->getMessage()], Http::STATUS_FORBIDDEN);
+		} catch (PastYearsException $e) {
+			return new JSONResponse(['error' => 'past_years', 'message' => $e->getMessage(), 'years' => $e->years], Http::STATUS_CONFLICT);
 		} catch (DoesNotExistException) {
 			return new JSONResponse(['error' => 'not_found', 'message' => 'Not found'], Http::STATUS_NOT_FOUND);
 		} catch (FinalizationException|EInvoiceException $e) {

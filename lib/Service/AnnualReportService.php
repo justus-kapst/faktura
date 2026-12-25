@@ -96,8 +96,11 @@ class AnnualReportService {
 					Depreciation::DECLINING => 'degressiv ' . $f->percent($a['decliningRate']) . ', ' . $a['usefulLifeYears'] . ' J.',
 					default => 'linear, ' . $a['usefulLifeYears'] . ' J.',
 				},
-				'note' => trim(($a['disposedOn'] !== null ? 'ausgeschieden ' . $date($a['disposedOn']) : '')
-					. ((float)$a['privatePercent'] > 0 ? ' ' . $f->percent($a['privatePercent']) . ' privat' : '')),
+				'note' => implode(', ', array_filter([
+					$a['disposedOn'] !== null ? 'ausgeschieden ' . $date($a['disposedOn']) : '',
+					$a['recognizedCost'] < $a['cost'] ? 'steuerlich anerkannt ' . $money($a['recognizedCost']) : '',
+					(float)$a['privatePercent'] > 0 ? $f->percent($a['privatePercent']) . ' privat' : '',
+				])),
 				'cost' => $money($a['cost']),
 				'opening' => $money($a['opening']),
 				'amount' => $money($a['amount']),
@@ -106,7 +109,22 @@ class AnnualReportService {
 			];
 		}
 
+		$missing = [];
+		if ($report['unregisteredAssets'] !== []) {
+			$missing[] = 'Nicht im Anlagenverzeichnis und daher in voller Höhe als Ausgabe gezählt: ' . implode('; ', array_map(
+				static fn (array $a): string => implode(', ', array_filter([$a['number'], $a['supplierName'], $a['description'], $money($a['cost'])])),
+				$report['unregisteredAssets'],
+			)) . '. Solche Anschaffungen werden über die Nutzungsdauer abgeschrieben.';
+		}
+		if ($report['drafts']['count'] > 0) {
+			$missing[] = sprintf(
+				$report['drafts']['count'] === 1 ? '%d Ausgabe dieses Jahres ist noch ein Entwurf und zählt nicht mit (%s).' : '%d Ausgaben dieses Jahres sind noch Entwürfe und zählen nicht mit (zusammen %s).',
+				$report['drafts']['count'], $money($report['drafts']['gross']),
+			);
+		}
+
 		return [
+			'warnings' => $missing,
 			'country' => $country,
 			'year' => $year,
 			'vehicles' => array_map(static fn (array $v): array => ['plate' => $v['plate'] !== '' ? $v['plate'] : 'ohne Kennzeichen', 'name' => $v['name'], 'count' => $v['count'], 'amount' => $money($v['amount'])], $report['vehicles']),

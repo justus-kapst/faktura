@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { inputDecimal } from '../format.js'
-import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate } from './assets.js'
+import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate, minCarLife, needsNewPrice } from './assets.js'
 
 const de = { declining: [{ from: '2025-07-01', to: '2027-12-31', maxPercent: 30, maxFactor: 3 }] }
 
@@ -32,5 +32,13 @@ describe('assets', () => {
 		expect(form.cost).toBe(inputDecimal('1234.56'))
 		expect(form.inServiceOn).toBe('')
 		expect(form.decliningRate).toBe('')
+	})
+
+	it('knows the shortest useful life of a car like the server', () => {
+		expect(minCarLife(8, '2026-04-10', '')).toBe(8)
+		expect(minCarLife(8, '2026-04-10', '2023-08-15')).toBe(5)
+		expect(minCarLife(8, '2026-04-10', '2019-01-15')).toBe(1)
+		expect(needsNewPrice('2026-04-10', '2021-04-10')).toBe(true)
+		expect(needsNewPrice('2026-04-11', '2021-04-10')).toBe(false)
 	})
 })

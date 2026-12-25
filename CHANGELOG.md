@@ -8,8 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 **Please note when updating**
 - **VAT return, down payments:** some down payments without VAT now count in another month: in Germany for supplies and services to businesses in other EU countries, for exports, and for services to businesses outside the EU, in Austria for supplies to other EU countries and exports. For the services outside the EU and for both cases in Austria, please choose the month in the VAT return; until then they are in no return. If you have issued such down payment invoices, compare the VAT returns with what you filed.
+- **Austria, cars in the asset register:** cars entered so far keep their depreciation, because Faktura does not know which assets are cars. Please open them and choose the kind of asset, so that the limits for cars apply.
 
 ### Added
+- Cash-basis summary, year-end report and expenses: purchases of the category "Depreciation" that are not in the asset register are named, because they count in full at once. One click takes them over into the register.
+- Cash-basis summary, year-end report and VAT return show how many expense drafts of the period are not booked yet and therefore missing.
+- Asset register, Austria: cars have a useful life of at least 8 years, at most EUR 40,000 of the cost count, and declining balance is refused for cars with CO₂ emissions and for used assets. For used cars the first registration and, up to five years, the original new price are taken into account.
+- Asset register: before a change alters the depreciation of past years, Faktura shows the years with the old and new amounts and asks.
 - Company data, reminder settings and invoice design: Faktura asks before unsaved input is lost, as in the other forms.
 - VAT return: down payments are listed that are reported later with their final invoice. Where no official source names the month (Austria: supplies to other EU countries, KZ 017, and exports, KZ 011; Germany: services to businesses outside the EU, field 45), Faktura warns and lets you choose the month.
 

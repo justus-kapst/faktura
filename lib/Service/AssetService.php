@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
+use OCA\Faktura\Asset\CarRules;
 use OCA\Faktura\Asset\Depreciation;
 use OCA\Faktura\Asset\DepreciationRules;
 use OCA\Faktura\Country\CountryRegistry;
@@ -18,6 +19,7 @@ use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Exception\PastYearsException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Expense\ExpenseCategories;
@@ -86,19 +88,28 @@ class AssetService {
 	/**
 	 * Depreciation entries of a year for the cash-basis summary, and the
 	 * receipt lines that must not count there (they belong to an asset).
+	 * "unregistered" are receipts paid in the year that should be an asset but
+	 * are not in the register, so they count in full.
 	 *
-	 * @return array{entries: list<array{asset: Asset, amount: int}>, linkedLines: list<int>}
+	 * @return array{entries: list<array{asset: Asset, amount: int}>, linkedLines: list<int>, unregistered: list<array<string, mixed>>}
 	 */
 	public function forCashBasis(int $companyId, int $year): array {
 		$rules = $this->rules($companyId);
 		$entries = [];
 		foreach ($this->assets->findByCompany($companyId) as $asset) {
-			$amount = ExpenseCalculator::businessShare(Depreciation::amountIn($this->schedule($asset, $rules), $year), $asset->getPrivatePercentE6());
+			$amount = $this->deductibleIn($asset, $rules, $year);
 			if ($amount !== 0) {
 				$entries[] = ['asset' => $asset, 'amount' => $amount];
 			}
 		}
-		return ['entries' => $entries, 'linkedLines' => $this->assets->linkedLineIds($companyId)];
+		return [
+			'entries' => $entries,
+			'linkedLines' => $this->assets->linkedLineIds($companyId),
+			'unregistered' => array_values(array_filter(
+				$this->openCandidates($companyId),
+				static fn (array $c): bool => $c['needsAsset'] && (int)substr((string)$c['paidOn'], 0, 4) === $year,
+			)),
+		];
 	}
 
 	/** @return array<string, mixed> */
@@ -133,8 +144,9 @@ class AssetService {
 	}
 
 	/**
-	 * @param array<string, mixed> $input
+	 * @param array<string, mixed> $input confirmPastYears: the user agreed to change years that are over
 	 * @return array<string, mixed>
+	 * @throws PastYearsException
 	 */
 	public function update(string $userId, int $companyId, int $id, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
@@ -142,7 +154,13 @@ class AssetService {
 			$this->audit->lock($companyId);
 			$asset = $this->assets->findInCompany($companyId, $id);
 			$before = self::audited($asset);
+			$rules = $this->rules($companyId);
+			$past = $this->pastYears($asset, $rules);
 			$this->apply($asset, $companyId, $input);
+			$changed = self::changedYears($past, $this->pastYears($asset, $rules));
+			if ($changed !== [] && ($input['confirmPastYears'] ?? false) !== true) {
+				throw new PastYearsException($changed);
+			}
 			$changes = AuditDiff::changes($before, self::audited($asset));
 			if ($changes !== []) {
 				$asset->setUpdatedAt($this->time->getTime());
@@ -176,6 +194,7 @@ class AssetService {
 	/** @return list<array<string, mixed>> */
 	private function openCandidates(int $companyId): array {
 		$linked = array_flip($this->assets->linkedLineIds($companyId));
+		$rules = $this->rules($companyId);
 		$expenses = $this->expenses->findAllInCompany($companyId, 100000);
 		$booked = array_values(array_filter(
 			$expenses,
@@ -197,6 +216,7 @@ class AssetService {
 				if (isset($linked[(int)$line->getId()]) || !in_array($line->getCategory(), self::ASSET_CATEGORIES, true)) {
 					continue;
 				}
+				$cost = $line->getNet() + self::vatInCost($expense, $line);
 				$out[] = [
 					'expenseId' => (int)$expense->getId(),
 					'expenseLineId' => (int)$line->getId(),
@@ -207,7 +227,10 @@ class AssetService {
 					'category' => $line->getCategory(),
 					'categoryLabel' => ExpenseCategories::label($line->getCategory()),
 					'net' => $line->getNet(),
-					'cost' => $line->getNet() + self::vatInCost($expense, $line),
+					'cost' => $cost,
+					'paidOn' => $expense->getPaidOn(),
+					// Counts in full as long as it is not in the register
+					'needsAsset' => $line->getCategory() === 'depreciation' || ($rules->lowValueNet ? $line->getNet() : $cost) > $rules->lowValueLimit,
 					'privatePercent' => ScaledDecimal::toString($line->getPrivatePercentE6()),
 				];
 			}
@@ -258,7 +281,7 @@ class AssetService {
 		$a->setName((string)$v->string('name', true, 255));
 		$category = $v->oneOf('category', self::ASSET_CATEGORIES, 'depreciation');
 		$a->setCategory((string)$category);
-		foreach (['acquiredOn' => true, 'inServiceOn' => false, 'disposedOn' => false] as $field => $required) {
+		foreach (['acquiredOn' => true, 'inServiceOn' => false, 'disposedOn' => false, 'firstRegisteredOn' => false] as $field => $required) {
 			$value = $v->string($field, $required, 10);
 			if ($value !== null && $value !== '' && !self::isDate($value)) {
 				$v->addError($field, 'Invalid date');
@@ -297,6 +320,7 @@ class AssetService {
 			$rate = 0;
 		}
 		$a->setDecliningRateE6($rate);
+		$this->applyType($a, $rules, $v, $values);
 		$private = $v->decimalE6('privatePercent') ?? 0;
 		if ($private < 0 || $private > 100_000_000) {
 			$v->addError('privatePercent', 'Out of range');
@@ -329,6 +353,99 @@ class AssetService {
 		if ($method === Depreciation::IMMEDIATE && self::lowValueBasis($a) !== $before && $this->lowValueCost($a, $rules) > $rules->lowValueLimit) {
 			throw new ValidationException(['method' => 'Only for low-value assets']);
 		}
+		$cars = $rules->cars;
+		$a->setRecognizedCost($cars === null || $a->getAssetType() === CarRules::OTHER ? null
+			: $cars->recognizedCost($a->getCost(), $this->isNetCost($a), $a->getNewPrice()));
+	}
+
+	/**
+	 * Kind of the asset and what the country asks for it.
+	 *
+	 * @param array<string, ?string> $dates valid dates of the input
+	 */
+	private function applyType(Asset $a, DepreciationRules $rules, Validator $v, array $dates): void {
+		$type = (string)$v->oneOf('assetType', CarRules::TYPES, CarRules::OTHER);
+		$used = $v->bool('used');
+		$newPrice = $v->string('newPrice', false, 20);
+		$newPrice = $newPrice === null || $newPrice === '' ? null : $v->cents('newPrice', 1);
+		$cars = $rules->cars;
+		if ($cars === null) {
+			$type = CarRules::OTHER;
+		}
+		$car = $type !== CarRules::OTHER;
+		$first = $car && $used ? $dates['firstRegisteredOn'] ?? null : null;
+		$a->setAssetType($type);
+		$a->setUsed($used ? 1 : 0);
+		$a->setFirstRegisteredOn($first);
+		if ($a->getMethod() === Depreciation::DECLINING && $type === CarRules::CAR) {
+			$v->addError('method', 'Declining balance is not allowed for cars with CO₂ emissions');
+		} elseif ($a->getMethod() === Depreciation::DECLINING && $used && $rules->decliningNewOnly) {
+			$v->addError('method', 'Declining balance is not allowed for used assets');
+		}
+		if (!$car || $a->getAcquiredOn() === '') {
+			$a->setNewPrice(null);
+			return;
+		}
+		if ($used && $first === null) {
+			$v->addError('firstRegisteredOn', 'Required');
+		} elseif ($first !== null && $first > $a->getAcquiredOn()) {
+			$v->addError('firstRegisteredOn', 'After the acquisition');
+			$first = null;
+		}
+		$needed = $first !== null && CarRules::needsNewPrice($a->getAcquiredOn(), $first);
+		if ($needed && $newPrice === null) {
+			$v->addError('newPrice', 'Required');
+		}
+		$a->setNewPrice($needed ? $newPrice : null);
+		if ($a->getMethod() !== Depreciation::IMMEDIATE && $a->getUsefulLifeYears() > 0 && $a->getUsefulLifeYears() < $cars->minLifeYears($a->getAcquiredOn(), $first)) {
+			$v->addError('usefulLifeYears', 'Too short for a car');
+		}
+	}
+
+	/** Whether the VAT of a car was deducted, so that its cost is net. */
+	private function isNetCost(Asset $a): bool {
+		if ($a->getExpenseLineId() !== null) {
+			/** @var ExpenseLine $line */
+			$line = $this->lines->findInCompany($a->getCompanyId(), $a->getExpenseLineId());
+			/** @var Expense $expense */
+			$expense = $this->expenses->findInCompany($a->getCompanyId(), $line->getExpenseId());
+			return $line->getTax() > 0 && self::vatInCost($expense, $line) === 0;
+		}
+		// Entered by hand: only cars without emissions, and only up to twice the limit
+		return $a->getAssetType() === CarRules::CAR_ZERO && !$this->companies->find($a->getCompanyId())->getSmallBusiness()
+			&& $a->getCost() < 2 * ($this->rules($a->getCompanyId())->cars?->maxCost ?? 0);
+	}
+
+	/** Depreciation of a year that counts as an expense: the part recognized for tax, without the private share. */
+	private function deductibleIn(Asset $a, DepreciationRules $rules, int $year): int {
+		$schedule = $this->schedule($a, $rules, $a->getRecognizedCost() ?? $a->getCost());
+		return ExpenseCalculator::businessShare(Depreciation::amountIn($schedule, $year), $a->getPrivatePercentE6());
+	}
+
+	/** @return array<int, int> deductible depreciation of the years that are over */
+	private function pastYears(Asset $a, DepreciationRules $rules): array {
+		$out = [];
+		for ($year = (int)substr($a->getInServiceOn(), 0, 4); $year < $this->currentYear(); $year++) {
+			$out[$year] = $this->deductibleIn($a, $rules, $year);
+		}
+		return $out;
+	}
+
+	/**
+	 * @param array<int, int> $before
+	 * @param array<int, int> $after
+	 * @return list<array{year: int, before: int, after: int}>
+	 */
+	private static function changedYears(array $before, array $after): array {
+		$years = array_keys($before + $after);
+		sort($years);
+		$out = [];
+		foreach ($years as $year) {
+			if (($before[$year] ?? 0) !== ($after[$year] ?? 0)) {
+				$out[] = ['year' => $year, 'before' => $before[$year] ?? 0, 'after' => $after[$year] ?? 0];
+			}
+		}
+		return $out;
 	}
 
 	private function currentYear(): int {
@@ -340,9 +457,9 @@ class AssetService {
 	}
 
 	/** @return list<array{year: int, opening: int, amount: int, closing: int, kind: string}> */
-	private function schedule(Asset $a, DepreciationRules $rules): array {
+	private function schedule(Asset $a, DepreciationRules $rules, ?int $cost = null): array {
 		return Depreciation::schedule(
-			$a->getCost(), $a->getInServiceOn(), $a->getUsefulLifeYears(), $a->getMethod(), $rules,
+			$cost ?? $a->getCost(), $a->getInServiceOn(), $a->getUsefulLifeYears(), $a->getMethod(), $rules,
 			$a->getDecliningRateE6() / 1_000_000, $a->getDisposedOn(),
 		);
 	}
@@ -371,10 +488,15 @@ class AssetService {
 			'expenseId' => $a->getExpenseId(),
 			'expenseLineId' => $a->getExpenseLineId(),
 			'disposedOn' => $a->getDisposedOn(),
+			'assetType' => $a->getAssetType(),
+			'used' => $a->getUsed() === 1,
+			'firstRegisteredOn' => $a->getFirstRegisteredOn(),
+			'newPrice' => $a->getNewPrice(),
+			'recognizedCost' => $a->getRecognizedCost() ?? $a->getCost(),
 			'note' => $a->getNote(),
 			'opening' => $opening,
 			'amount' => $amount,
-			'deductible' => ExpenseCalculator::businessShare($amount, $a->getPrivatePercentE6()),
+			'deductible' => $this->deductibleIn($a, $rules, $year),
 			'closing' => $start > $year ? 0 : Depreciation::bookValueAt($a->getCost(), $schedule, $year),
 			'lastYear' => $schedule === [] ? null : end($schedule)['year'],
 		];
@@ -389,6 +511,8 @@ class AssetService {
 			'lowValueLaw' => $rules->lowValueLaw,
 			'linearLaw' => $rules->linearLaw,
 			'declining' => $rules->declining,
+			'decliningNewOnly' => $rules->decliningNewOnly,
+			'cars' => $rules->cars,
 		];
 	}
 
@@ -399,6 +523,8 @@ class AssetService {
 			'in_service_on' => $a->getInServiceOn(), 'cost' => $a->getCost(), 'useful_life_years' => $a->getUsefulLifeYears(),
 			'method' => $a->getMethod(), 'declining_rate_e6' => $a->getDecliningRateE6(), 'private_percent_e6' => $a->getPrivatePercentE6(),
 			'expense_line_id' => $a->getExpenseLineId(), 'disposed_on' => $a->getDisposedOn(),
+			'asset_type' => $a->getAssetType(), 'used' => $a->getUsed(), 'first_registered_on' => $a->getFirstRegisteredOn(),
+			'new_price' => $a->getNewPrice(), 'recognized_cost' => $a->getRecognizedCost(),
 		];
 	}
 

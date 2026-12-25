@@ -63,6 +63,7 @@
 							<td>
 								<span class="assets__name">{{ a.name }}</span>
 								<span v-if="a.disposedOn" class="muted"> · {{ t('faktura', 'disposed of {date}', { date: formatDate(a.disposedOn) }) }}</span>
+								<span v-if="a.recognizedCost < a.cost" class="muted"> · {{ t('faktura', 'only {amount} of the cost count', { amount: money(a.recognizedCost) }) }}</span>
 								<span v-if="Number(a.privatePercent) > 0" class="muted"> · {{ t('faktura', '{percent} % private', { percent: a.privatePercent }) }}</span>
 							</td>
 							<td>{{ formatDate(a.inServiceOn) }}</td>
@@ -103,16 +104,17 @@
 				</table>
 			</div>
 			<p v-if="register.totals.deductible !== register.totals.amount" class="muted">
-				{{ t('faktura', 'Business share of the depreciation (counts in the cash-basis summary): {amount}', { amount: money(register.totals.deductible) }) }}
+				{{ t('faktura', 'Deductible part of the depreciation (counts in the cash-basis summary): {amount}', { amount: money(register.totals.deductible) }) }}
 			</p>
 		</template>
 		<AssetDialog
 			v-if="editing"
 			:companyId="companyId"
 			:asset="editing.asset"
+			:receiptLine="editing.receiptLine"
 			:rules="register?.rules ?? {}"
 			:smallBusiness="smallBusiness"
-			@close="editing = null"
+			@close="closed"
 			@saved="saved" />
 	</div>
 </template>
@@ -135,7 +137,11 @@ const props = defineProps({
 	companyId: { type: Number, required: true },
 	viewer: { type: Boolean, default: false },
 	smallBusiness: { type: Boolean, default: false },
+	/** booked receipt line to take over right away */
+	receiptLine: { type: Number, default: null },
 })
+
+const emit = defineEmits(['receiptDone'])
 
 const thisYear = new Date().getFullYear()
 const years = Array.from({ length: 10 }, (_, i) => thisYear + 1 - i)
@@ -177,13 +183,26 @@ async function load() {
 	}
 }
 
+/** The dialog is closed; a receipt taken over is not offered again */
+function closed() {
+	editing.value = null
+	if (props.receiptLine) {
+		emit('receiptDone')
+	}
+}
+
 /** After saving or deleting in the dialog */
 async function saved() {
-	editing.value = null
+	closed()
 	await load()
 }
 
-onMounted(load)
+onMounted(async () => {
+	await load()
+	if (props.receiptLine && register.value && !props.viewer) {
+		editing.value = { asset: null, receiptLine: props.receiptLine }
+	}
+})
 </script>
 
 <style scoped>
