@@ -219,7 +219,7 @@
 				{ label: t('faktura', 'Write off'), variant: 'primary', disabled: busy, callback: () => { writeOff(); return false } },
 			]"
 			@update:open="(open) => { if (!open) writingOff = null }">
-			<p>{{ t('faktura', 'Only if you can no longer expect the money: insolvency proceedings were opened, enforcement failed, or the customer cannot pay for the foreseeable future. A late payment or an instalment agreement is not enough. Keep the proof, the tax office may ask for it.') }}</p>
+			<p class="payments__explain">{{ t('faktura', 'Only if you can no longer expect the money: insolvency proceedings were opened, enforcement failed, or the customer cannot pay for the foreseeable future. A late payment or an instalment agreement is not enough. Keep the proof, the tax office may ask for it.') }}</p>
 			<AmountField
 				v-model="writingOff.amount"
 				:currency="document.currency"
@@ -238,7 +238,7 @@
 				:placeholder="t('faktura', 'e.g. insolvency opened, file number')"
 				:error="!!writingOff.errors.reason"
 				:helperText="writingOff.errors.reason ? t('faktura', writingOff.errors.reason) : ''" />
-			<p class="payments__hint">
+			<p class="payments__hint payments__effect">
 				{{ writeOffEffect }}
 			</p>
 		</ConfirmDialog>
@@ -786,6 +786,14 @@ onMounted(load)
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
+	margin-top: 8px;
+}
+
+.payments__explain {
+	margin-bottom: 12px;
+}
+
+.payments__effect {
 	margin-top: 8px;
 }
 
