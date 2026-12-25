@@ -71,9 +71,9 @@ final class ProfitAllowances {
 		};
 	}
 
-	/** Whether the asset left before the four years were over. */
+	/** Whether the asset left before the four years were over; they start on the day after the purchase (EStR 2000 Rz 3827). */
 	public static function leftEarly(string $acquiredOn, string $disposedOn): bool {
-		return $disposedOn < ((int)substr($acquiredOn, 0, 4) + self::YEARS) . substr($acquiredOn, 4);
+		return $disposedOn <= ((int)substr($acquiredOn, 0, 4) + self::YEARS) . substr($acquiredOn, 4);
 	}
 
 	public static function percentOf(int $amount, int $percent): int {

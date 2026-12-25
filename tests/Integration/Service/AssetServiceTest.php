@@ -445,6 +445,64 @@ final class AssetServiceTest extends TestCase {
 		self::assertStringStartsWith('%PDF-', $reports->pdf(self::USER, $this->companyId, 2026)['content']);
 	}
 
+	/** 20 % private in the first year, 35 % from the second on: the first year stays as it was */
+	public function testPrivateShareByYear(): void {
+		$car = ['name' => 'E-Auto', 'acquiredOn' => '2026-03-01', 'cost' => '30000', 'usefulLifeYears' => 8, 'method' => 'linear', 'privatePercent' => '20', 'assetType' => 'car_zero', 'allowance' => 'eco'];
+		$id = $this->assets->create(self::USER, $this->companyId, $car)['id'];
+		$cash = Server::get(CashBasisService::class);
+		$first = $cash->year(self::USER, $this->companyId, 2026);
+		$afa = fn (int $year): int => array_column($cash->year(self::USER, $this->companyId, $year)['expenses'], null, 'category')['depreciation']['amount'];
+		$planned = $this->assets->register(self::USER, $this->companyId, 2026)['totals']['amount'];
+		self::assertSame((int)round($planned * 0.8), $afa(2027));
+
+		$asset = $this->assets->update(self::USER, $this->companyId, $id, $car + ['privateByYear' => [['year' => '2027', 'percent' => '35']]]);
+		self::assertSame([['year' => 2027, 'percent' => '35']], $asset['privateByYear']);
+		$same = $cash->year(self::USER, $this->companyId, 2026);
+		self::assertSame($first['profit'], $same['profit']);
+		self::assertSame($first['allowances'], $same['allowances']);
+		self::assertSame((int)round($planned * 0.65), $afa(2027));
+		// Goes on in the years after
+		self::assertSame((int)round($planned * 0.65), $afa(2028));
+		self::assertSame('35', $this->assets->register(self::USER, $this->companyId, 2028)['assets'][0]['privateShare']);
+
+		// Input without the list leaves it alone
+		$this->assets->update(self::USER, $this->companyId, $id, $car);
+		self::assertSame((int)round($planned * 0.65), $afa(2027));
+		$this->assets->update(self::USER, $this->companyId, $id, $car + ['privateByYear' => []]);
+		self::assertSame((int)round($planned * 0.8), $afa(2027));
+	}
+
+	public function testPrivateShareByYearIsChecked(): void {
+		$base = ['name' => 'Laptop', 'acquiredOn' => '2026-03-01', 'cost' => '1800', 'usefulLifeYears' => 3, 'method' => 'linear'];
+		self::assertArrayHasKey('privateByYear', $this->refused($base + ['privateByYear' => [['year' => 2026, 'percent' => '10']]]));
+		self::assertArrayHasKey('privateByYear.0.percent', $this->refused($base + ['privateByYear' => [['year' => 2027, 'percent' => '101']]]));
+		self::assertArrayHasKey('privateByYear.1.year', $this->refused($base + ['privateByYear' => [['year' => 2027, 'percent' => '10'], ['year' => 2027, 'percent' => '20']]]));
+	}
+
+	public function testAssetThatBecomesPrivatePropertyInAustria(): void {
+		$machine = ['name' => 'Maschine', 'acquiredOn' => '2026-03-01', 'cost' => '10000', 'usefulLifeYears' => 5, 'method' => 'linear', 'allowance' => 'standard', 'privateByYear' => [['year' => 2028, 'percent' => '60']]];
+		$id = $this->assets->create(self::USER, $this->companyId, $machine)['id'];
+		$cash = Server::get(CashBasisService::class);
+		$warnings = fn (int $year): array => $cash->year(self::USER, $this->companyId, $year)['assetWarnings'];
+		self::assertSame([], $warnings(2027));
+		self::assertSame([['reason' => 'private_since', 'asset' => 'Maschine']], $warnings(2028));
+		// Taken out as asked: no warning, and the allowance is added back
+		$this->assets->update(self::USER, $this->companyId, $id, $machine + ['disposedOn' => '2028-01-01', 'disposalKind' => 'withdrawn', 'proceeds' => '5000']);
+		self::assertSame([], $warnings(2028));
+		self::assertSame(200000, $cash->year(self::USER, $this->companyId, 2028)['allowances']['addedBack'][0]['amount']);
+
+		$this->assets->update(self::USER, $this->companyId, $id, ['allowance' => null, 'privatePercent' => '60', 'privateByYear' => [], 'disposedOn' => '2028-01-01', 'disposalKind' => 'scrapped'] + $machine);
+		self::assertSame([['reason' => 'private_always', 'asset' => 'Maschine']], $warnings(2028));
+	}
+
+	public function testGermanyKeepsAnAssetWithMorePrivateUse(): void {
+		$this->smallGermanCompany();
+		$this->assets->create(self::USER, $this->companyId, ['name' => 'Kombi', 'acquiredOn' => '2026-01-01', 'cost' => '6000', 'usefulLifeYears' => 6, 'method' => 'linear', 'privateByYear' => [['year' => 2027, 'percent' => '60']]]);
+		$report = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2027);
+		self::assertSame([], $report['assetWarnings']);
+		self::assertSame(40000, array_column($report['expenses'], null, 'category')['depreciation']['amount']);
+	}
+
 	public function testInvestmentAllowanceIsRefused(): void {
 		$base = ['name' => 'Laptop', 'acquiredOn' => '2026-03-01', 'cost' => '1800', 'usefulLifeYears' => 3, 'method' => 'linear', 'allowance' => 'standard'];
 		self::assertArrayHasKey('allowance', $this->refused($base));

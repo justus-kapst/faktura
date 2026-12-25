@@ -97,7 +97,7 @@ class AnnualReportService {
 					} . $date($a['disposedOn']) . ($a['proceeds'] !== null ? ' um ' . $money($a['proceeds']) : '') : '',
 					$a['recognizedCost'] < $a['cost'] ? 'steuerlich anerkannt ' . $money($a['recognizedCost']) : '',
 					in_array($a['allowance'], [ProfitAllowances::STANDARD, ProfitAllowances::ECO], true) ? 'Investitionsfreibetrag ' . (ProfitAllowances::rates($a['acquiredOn'])[$a['allowance']][0] ?? 0) . ' %' : '',
-					(float)$a['privatePercent'] > 0 ? $f->percent($a['privatePercent']) . ' privat' : '',
+					(float)$a['privateShare'] > 0 ? $f->percent($a['privateShare']) . ' privat' : '',
 				])),
 				'cost' => $money($a['cost']),
 				'opening' => $money($a['opening']),
@@ -127,6 +127,8 @@ class AnnualReportService {
 			$missing[] = $w['asset'] . ': ' . match ($w['reason']) {
 				'kind' => 'Im Anlagenverzeichnis fehlt, ob das Anlagegut verkauft, entnommen, entsorgt oder zerstört wurde. Davon hängt das Formularfeld ab.',
 				'proceeds' => 'Der Verkaufserlös oder Entnahmewert fehlt im Anlagenverzeichnis.',
+				'private_since' => 'Das Anlagegut wird in diesem Jahr mindestens zur Hälfte privat genutzt. In Österreich gehört es dann in der Regel zum Privatvermögen. Bitte im Anlagenverzeichnis als privat entnommen eintragen, mit Tag und aktuellem Wert.',
+				'private_always' => 'Das Anlagegut wurde von Anfang an mindestens zur Hälfte privat genutzt und gehört in Österreich dann in der Regel zum Privatvermögen. Restbuchwert und Erlös zählen steuerlich nicht, sind hier aber enthalten. Bitte prüfen.',
 				default => 'Der Verkaufserlös ist höher als die erfassten Einnahmen des Jahres. Wahrscheinlich fehlt die Rechnung oder die Bareinnahme für den Verkauf.',
 			};
 		}

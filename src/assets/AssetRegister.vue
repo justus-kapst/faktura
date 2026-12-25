@@ -188,7 +188,7 @@ function details(a) {
 		t('faktura', 'from {date}', { date: formatDate(a.inServiceOn) }),
 		a.disposedOn && (disposals.find((d) => d.id === a.disposalKind)?.label ?? t('faktura', 'Left the business')) + ' ' + formatDate(a.disposedOn),
 		a.recognizedCost < a.cost && t('faktura', 'only {amount} of the cost count', { amount: money(a.recognizedCost) }),
-		Number(a.privatePercent) > 0 && t('faktura', '{percent} % private', { percent: a.privatePercent }),
+		Number(a.privateShare) > 0 && t('faktura', '{percent} % private', { percent: a.privateShare }),
 	].filter(Boolean).join(' · ')
 }
 

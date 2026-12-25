@@ -30,8 +30,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setMethod(string $method)
  * @method int getDecliningRateE6()
  * @method void setDecliningRateE6(int $decliningRateE6)
- * @method int getPrivatePercentE6()
+ * @method int getPrivatePercentE6() from the year of the purchase on, until privateByYear changes it
  * @method void setPrivatePercentE6(int $privatePercentE6)
+ * @method ?string getPrivateByYear() JSON {year: private share ×10^6}, each valid from that year on
+ * @method void setPrivateByYear(?string $privateByYear)
  * @method ?int getExpenseId()
  * @method void setExpenseId(?int $expenseId)
  * @method ?int getExpenseLineId()
@@ -74,6 +76,7 @@ class Asset extends Entity implements \JsonSerializable {
 	protected string $method = 'linear';
 	protected int $decliningRateE6 = 0;
 	protected int $privatePercentE6 = 0;
+	protected ?string $privateByYear = null;
 	protected ?int $expenseId = null;
 	protected ?int $expenseLineId = null;
 	protected ?string $disposedOn = null;
@@ -101,6 +104,7 @@ class Asset extends Entity implements \JsonSerializable {
 		$this->addType('method', 'string');
 		$this->addType('decliningRateE6', 'integer');
 		$this->addType('privatePercentE6', 'integer');
+		$this->addType('privateByYear', 'string');
 		$this->addType('expenseId', 'integer');
 		$this->addType('expenseLineId', 'integer');
 		$this->addType('disposedOn', 'string');
@@ -116,6 +120,27 @@ class Asset extends Entity implements \JsonSerializable {
 		$this->addType('note', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');
+	}
+
+	/** @return array<int, int> later private shares ×10^6 by the year they start in, ascending */
+	public function laterPrivateShares(): array {
+		$shares = [];
+		foreach ((array)json_decode($this->privateByYear ?? '', true) as $year => $share) {
+			$shares[(int)$year] = (int)$share;
+		}
+		ksort($shares);
+		return $shares;
+	}
+
+	/** Private share ×10^6 of a year; without its own value that of the year before. */
+	public function privateShareIn(int $year): int {
+		$share = $this->privatePercentE6;
+		foreach ($this->laterPrivateShares() as $from => $later) {
+			if ($from <= $year) {
+				$share = $later;
+			}
+		}
+		return $share;
 	}
 
 	/** @return array<string, mixed> */

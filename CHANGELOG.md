@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Asset register: before a change alters the depreciation of past years, Faktura shows the years with the old and new amounts and asks.
 - Asset register: enter whether an asset was sold, taken for private use, scrapped or destroyed, and the sale price. The book value and the proceeds then appear in the right fields of the tax form (Austria: KZ 9210 and 9060, Germany: "Restbuchwerte der ausgeschiedenen Anlagegüter" and "Veräußerung oder Entnahme von Anlagevermögen"). In its last year an asset still has its regular depreciation. Faktura warns if something is missing.
 - Asset register: columns for additions and disposals of the year.
+- Asset register: the private share can change from a later year on, for example 20 % in the first year and 35 % from the second. Earlier years keep their figures. In Austria, Faktura points out when an asset becomes private property because at least half of its use is private.
 - Germany: electric vehicles bought from July 2025 to December 2027 can be written off with 75 % of the cost in the first year, then 10, 5, 5, 3 and 2 % (§ 7 Abs. 2a EStG).
 - Austria: investment allowance (§ 11 EStG) in the asset register. The cash-basis summary and the year-end report show it with its form field, name new assets where it is still undecided, and add it back when an asset leaves within four years. Assets used privately for more than half get none.
 - Austria: the cash-basis summary and the year-end report show the basic profit allowance (§ 10 EStG, KZ 9221) and the profit after allowances.
@@ -51,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Austria: declining-balance depreciation is reported in KZ 9134 instead of KZ 9130.
 - Asset register: assets bought during the year showed their cost as book value on 1 January.
 - Asset register and fixed costs: on a laptop screen the last columns were cut off.
+- Phones: in the dialog for fixed assets, the lists "Depreciation" and "Kind of asset" no longer stick out.
+- Austria: an asset that leaves exactly four years after the purchase still adds its investment allowance back (EStR 2000 Rz 3827).
 - VAT return, Germany: the lines for input tax (Kz 66) and the amount payable (Kz 83) are also shown when they are 0.
 - VAT return, Germany: down payments for supplies (field 41) and services (field 21) to businesses in other EU countries are reported in full with the final invoice, as the guide to the UStVA 2026 asks for. Before, they were reported with the down payment invoice, which was too early. The same now applies to exports (field 43), which counted when paid.
 - RZL export: a cash discount comes before the payment and has the special code 99, as RZL needs it to clear the invoice. Before, the invoice stayed open in RZL.
