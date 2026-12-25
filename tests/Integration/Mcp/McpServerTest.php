@@ -221,6 +221,35 @@ final class McpServerTest extends TestCase {
 		self::assertSame([true, ['paidOn' => $message]], [$error, $refused['fields']]);
 	}
 
+	/** An assistant changes or deletes only the draft it has read, not what a person made of it since */
+	public function testRevisionWhenChangingAndDeleting(): void {
+		$this->settings->save(true, ['read', 'drafts', 'documents', 'expenses']);
+		[$companyId, $customerId] = $this->company();
+		$draft = $this->draft($companyId, $customerId);
+		$expense = $this->call('mcp-alice', 'create_expense', ['companyId' => $companyId, 'supplierName' => 'Papier', 'lines' => [['category' => 'office', 'amount' => '12']]])[1];
+		// A draft saved in the second it was created counts as untouched
+		sleep(1);
+		foreach ([
+			['get_document', 'update_document_draft', 'delete_draft', 'title', $draft['id'], $draft['revision']],
+			['get_expense', 'update_expense', 'delete_expense', 'note', $expense['expense']['id'], $expense['revision']],
+		] as [$get, $update, $delete, $field, $id, $old]) {
+			$of = ['companyId' => $companyId, 'id' => $id];
+			// Without a revision, and with an empty one, as before
+			self::assertFalse($this->call('mcp-alice', $update, $of + [$field => 'Person'])[0]);
+			self::assertFalse($this->call('mcp-alice', $update, $of + [$field => 'Mensch', 'revision' => ''])[0]);
+			foreach ([[$update, [$field => 'Alt']], [$delete, []]] as [$tool, $more]) {
+				[$error, $refused] = $this->call('mcp-alice', $tool, $of + $more + ['revision' => $old]);
+				self::assertSame([true, 'changed'], [$error, $refused['error'] ?? null], $tool);
+			}
+			$read = $this->call('mcp-alice', $get, $of)[1];
+			self::assertSame('Mensch', ($read['expense'] ?? $read)[$field]);
+			[$error, $changed] = $this->call('mcp-alice', $update, $of + [$field => 'Neu', 'revision' => $read['revision']]);
+			self::assertFalse($error, json_encode($changed));
+			self::assertSame('Neu', ($changed['expense'] ?? $changed)[$field]);
+			self::assertSame([false, ['deleted' => true]], $this->call('mcp-alice', $delete, $of + ['revision' => $changed['revision']]));
+		}
+	}
+
 	/** An assistant issues or books only what it has shown to the user */
 	public function testRevisionWhenFinalizingAndBooking(): void {
 		$this->settings->save(true, ['read', 'drafts', 'documents', 'expenses']);
