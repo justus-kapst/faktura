@@ -77,6 +77,7 @@ class DocumentService {
 		private CiiXmlBuilder $xmlBuilder,
 		private ITimeFactory $time,
 		private DownPayments $downPayments,
+		private PaymentService $payments,
 	) {
 	}
 
@@ -199,13 +200,29 @@ class DocumentService {
 	 * Runs the finalization checks without finalizing, so the UI can show
 	 * missing data before asking for confirmation.
 	 *
-	 * @return list<array{kind: string, date: string, number?: ?string, issued?: string}> see dateNotes()
+	 * @return array{dateNotes: list<array<string, mixed>>, hints: list<array<string, mixed>>} see dateNotes() and hints()
 	 * @throws FinalizationException like finalize()
 	 */
 	public function check(string $userId, int $companyId, int $id): array {
 		$this->access->requireEditor($userId, $companyId);
 		$this->preflight($companyId, $id);
-		return $this->dateNotes($companyId, $this->documents->findInCompany($companyId, $id));
+		$document = $this->documents->findInCompany($companyId, $id);
+		return ['dateNotes' => $this->dateNotes($companyId, $document), 'hints' => $this->hints($document)];
+	}
+
+	/**
+	 * What to know before finalizing, without a question:
+	 * - "discount": the customer has taken a cash discount on the invoice this
+	 *   credit note corrects; "refund" is what will be paid back
+	 *
+	 * @return list<array{kind: string, discount: int, refund: int}> amounts in cents
+	 */
+	private function hints(Document $document): array {
+		if ($document->getStatus() !== 'draft' || $document->getType() !== 'credit_note') {
+			return [];
+		}
+		$discount = $this->payments->discountOnCorrection($document);
+		return $discount === null ? [] : [['kind' => 'discount'] + $discount];
 	}
 
 	/**

@@ -388,6 +388,25 @@ final class FinalizationTest extends TestCase {
 		self::assertSame('paid', $this->documents->findInCompany($id, $invoice->getId())->getPaymentStatus());
 	}
 
+	/** One cent per line is no rounding if the lines have nothing to round */
+	public function testManyLinesDoNotAllowMoreCredit(): void {
+		[$company, $customer] = $this->companyWithCustomer();
+		$lines = array_fill(0, 40, ['1', '1', 'S', '19']);
+		$invoice = $this->finalizer->finalize($company->getId(), $this->draft($company, $customer, $lines)->getId(), 'u');
+		$credit = function (array $lines) use (&$invoice, $company, $customer): Document {
+			return $this->draft($company, $customer, $lines, type: 'credit_note', ref: $invoice->getId());
+		};
+		$this->finalizer->finalize($company->getId(), $credit(array_slice($lines, 1))->getId(), 'u');
+		$this->assertFinalizationFails('over_credit', $company, $credit([['1', '1.02', 'S', '19']]));
+		$this->finalizer->finalize($company->getId(), $credit([$lines[0]])->getId(), 'u');
+		$this->assertFinalizationFails('over_credit', $company, $credit([['1', '0.30', 'S', '19']]));
+		$this->assertFinalizationFails('over_credit', $company, $credit([['1', '0.01', 'S', '19']]));
+
+		// 0.40 net on the invoice, 0.596 before rounding
+		$invoice = $this->finalizer->finalize($company->getId(), $this->draft($company, $customer, array_fill(0, 40, ['1', '0.0149', 'S', '19']))->getId(), 'u');
+		$this->assertFinalizationFails('over_credit', $company, $credit([['1', '0.59', 'S', '19']]));
+	}
+
 	public function testDraftWithAnotherTaxSettingIsRefused(): void {
 		[$company, $customer] = $this->companyWithCustomer(smallBusiness: true);
 		$old = $this->draft($company, $customer, [['1', '100', 'E', '0']]);

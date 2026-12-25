@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Expense;
 
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
@@ -45,6 +47,21 @@ final class ExpenseCalculator {
 		}
 		$business = BigDecimal::of(100)->minus(BigDecimal::of(ScaledDecimal::toString($privatePercentE6)));
 		return Money::ofMinor($tax)->percentage($business)->getMinor();
+	}
+
+	/**
+	 * Whether an expense was booked without any input tax deduction, by a
+	 * small business. Only the deducted total is stored. It is 0 as well when
+	 * the lines cancel each other out (+19 and -19 on one receipt); then the
+	 * setting of the company decides.
+	 *
+	 * @param list<ExpenseLine> $lines of the expense
+	 */
+	public static function withoutInputTax(Expense $expense, array $lines, bool $smallBusiness): bool {
+		return $expense->getDeductibleTax() === 0 && ($smallBusiness || array_sum(array_map(
+			static fn (ExpenseLine $l): int => self::deductibleTax($l->getTax(), (bool)$l->getDeductible(), $l->getPrivatePercentE6(), false),
+			$lines,
+		)) !== 0);
 	}
 
 	/**

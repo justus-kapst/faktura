@@ -17,9 +17,9 @@ use OCA\Faktura\Export\Accounting\RzlWriter;
 use PHPUnit\Framework\TestCase;
 
 final class AccountingWritersTest extends TestCase {
-	private static function revenue(string $kind, string $number, int $net, int $tax, int $rate, string $case = 'standard', string $revenue = '4000', ?string $vatId = null): Booking {
+	private static function revenue(string $kind, string $number, int $net, int $tax, int $rate, string $case = 'standard', string $revenue = '4000', ?string $vatId = null, bool $creditNote = false): Booking {
 		return new Booking($kind, '2026-03-05', $number, '20000', $revenue, $kind === 'invoice', $net + $tax, $net, $tax,
-			$rate * 1000000, $tax > 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, $case, 'Kunde Müller GmbH', $vatId, null, '2026-03-19');
+			$rate * 1000000, $tax > 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, $case, 'Kunde Müller GmbH', $vatId, null, '2026-03-19', creditNote: $creditNote);
 	}
 
 	/** @return array<string, mixed> */
@@ -185,10 +185,10 @@ final class AccountingWritersTest extends TestCase {
 			Booking::NO_TAX, 'standard', 'Kunde', creditNote: $creditNote);
 		$out = (new RzlWriter())->write([
 			self::revenue('invoice', 'RE-2026-0001', 1000, 200, 20), self::revenue('credit_note', 'RK-2026-0001', 1000, 200, 20),
-			$payment('RE-2026-0001', false), $payment('RK-2026-0001', true),
+			$payment('RE-2026-0001', false), $payment('RK-2026-0001', true), self::revenue('discount', 'RK-2026-0001', 20, 4, 20, creditNote: true),
 		]);
 		$op = array_column(array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", trim($out))), 2);
-		$this->assertSame(['20260001', '20260001', '9000000020260001', '9000000020260001', '0', '20260001', '0', '9000000020260001'], $op);
+		$this->assertSame(['20260001', '20260001', '9000000020260001', '9000000020260001', '0', '20260001', '0', '9000000020260001', '9000000020260001', '9000000020260001'], $op);
 	}
 
 	public function testSettingsValidationAndStoredValues(): void {

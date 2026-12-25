@@ -500,7 +500,7 @@ T = {
  "Customers are booked on one collective debtor account.": "Kunden werden auf ein Sammeldebitorenkonto gebucht.",
  "Each customer is booked on a debtor account of their own.": "Jeder Kunde wird auf ein eigenes Debitorenkonto gebucht.",
  "Deleted payment": "Gelöschte Zahlung",
- "_%n entry dated in this period was booked or deleted after the last accounting export of {date}. That file does not contain this change. Please talk to your tax advisor about how to report it._::_%n entries dated in this period were booked or deleted after the last accounting export of {date}. That file does not contain these changes. Please talk to your tax advisor about how to report them._": ["%n Eintrag aus diesem Zeitraum wurde nach dem letzten Buchungsexport vom {date} gebucht oder gelöscht. In der Datei von damals fehlt diese Änderung. Bitte klären Sie mit Ihrer Steuerberatung, wie sie gemeldet wird.", "%n Einträge aus diesem Zeitraum wurden nach dem letzten Buchungsexport vom {date} gebucht oder gelöscht. In der Datei von damals fehlen diese Änderungen. Bitte klären Sie mit Ihrer Steuerberatung, wie sie gemeldet werden."],
+ "_%n entry that affects this period was booked or deleted after the last accounting export of {date}. That file does not contain this change. Please talk to your tax advisor about how to report it._::_%n entries that affect this period were booked or deleted after the last accounting export of {date}. That file does not contain these changes. Please talk to your tax advisor about how to report them._": ["%n Eintrag, der diesen Zeitraum betrifft, wurde nach dem letzten Buchungsexport vom {date} gebucht oder gelöscht. In der Datei von damals fehlt diese Änderung. Bitte klären Sie mit Ihrer Steuerberatung, wie sie gemeldet wird.", "%n Einträge, die diesen Zeitraum betreffen, wurden nach dem letzten Buchungsexport vom {date} gebucht oder gelöscht. In der Datei von damals fehlen diese Änderungen. Bitte klären Sie mit Ihrer Steuerberatung, wie sie gemeldet werden."],
  "{document}: bought without VAT from abroad or from a subcontractor. If your company owes the VAT itself (reverse charge), please tell your tax advisor: neither this file nor the VAT return shows it.": "{document}: ohne Umsatzsteuer aus dem Ausland oder von einem Subunternehmer gekauft. Falls Ihr Unternehmen die Steuer selbst schuldet (umgekehrte Steuerschuld, Reverse Charge), sagen Sie das bitte Ihrer Steuerberatung: Weder diese Datei noch die Umsatzsteuer-Auswertung zeigt es.",
  "Chart of accounts": "Kontenrahmen", "Client number": "Mandantennummer", "Consultant number": "Beraternummer",
  "DATEV needs the consultant and client number. Enter them in the settings below and save.": "DATEV benötigt Berater- und Mandantennummer. Tragen Sie sie unten in den Einstellungen ein und speichern Sie.",
@@ -1179,6 +1179,12 @@ T = {
  "Discount of line {n}": "Rabatt Zeile {n}", "VAT rate of line {n}": "Steuersatz Zeile {n}",
  # Annual report
  "Year-end report (PDF)": "Jahresabschluss (PDF)",
+ "The customer has taken a cash discount of {discount} on the invoice. So only {refund} are to be paid back, not {total}: that is what was received.":
+    "Der Kunde hat bei der Rechnung {discount} Skonto abgezogen. Zurückzuzahlen sind deshalb nur {refund} und nicht {total}, denn mehr ist nicht eingegangen.",
+ "The customer has taken a cash discount of {discount} on the invoice. This correction still pays back its full amount of {refund}. If the discount is to be deducted for the corrected items as well, please lower their prices first.":
+    "Der Kunde hat bei der Rechnung {discount} Skonto abgezogen. Diese Korrektur erstattet trotzdem ihren vollen Betrag von {refund}. Soll das Skonto auch bei den korrigierten Positionen abgezogen werden, bitte vorher deren Preise verringern.",
+ "{amount} are not paid back: the customer had not paid them, or had deducted them as cash discount.":
+    "{amount} werden nicht zurückgezahlt: Der Kunde hatte sie noch nicht bezahlt oder als Skonto abgezogen.",
  # Restore
  "Restore from a backup": "Aus einer Sicherung wiederherstellen",
  "Already have a Faktura backup (ZIP)? Restore it as a new company with all customers, invoices, payments, expenses and files. Finalized invoices keep their number and content.":

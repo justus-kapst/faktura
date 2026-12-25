@@ -512,7 +512,7 @@ final class DocumentServiceTest extends TestCase {
 		$year = (int)$now->format('Y');
 		$day = static fn (int $days): string => $now->modify($days . ' days')->format('Y-m-d');
 		$draft = fn (?string $date, string $type = 'invoice'): int => $this->documents->create('alice', $id, $this->draftInput($customer->getId(), ['type' => $type, 'issueDate' => $date]))->getId();
-		$kinds = fn (?string $date): array => array_column($this->documents->check('alice', $id, $draft($date)), 'kind');
+		$kinds = fn (?string $date): array => array_column($this->documents->check('alice', $id, $draft($date))['dateNotes'], 'kind');
 		$lastYear = ($year - 1) . '-06-30';
 
 		self::assertSame([], $kinds(null));
@@ -528,9 +528,9 @@ final class DocumentServiceTest extends TestCase {
 		self::assertSame([
 			['kind' => 'year', 'date' => ($year - 1) . '-01-03'],
 			['kind' => 'before', 'date' => ($year - 1) . '-01-03', 'number' => $number, 'issued' => $lastYear],
-		], $this->documents->check('alice', $id, $early));
+		], $this->documents->check('alice', $id, $early)['dateNotes']);
 		self::assertSame('final', $this->documents->finalize('alice', $id, $early)->getStatus());
-		self::assertSame([], $this->documents->check('alice', $id, $draft(($year - 1) . '-01-03', 'quote')));
+		self::assertSame([], $this->documents->check('alice', $id, $draft(($year - 1) . '-01-03', 'quote'))['dateNotes']);
 
 		// Numbers without a year run on over all years
 		Server::get(\OCA\Faktura\Service\NumberRangeService::class)->setPattern($id, 'invoice', 'R{NNNN}');

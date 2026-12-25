@@ -27,7 +27,7 @@ final class Booking {
 	 * @param ?string $receipt source of the receipt image: "document:<id>" or "expense:<id>"
 	 * @param bool $openItem the contra account is a personal account whose open item this booking creates (RZL OP number)
 	 * @param bool $revenue the contra account is a revenue account (cash income)
-	 * @param bool $creditNote the payment belongs to a credit note (RZL: open item of its own)
+	 * @param bool $creditNote the payment or discount belongs to a credit note (RZL: open item of its own)
 	 * @param string $taxType output | input | none
 	 * @param string $vatCase standard | ic_supply | export | rc_eu | rc_domestic | small_business | exempt | zero_rate | not_taxable | non_deductible
 	 */

@@ -6,7 +6,7 @@
 <template>
 	<NcNoteCard v-if="late?.records.length" type="warning">
 		<p>
-			{{ n('faktura', '%n entry dated in this period was booked or deleted after the last accounting export of {date}. That file does not contain this change. Please talk to your tax advisor about how to report it.', '%n entries dated in this period were booked or deleted after the last accounting export of {date}. That file does not contain these changes. Please talk to your tax advisor about how to report them.', late.records.length, { date: formatDate(localDay(late.since)) }) }}
+			{{ n('faktura', '%n entry that affects this period was booked or deleted after the last accounting export of {date}. That file does not contain this change. Please talk to your tax advisor about how to report it.', '%n entries that affect this period were booked or deleted after the last accounting export of {date}. That file does not contain these changes. Please talk to your tax advisor about how to report them.', late.records.length, { date: formatDate(localDay(late.since)) }) }}
 		</p>
 		<ul>
 			<li v-for="(r, i) in late.records" :key="i">

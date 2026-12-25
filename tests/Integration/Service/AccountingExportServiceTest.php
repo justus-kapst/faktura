@@ -131,7 +131,7 @@ final class AccountingExportServiceTest extends TestCase {
 		$invoice = $finalize('invoice', ['discountPercent' => '2', 'discountDays' => 14]);
 		$payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '1176', 'paidOn' => $this->today, 'withDiscount' => true]);
 		$credit = $finalize('credit_note', ['referencedDocumentId' => $invoice->getId()]);
-		$payments->add(self::USER, $this->companyId, $credit->getId(), ['amount' => '1200', 'paidOn' => $this->today]);
+		$payments->add(self::USER, $this->companyId, $credit->getId(), ['amount' => '1176', 'paidOn' => $this->today]);
 
 		$rows = self::rows(Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), 'year')['content']);
 		$of = static fn (string $number): array => array_values(array_filter($rows, static fn (array $r): bool => $r[14] === $number && $r[0] === '20000'));
@@ -139,7 +139,8 @@ final class AccountingExportServiceTest extends TestCase {
 		$this->assertSame([['1200,00', '0,00', '0'], ['0,00', '24,00', '99'], ['0,00', '1176,00', '99']], array_map(static fn (array $r): array => [$r[6], $r[7], $r[18]], $paid));
 		$this->assertCount(1, array_unique(array_column($paid, 2)));
 		$refunded = $of($credit->getNumber());
-		$this->assertSame([['0,00', '1200,00'], ['1200,00', '0,00']], array_map(static fn (array $r): array => [$r[6], $r[7]], $refunded));
+		// The credit note takes the discount back, so only the money received is to be paid back
+		$this->assertSame([['0,00', '1200,00', '0'], ['0,00', '-24,00', '99'], ['1176,00', '0,00', '99']], array_map(static fn (array $r): array => [$r[6], $r[7], $r[18]], $refunded));
 		$this->assertCount(1, array_unique(array_column($refunded, 2)));
 		$this->assertMatchesRegularExpression('/^9\d{15}$/', $refunded[0][2]);
 	}

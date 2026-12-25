@@ -139,24 +139,25 @@ class CashBasisService {
 		$nonDeductible = [];
 		$inputTax = 0;
 		foreach ($booked as $expense) {
-			$deductibleExpense = $expense->getDeductibleTax() !== 0;
-			foreach ($linesByExpense[$expense->getId()] ?? [] as $line) {
-				if (isset($assetLines[(int)$line->getId()])) {
-					// Bought an asset: its depreciation counts instead (below); the input tax is deductible now
-					$deductible = $deductibleExpense
-						? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), false)
-						: 0;
-					$inputTax += $deductible;
-					continue;
-				}
+			$lines = $linesByExpense[$expense->getId()] ?? [];
+			$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$company->getSmallBusiness());
+			$date = substr((string)$expense->getPaidOn(), 0, 10);
+			$reference = trim($expense->getNumber() . ' ' . $expense->getSupplierName());
+			foreach ($lines as $line) {
 				$private = $line->getPrivatePercentE6();
-				$deductible = $deductibleExpense
-					? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $private, false)
-					: 0;
-				// Business share of the gross amount without the deductible input tax
-				$amount = ExpenseCalculator::businessShare($line->getNet() + $line->getTax(), $private) - $deductible;
+				$deductible = ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $private, $withoutInputTax);
 				$inputTax += $deductible;
 				$key = $line->getCategory();
+				if (isset($assetLines[(int)$line->getId()])) {
+					// Bought an asset: its depreciation counts instead (below); the input tax is deductible now
+					if ($deductible !== 0) {
+						$entries[] = ['date' => $date, 'kind' => 'expense', 'reference' => $reference . ', Vorsteuer', 'category' => $key,
+							'field' => $rules['inputTaxField'], 'net' => 0, 'tax' => $deductible, 'amount' => $gross ? $deductible : 0];
+					}
+					continue;
+				}
+				// Business share of the gross amount without the deductible input tax
+				$amount = ExpenseCalculator::businessShare($line->getNet() + $line->getTax(), $private) - $deductible;
 				$plate = (string)$line->getVehicle();
 				if ($plate !== '' || $key === 'vehicle') {
 					$perVehicle[$plate] ??= ['amount' => 0, 'count' => 0];
@@ -174,8 +175,7 @@ class CashBasisService {
 				$categories[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'field' => $fields[$key] ?? '', 'amount' => 0, 'count' => 0];
 				$categories[$key]['amount'] += $amount;
 				$categories[$key]['count']++;
-				$entries[] = ['date' => substr((string)$expense->getPaidOn(), 0, 10), 'kind' => 'expense',
-					'reference' => trim($expense->getNumber() . ' ' . $expense->getSupplierName()), 'category' => $key,
+				$entries[] = ['date' => $date, 'kind' => 'expense', 'reference' => $reference, 'category' => $key,
 					'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => $deductible, 'amount' => $gross ? $amount + $deductible : $amount, 'vehicle' => $plate];
 			}
 		}

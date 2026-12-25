@@ -25,12 +25,16 @@ final class LineAmount {
 		string $discountPercent = '0',
 		string $currency = 'EUR',
 	): Money {
+		return Money::of(self::exact($quantity, $unitPrice, $discountPercent), $currency);
+	}
+
+	/** Before rounding to cents */
+	public static function exact(string $quantity, string $unitPrice, string $discountPercent = '0'): BigDecimal {
 		$discountFactor = BigDecimal::one()->minus(
 			BigDecimal::of($discountPercent)->dividedBy(100, 10, RoundingMode::UNNECESSARY),
 		);
-		$exact = BigDecimal::of($quantity)
+		return BigDecimal::of($quantity)
 			->multipliedBy(BigDecimal::of($unitPrice))
 			->multipliedBy($discountFactor);
-		return Money::of($exact, $currency);
 	}
 }

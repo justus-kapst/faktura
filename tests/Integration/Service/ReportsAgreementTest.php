@@ -10,8 +10,10 @@ namespace OCA\Faktura\Tests\Integration\Service;
 use OCA\Faktura\Backup\BackupTables;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Document;
+use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Migration\Version001320Date20261225160000;
 use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AssetService;
 use OCA\Faktura\Service\AuditLogService;
@@ -22,11 +24,14 @@ use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\PaidTaxes;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Service\VatPaymentService;
 use OCA\Faktura\Service\VatReturnService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
+use OCP\Migration\IOutput;
 use OCP\Server;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -170,6 +175,320 @@ final class ReportsAgreementTest extends TestCase {
 		$payments->delete(self::USER, $this->companyId, (int)$payment->getId());
 		self::assertSame([], $payments->list(self::USER, $this->companyId, $invoice));
 		self::assertSame(1900, $this->vatReturn()['fields']['81']['tax']);
+	}
+
+	/**
+	 * Orders of events after an invoice with 2 % cash discount: what the
+	 * customer gets back is never more than was received, and in the end the
+	 * VAT is that of the money kept, with both VAT methods, in the VAT return,
+	 * the yearly summary and the booking export.
+	 *
+	 * @return iterable<string, array{string, list<array{string, string}>, list<array{string, mixed}>, int, array<string, array{int, int}>}>
+	 */
+	public static function creditedAfterDiscount(): iterable {
+		$one = [['1000', 'standard']];
+		$two = [['1000', 'standard'], ['1000', 'reduced_7']];
+		foreach (['DE', 'AT'] as $country) {
+			// Events: pay (amount, with discount), credit (lines), refund (amount; null: what is open), take back the payment
+			yield "$country in full" => [$country, $one, [['pay', true], ['credit', $one], ['refund', null]], 0, []];
+			yield "$country in full, refund in parts" => [$country, $one, [['pay', true], ['credit', $one], ['refund', '100'], ['refund', null]], 0, []];
+			yield "$country in full, the discount paid back as well" => [$country, $one, [['pay', true], ['credit', $one], ['refund', '1190']], 0, []];
+			yield "$country two rates, the discount paid back as well" => [$country, $two, [['pay', true], ['credit', $two], ['refund', '2260']], 0, []];
+			yield "$country in part" => [$country, $one, [['pay', true], ['credit', [['500', 'standard']]], ['refund', null]], 1, ['standard' => [50000 - 2000, 0]]];
+			yield "$country in two parts" => [$country, $one, [['pay', true], ['credit', [['500', 'standard']]], ['refund', null], ['credit', [['500', 'standard']]], ['refund', null]], 0, []];
+			yield "$country credited before the payment" => [$country, $one, [['credit', [['500', 'standard']]], ['pay', true]], 1, ['standard' => [50000 - 2000, 0]]];
+			yield "$country credited before the payment and in full after it" => [$country, $one, [['credit', [['500', 'standard']]], ['pay', true], ['credit', [['500', 'standard']]], ['refund', null]], 0, []];
+			yield "$country payment deleted after the credit note" => [$country, $one, [['pay', true], ['credit', $one], ['delete', null]], 0, []];
+			yield "$country debit returned after the credit note" => [$country, $one, [['pay', true], ['credit', $one], ['return', null]], 0, []];
+			yield "$country two rates, in full" => [$country, $two, [['pay', true], ['credit', $two], ['refund', null]], 0, []];
+			yield "$country two rates, one of them credited" => [$country, $two, [['pay', true], ['credit', $one], ['refund', null]], 2, []];
+		}
+	}
+
+	#[DataProvider('creditedAfterDiscount')]
+	public function testCreditNoteAfterACashDiscount(string $country, array $lines, array $events, int $kept, array $expected): void {
+		$reduced = $country === 'AT' ? 'reduced_10' : 'reduced_7';
+		$fix = static fn (array $lines): array => array_map(static fn (array $l): array => [$l[0], $l[1] === 'reduced_7' ? $reduced : $l[1]], $lines);
+		if ($country === 'AT') {
+			$this->change(static function ($c): void {
+				$c->setCountryCode('AT');
+				$c->setVatId('ATU12345678');
+				$c->setAccountingSettings(null);
+			});
+		}
+		$payments = Server::get(PaymentService::class);
+		$documents = Server::get(DocumentService::class);
+		$customer = $this->customer($country);
+		$open = fn (int $id): int => PaymentService::openAmount($documents->get(self::USER, $this->companyId, $id)['document']);
+		$money = static fn (int $cents): string => number_format($cents / 100, 2, '.', '');
+		$invoice = $this->document($customer, $fix($lines), ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => '10']);
+		$total = $open($invoice);
+		$discount = intdiv($total * 2, 100);
+		$balance = 0;
+		$credits = [];
+		$paid = null;
+		foreach ($events as [$event, $value]) {
+			if ($event === 'pay') {
+				$balance = $open($invoice) - $discount;
+				$paid = $payments->add(self::USER, $this->companyId, $invoice, ['amount' => $money($balance), 'paidOn' => $this->today, 'withDiscount' => $value]);
+			} elseif ($event === 'credit') {
+				$credits[] = $this->document($customer, $fix($value), ['type' => 'credit_note', 'referencedDocumentId' => $invoice]);
+				self::assertLessThanOrEqual($balance, array_sum(array_map($open, $credits)), 'never more than was received');
+			} elseif ($event === 'refund') {
+				$amount = $value === null ? $open(end($credits)) : (int)$value * 100;
+				$payments->add(self::USER, $this->companyId, end($credits), ['amount' => $money($amount), 'paidOn' => $this->today]);
+				$balance -= $amount;
+			} elseif ($event === 'delete') {
+				$payments->delete(self::USER, $this->companyId, (int)$paid->getId());
+				$balance = 0;
+			} else {
+				$payments->record($this->companyId, $invoice, -$balance, $this->today, 'transfer', 'Rücklastschrift', null, self::USER);
+				$balance = 0;
+			}
+		}
+		foreach ([$invoice, ...$credits] as $id) {
+			self::assertSame(['paid', 0], [$documents->get(self::USER, $this->companyId, $id)['document']->getPaymentStatus(), $open($id)]);
+		}
+		self::assertSame($kept > 0, $balance > 0);
+
+		$returns = [];
+		foreach ([true, false] as $cashBasis) {
+			$this->change(static fn ($c) => $c->setVatCashBasis($cashBasis));
+			$r = $this->vatReturn();
+			$fields = array_diff_key($r['fields'], array_flip(['66', '83', '060', '095', '000']));
+			$returns[] = $fields;
+			self::assertSame(max(0, $balance), array_sum(array_column($fields, 'base')) + $r['outputTax'], 'net and VAT are the money kept');
+			foreach ($fields as $key => $f) {
+				$rate = ['81' => 19, '86' => 7, '022' => 20, '029' => 10][$key];
+				self::assertEqualsWithDelta($f['base'] * $rate / 100, $f['tax'], 1, "field $key");
+			}
+		}
+		foreach ($returns[0] + $returns[1] as $key => $_) {
+			self::assertEqualsWithDelta($returns[0][$key]['tax'] ?? 0, $returns[1][$key]['tax'] ?? 0, 1, "both methods, field $key");
+		}
+		if ($expected !== []) {
+			self::assertSame([$expected['standard'][0]], array_column($returns[1], 'base'));
+		}
+		$s = $this->summary();
+		self::assertSame($balance, $s['income']['gross']);
+
+		// The account of the customer is even, or has what was paid back too much
+		$export = Server::get(AccountingExportService::class);
+		$tooMuch = max(0, -$balance);
+		self::assertSame($tooMuch > 0 ? ['overpaid'] : [], array_values(array_intersect(['overpaid'], array_column($export->preview(self::USER, $this->companyId, $country === 'DE' ? 'datev' : 'rzl', (int)date('Y'), date('m'))['warnings'], 'code'))));
+		if ($country === 'DE') {
+			$account = 0;
+			foreach ($this->export() as [$amount, $side, $debit, $contra]) {
+				$cents = (int)str_replace(',', '', $amount) * ($side === 'S' ? 1 : -1);
+				$account += $debit === '10000' ? $cents : ($contra === '10000' ? -$cents : 0);
+			}
+			self::assertSame($tooMuch, $account);
+		} else {
+			$items = [];
+			foreach (explode("\r\n", trim((string)$export->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['content'])) as $line) {
+				$r = explode(';', $line);
+				if ($r[0] === '20000') {
+					$items[$r[2]] = ($items[$r[2]] ?? 0) + (int)str_replace(',', '', $r[6]) - (int)str_replace(',', '', $r[7]);
+				}
+			}
+			self::assertCount(1 + count($credits), $items);
+			self::assertSame($tooMuch, array_sum($items));
+			if ($tooMuch === 0 && $events[0][0] === 'pay' && end($events)[0] === 'refund') {
+				self::assertSame([0], array_values(array_unique($items)), 'every open item is cleared');
+			}
+		}
+	}
+
+	/** The discount was reported for one month, the credit note takes it back in the next one */
+	public function testDiscountIsTakenBackInTheMonthOfTheCreditNote(): void {
+		$this->change(static fn ($c) => $c->setVatCashBasis(false));
+		$first = date('Y-m-15', (int)strtotime('first day of last month'));
+		$report = fn (string $date): array => array_column(Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($date, 0, 4), substr($date, 5, 2))['fields'], null, 'key');
+		$late = fn (string $date): array => array_map(static fn (array $r): array => [$r['kind'], $r['date'], $r['amount']],
+			Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($date, 0, 4), substr($date, 5, 2))['late']['records'] ?? []);
+		$customer = $this->customer('DE');
+		$payments = Server::get(PaymentService::class);
+		$before = date('Y-m-15', (int)strtotime('first day of -2 month'));
+		$invoice = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => $before, 'discountPercent' => '2', 'discountDays' => '10']);
+		$paid = $payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1166.20', 'paidOn' => $before, 'withDiscount' => true]);
+		self::assertSame([98000, 18620], [$report($before)['81']['base'], $report($before)['81']['tax']]);
+
+		$draft = Server::get(DocumentService::class)->create(self::USER, $this->companyId, ['type' => 'credit_note', 'referencedDocumentId' => $invoice, 'customerId' => $customer, 'issueDate' => $first,
+			'lines' => [['name' => 'Position', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard']]]);
+		self::assertSame([['kind' => 'discount', 'discount' => 2380, 'refund' => 116620]], Server::get(DocumentService::class)->check(self::USER, $this->companyId, (int)$draft->getId())['hints']);
+		$credit = Server::get(DocumentService::class)->finalize(self::USER, $this->companyId, (int)$draft->getId());
+		self::assertSame(116620, PaymentService::openAmount($credit));
+		self::assertSame([98000, 18620], [$report($before)['81']['base'], $report($before)['81']['tax']], 'reported already');
+		self::assertSame([-98000, -18620], [$report($first)['81']['base'], $report($first)['81']['tax']]);
+		$rows = array_slice(explode("\r\n", rtrim((string)Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'datev', (int)substr($first, 0, 4), substr($first, 5, 2))['content'])), 2);
+		self::assertCount(2, $rows);
+		foreach ($rows as $row) {
+			self::assertStringContainsString((string)$credit->getNumber(), $row);
+		}
+
+		// Without the payment the month of the credit note changes as well, so it is listed there
+		sleep(2);
+		$payments->delete(self::USER, $this->companyId, (int)$paid->getId());
+		self::assertSame(-100000, $report($first)['81']['base']);
+		self::assertSame([['payment_deleted', $before, -2380]], $late($first));
+		// With cash-basis VAT nothing was received or paid back in that month, before and after
+		$this->change(static fn ($c) => $c->setVatCashBasis(true));
+		self::assertSame([], $late($first));
+	}
+
+	/** Paid with cash discount in January, entered after the exports: the return of February changes as well, as the 19 % were credited there */
+	public function testAnEarlierDiscountEnteredAfterTheExportIsListed(): void {
+		$this->change(static fn ($c) => $c->setVatCashBasis(false));
+		[$first, $second] = array_map(static fn (int $ago): string => date('Y-m-15', (int)strtotime("first day of -$ago month")), [2, 1]);
+		$report = fn (string $date): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($date, 0, 4), substr($date, 5, 2));
+		$late = static fn (array $r): array => array_map(static fn (array $r): array => [$r['kind'], $r['date'], $r['amount']], $r['late']['records']);
+		$customer = $this->customer('DE');
+		$invoice = $this->document($customer, [['1000', 'standard'], ['1000', 'reduced_7']], ['type' => 'invoice', 'issueDate' => $first, 'discountPercent' => '2', 'discountDays' => '10']);
+		$other = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => $first]);
+		$this->document($customer, [['1000', 'standard']], ['type' => 'credit_note', 'issueDate' => $second, 'referencedDocumentId' => $invoice]);
+		$export = Server::get(AccountingExportService::class);
+		foreach ([$first, $second] as $date) {
+			$export->export(self::USER, $this->companyId, 'datev', (int)substr($date, 0, 4), substr($date, 5, 2));
+		}
+		sleep(2);
+		$payments = Server::get(PaymentService::class);
+		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1048.60', 'paidOn' => $first, 'withDiscount' => true]);
+		$payments->add(self::USER, $this->companyId, $other, ['amount' => '1190', 'paidOn' => $first]);
+		$r = $report($second);
+		self::assertSame(-18820, array_column($r['fields'], 'tax', 'key')['81']);
+		self::assertSame([['payment', $first, 2140]], $late($r));
+		self::assertSame([['payment', $first, 2140]], $late($export->preview(self::USER, $this->companyId, 'datev', (int)substr($second, 0, 4), substr($second, 5, 2))));
+		// By payment: the credit note says for which rate the money was. The other invoice has no part in it.
+		$this->change(static fn ($c) => $c->setVatCashBasis(true));
+		self::assertEqualsCanonicalizing([['payment', $first, 2140], ['payment', $first, 104860]], $late($report($second)));
+	}
+
+	/** Goods for 119 and office supplies for -119 on one receipt: no VAT in the end, but booked with input tax */
+	public function testReceiptWhoseVatCancelsOut(): void {
+		$expenses = Server::get(ExpenseService::class);
+		$e = $expenses->create(self::USER, $this->companyId, ['supplierName' => 'Händler', 'receiptDate' => $this->today, 'paidOn' => $this->today, 'lines' => [
+			['category' => 'goods', 'amount' => '119', 'vatRate' => '19'], ['category' => 'office', 'amount' => '-119', 'vatRate' => '19'],
+		]]);
+		$expenses->book(self::USER, $this->companyId, (int)$e->getId());
+		self::assertSame(['goods' => 10000, 'office' => -10000], array_column($this->summary()['expenses'], 'amount', 'category'));
+		self::assertEqualsCanonicalizing([['119,00', 'S', '3200', '1200', '9'], ['119,00', 'H', '4930', '1200', '9']], $this->export());
+	}
+
+	/** @return iterable<string, array{string, bool, int}> */
+	public static function entriesByCompany(): iterable {
+		yield 'DE' => ['DE', false, 38000];
+		yield 'DE small business' => ['DE', true, 0];
+		yield 'AT' => ['AT', false, 38000];
+		yield 'AT small business' => ['AT', true, 0];
+	}
+
+	/** Purchased, sold, withdrawn and destroyed assets, VAT payments, a cash discount and its credit note */
+	#[DataProvider('entriesByCompany')]
+	public function testEntriesAddUpToTheProfit(string $country, bool $small, int $inputTax): void {
+		$this->change(static function ($c) use ($country, $small): void {
+			$c->setCountryCode($country);
+			$c->setSmallBusiness($small ? 1 : 0);
+		});
+		$this->expense(['category' => 'depreciation', 'amount' => '2380']);
+		$assets = Server::get(AssetService::class);
+		$assets->create(self::USER, $this->companyId, ['name' => 'Laptop', 'acquiredOn' => $this->today, 'cost' => $small ? '2380' : '2000', 'usefulLifeYears' => 3, 'method' => 'linear',
+			'expenseLineId' => $assets->candidates(self::USER, $this->companyId)[0]['expenseLineId']]);
+		$year = (int)date('Y');
+		$old = ['acquiredOn' => ($year - 1) . '-02-01', 'usefulLifeYears' => 5, 'method' => 'linear', 'disposedOn' => $this->today, 'privatePercent' => '20'];
+		foreach ([['Säge', '5000', 'sold', '700'], ['Kamera', '1500', 'withdrawn', '400'], ['Rad', '1200', 'destroyed', '']] as [$name, $cost, $kind, $proceeds]) {
+			$assets->create(self::USER, $this->companyId, $old + ['name' => $name, 'cost' => $cost, 'disposalKind' => $kind, 'proceeds' => $proceeds]);
+		}
+		foreach ([['300.50', false], ['50', true]] as [$amount, $refund]) {
+			Server::get(VatPaymentService::class)->create(self::USER, $this->companyId, ['paidOn' => $this->today, 'amount' => $amount, 'refund' => $refund, 'vatYear' => $year, 'period' => '01']);
+		}
+		$customer = $this->customer($country);
+		$payments = Server::get(PaymentService::class);
+		$rate = $small ? 'exempt' : 'standard';
+		foreach ([false, true] as $credited) {
+			$invoice = $this->document($customer, [['1000', $rate]], ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => '10']);
+			$open = PaymentService::openAmount(Server::get(DocumentService::class)->get(self::USER, $this->companyId, $invoice)['document']);
+			$payments->add(self::USER, $this->companyId, $invoice, ['amount' => number_format($open * 0.98 / 100, 2, '.', ''), 'paidOn' => $this->today, 'withDiscount' => true]);
+			if ($credited) {
+				$this->pay($this->document($customer, [['1000', $rate]], ['type' => 'credit_note', 'referencedDocumentId' => $invoice]), '500');
+			}
+		}
+
+		$s = $this->summary();
+		self::assertSame([], $s['assetWarnings']);
+		self::assertSame([$inputTax, 110000], [$s['vat']['inputTax'], $s['income']['assets']]);
+		self::assertSame([30050, 5000], $country === 'AT' ? [$s['vatPayments']['paid'] + 5000, 5000] : [$s['vatPayments']['paid'], $s['vatPayments']['refunded']]);
+		$sums = ['income' => 0, 'expense' => 0];
+		foreach ($s['entries'] as $e) {
+			$sums[$e['kind']] += $e['amount'];
+		}
+		self::assertSame($s['profit'], $sums['income'] - $sums['expense']);
+	}
+
+	/** @return iterable<string, array{string, bool, array<string, array{int, int}>, ?int}> country, VAT when paid, base and VAT by field of the second year, VAT for the first one */
+	public static function yearsWithDiscounts(): iterable {
+		// 490 kept in the second year; the last invoice of the first year was paid in January
+		yield 'DE by invoice' => ['DE', false, ['81' => [49000 - 98000 - 2000, 9310 - 18620 - 380], '86' => [-19600, -1372]], null];
+		yield 'DE by payment' => ['DE', true, ['81' => [49000 - 98000 + 98000, 9310 - 18620 + 18620], '86' => [-19600, -1372]], null];
+		yield 'AT by invoice' => ['AT', false, ['022' => [49000, 9800], '000' => [49000, 0]], -19600 - 1960 - 400];
+		yield 'AT by payment' => ['AT', true, ['022' => [49000 + 98000, 9800 + 19600], '000' => [49000 + 98000, 0]], -19600 - 1960];
+	}
+
+	/**
+	 * Cash discounts granted, and taken back by a credit note, in the same and in the next year.
+	 *
+	 * @param array<string, array{int, int}> $expected
+	 */
+	#[DataProvider('yearsWithDiscounts')]
+	public function testTheYearIsTheSumOfItsMonths(string $country, bool $cashBasis, array $expected, ?int $earlier): void {
+		$this->change(static function ($c) use ($country, $cashBasis): void {
+			$c->setCountryCode($country);
+			$c->setVatCashBasis($cashBasis);
+		});
+		$customer = $this->customer($country);
+		[$first, $second] = [(int)date('Y') - 2, (int)date('Y') - 1];
+		$standard = [['1000', 'standard']];
+		$both = [['1000', 'standard'], ['200', $country === 'AT' ? 'reduced_10' : 'reduced_7']];
+		foreach ([[$both, "$first-03-05", "$first-03-10", "$second-02-10"], [$standard, "$first-12-28", "$second-01-04", null],
+			[$standard, "$second-01-10", "$second-01-15", "$second-04-10"], [[['500', 'standard']], "$second-05-05", "$second-05-10", null]] as [$lines, $issued, $paid, $credited]) {
+			$invoice = $this->document($customer, $lines, ['type' => 'invoice', 'issueDate' => $issued, 'discountPercent' => '2', 'discountDays' => '10']);
+			$open = PaymentService::openAmount(Server::get(DocumentService::class)->get(self::USER, $this->companyId, $invoice)['document']);
+			Server::get(PaymentService::class)->add(self::USER, $this->companyId, $invoice, ['amount' => number_format($open * 0.98 / 100, 2, '.', ''), 'paidOn' => $paid, 'withDiscount' => true]);
+			if ($credited !== null) {
+				$credit = $this->document($customer, $lines, ['type' => 'credit_note', 'issueDate' => $credited, 'referencedDocumentId' => $invoice]);
+				// The discount as well: too much, but without VAT
+				Server::get(PaymentService::class)->add(self::USER, $this->companyId, $credit, ['amount' => number_format($open / 100, 2, '.', ''), 'paidOn' => $credited]);
+			}
+		}
+
+		$report = fn (int $year, string $period): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period);
+		// What each field reports, without the VAT that is only moved to the field for corrections
+		$sum = static function (array $reports): array {
+			$total = ['payable' => 0, 'fields' => 0];
+			foreach ($reports as $r) {
+				$total['payable'] += $r['payable'];
+				$total['fields'] += array_sum(array_column(array_filter($r['fields'], static fn (array $f): bool => !in_array($f['key'], ['83', '095'], true)), 'tax'));
+			}
+			return $total;
+		};
+		foreach ([$first, $second] as $year) {
+			$whole = $report($year, 'year');
+			self::assertSame($whole['payable'], $whole['outputTax']);
+			foreach ([array_map(static fn (int $m): string => sprintf('%02d', $m), range(1, 12)), ['Q1', 'Q2', 'Q3', 'Q4']] as $periods) {
+				$parts = array_map(static fn (string $p): array => $report($year, $p), $periods);
+				self::assertSame($sum([$whole]), $sum($parts), "$year in " . count($periods) . ' periods');
+				if ($country === 'DE') {
+					$fields = [];
+					foreach (array_merge(...array_column($parts, 'fields')) as $f) {
+						$fields[$f['key']] = [($fields[$f['key']][0] ?? 0) + $f['base'], ($fields[$f['key']][1] ?? 0) + $f['tax']];
+					}
+					self::assertEquals(array_filter($fields), array_map(static fn (array $f): array => [$f['base'], $f['tax']], array_column($whole['fields'], null, 'key')));
+				}
+			}
+		}
+		$fields = array_column($report($second, 'year')['fields'], null, 'key');
+		self::assertEquals($expected, array_map(static fn (array $f): array => [$f['base'], $f['tax']], array_diff_key($fields, array_flip(['66', '83', '060', '090', '095']))));
+		self::assertSame($earlier, $fields['090']['tax'] ?? null);
+		self::assertSame((int)$earlier, array_sum(array_column($report($second, 'year')['earlierYears'], 'tax')));
 	}
 
 	/**
@@ -599,6 +918,144 @@ final class ReportsAgreementTest extends TestCase {
 			$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, (int)$final->getId(), 'credit_note')->getId());
 			self::assertSame(0, $field(), "taken back $round");
 			self::assertCount(1, $this->vatReturn()['downPayments']['waiting']);
+		}
+	}
+
+	/** @return iterable<string, array{string, string, string, ?string, int}> country, customer, rate, field, tax base of the down payment left when the final invoice is credited */
+	public static function discountsAfterADownPayment(): iterable {
+		yield 'DE standard' => ['DE', 'DE', 'standard', '81', 30000];
+		yield 'DE supply to the EU' => ['DE', 'FR', 'intra_community', '41', 0];
+		yield 'DE service to the EU' => ['DE', 'FR', 'reverse_charge', '21', 0];
+		yield 'DE service outside the EU' => ['DE', 'CH', 'reverse_charge', '45', 0];
+		yield 'DE export' => ['DE', 'CH', 'export', '43', 0];
+		yield 'AT standard' => ['AT', 'AT', 'standard', '022', 30000];
+		yield 'AT supply to the EU' => ['AT', 'FR', 'intra_community', '017', 0];
+		yield 'AT export' => ['AT', 'CH', 'export', '011', 30000];
+		yield 'AT service to the EU' => ['AT', 'FR', 'reverse_charge', null, 0];
+	}
+
+	/** Order over 1,000 with 30 % paid before: the discount is on the 700 left, and falls away with the final invoice. */
+	#[DataProvider('discountsAfterADownPayment')]
+	public function testDiscountOnAFinalInvoiceAfterADownPayment(string $country, string $buyer, string $rate, ?string $field, int $left): void {
+		$this->change(static function ($c) use ($country): void {
+			$c->setCountryCode($country);
+			$c->setVatId($country === 'AT' ? 'ATU12345678' : 'DE123456789');
+			$c->setAccountingSettings(null);
+		});
+		$documents = Server::get(DocumentService::class);
+		$open = fn (int $id): string => number_format(PaymentService::openAmount($documents->get(self::USER, $this->companyId, $id)['document']) / 100, 2, '.', '');
+		$bases = function () use ($field): array {
+			$bases = [];
+			foreach ([true, false] as $cashBasis) {
+				$this->change(static fn ($c) => $c->setVatCashBasis($cashBasis));
+				$r = $this->vatReturn();
+				$bases[] = $field === null ? array_sum(array_column($r['unreported'], 'base')) : $r['fields'][$field]['base'] ?? 0;
+			}
+			return $bases;
+		};
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $this->customer($buyer), 'lines' => [
+			['name' => 'Auftrag', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => $rate],
+		]]);
+		$down = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->downPayment(self::USER, $this->companyId, (int)$quote->getId(), ['percent' => '30'])->getId())->getId();
+		$this->pay($down, $open($down));
+		$draft = $documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'invoice');
+		$final = $documents->update(self::USER, $this->companyId, (int)$draft->getId(), ['discountPercent' => '2', 'discountDays' => 10]
+			+ DocumentService::copyInput($draft, $documents->get(self::USER, $this->companyId, (int)$draft->getId())['lines']));
+		$final = $documents->finalize(self::USER, $this->companyId, (int)$final->getId());
+		$rest = $final->getGrossTotal() - (int)round($final->getGrossTotal() * 0.02);
+		Server::get(PaymentService::class)->add(self::USER, $this->companyId, (int)$final->getId(), ['amount' => (string)($rest / 100), 'paidOn' => $this->today, 'withDiscount' => true]);
+		self::assertSame([98600, 98600], $bases());
+
+		$credit = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, (int)$final->getId(), 'credit_note')->getId())->getId();
+		self::assertSame($rest, (int)str_replace('.', '', $open($credit)));
+		$this->pay($credit, $open($credit));
+		self::assertSame([$left, $left], $bases());
+
+		$credit = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, $down, 'credit_note')->getId())->getId();
+		$this->pay($credit, $open($credit));
+		self::assertSame([0, 0], $bases());
+		self::assertSame(0, $this->summary()['income']['gross']);
+	}
+
+	/** Down payment of 595, of which 300 were received and 400 paid back: its VAT is due by payment for every company */
+	public function testDownPaymentPaidBackWithMoreThanWasReceived(): void {
+		$this->change(static fn ($c) => $c->setVatCashBasis(false));
+		$documents = Server::get(DocumentService::class);
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $this->customer('DE'), 'lines' => [
+			['name' => 'Auftrag', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard'],
+		]]);
+		$down = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->downPayment(self::USER, $this->companyId, (int)$quote->getId(), ['percent' => '50'])->getId())->getId();
+		$this->pay($down, '300');
+		self::assertSame(4790, $this->vatReturn()['outputTax']);
+		$credit = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, $down, 'credit_note')->getId())->getId();
+		$this->pay($credit, '400');
+		self::assertSame(0, $this->vatReturn()['outputTax']);
+		self::assertContains('overpaid', array_column(Server::get(AccountingExportService::class)->preview(self::USER, $this->companyId, 'datev', (int)date('Y'), date('m'))['warnings'], 'code'));
+	}
+
+	/** Two credit notes of 595 after a payment of 1,166.20 and 23.80 discount: the second one takes the discount back, whatever was refunded before. */
+	public function testTheCreditNoteThatTakesTheDiscountBackIsTheLastOne(): void {
+		$customer = $this->customer('DE');
+		$documents = Server::get(DocumentService::class);
+		$payments = Server::get(PaymentService::class);
+		$half = [['500', 'standard']];
+		foreach ([['500'], ['595'], ['600'], []] as $refunds) {
+			$invoice = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => '10']);
+			$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1166.20', 'paidOn' => $this->today, 'withDiscount' => true]);
+			$first = $this->document($customer, $half, ['type' => 'credit_note', 'referencedDocumentId' => $invoice]);
+			foreach ($refunds as $amount) {
+				$payments->add(self::USER, $this->companyId, $first, ['amount' => $amount, 'paidOn' => $this->today]);
+			}
+			$draft = $documents->create(self::USER, $this->companyId, ['type' => 'credit_note', 'referencedDocumentId' => $invoice, 'customerId' => $customer,
+				'lines' => [['name' => 'Position', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '500', 'vatRateKey' => 'standard']]]);
+			self::assertSame(57120, $documents->check(self::USER, $this->companyId, (int)$draft->getId())['hints'][0]['refund']);
+			$second = $documents->finalize(self::USER, $this->companyId, (int)$draft->getId());
+			$paid = array_sum(array_map(static fn (string $a): int => (int)$a * 100, $refunds));
+			self::assertSame([max(0, 59500 - $paid), 57120], [PaymentService::openAmount($documents->get(self::USER, $this->companyId, $first)['document']), PaymentService::openAmount($second)]);
+		}
+		// The second one paid back in full by mistake: less is left for the first
+		$payments->add(self::USER, $this->companyId, (int)$second->getId(), ['amount' => '595', 'paidOn' => $this->today]);
+		$open = fn (int ...$ids): array => array_map(fn (int $id): int => PaymentService::openAmount($documents->get(self::USER, $this->companyId, $id)['document']), $ids);
+		self::assertSame([57120, 0], $open($first, (int)$second->getId()));
+
+		// The last one by date, as in the reports and the export
+		$date = static fn (int $days): string => date('Y-m-d', (int)strtotime("-$days days"));
+		$invoice = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => $date(20), 'discountPercent' => '2', 'discountDays' => '10']);
+		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1166.20', 'paidOn' => $date(15), 'withDiscount' => true]);
+		[$later, $earlier] = array_map(fn (int $days): int => $this->document($customer, $half, ['type' => 'credit_note', 'referencedDocumentId' => $invoice, 'issueDate' => $date($days)]), [5, 10]);
+		self::assertSame([57120, 59500], $open($later, $earlier));
+		$rows = array_values(array_filter(Server::get(PaidTaxes::class)->discounts($this->companyId, $date(12), $this->today), static fn (array $r): bool => $r['invoice_id'] === $invoice));
+		self::assertSame([[$later, -2000, -380]], array_map(static fn (array $r): array => [$r['document_id'], $r['base'], $r['tax']], $rows));
+	}
+
+	/** Amounts stored before discounts were taken into account: corrected by the update and in a restored backup. */
+	public function testStoredAmountsOfOldCreditNotesAreCorrected(): void {
+		$customer = $this->customer('DE');
+		$invoice = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => '10']);
+		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $invoice, ['amount' => '1166.20', 'paidOn' => $this->today, 'withDiscount' => true]);
+		$credit = $this->document($customer, [['1000', 'standard']], ['type' => 'credit_note', 'referencedDocumentId' => $invoice]);
+		$other = $this->document($customer, [['100', 'standard']]);
+		$mapper = Server::get(DocumentMapper::class);
+		foreach ([$credit, $other] as $id) {
+			$document = $mapper->findInCompany($this->companyId, $id);
+			$document->setPaidTotal(1);
+			$document->setPaymentStatus('partial');
+			$mapper->update($document);
+		}
+		$number = fn (int $id): string => (string)$mapper->findInCompany($this->companyId, $id)->getNumber();
+		foreach ([$number($invoice) . ' (' . $number($credit) . ' open 1166.20 instead of 1189.99)', $number($invoice)] as $named) {
+			$output = $this->createMock(IOutput::class);
+			$message = '';
+			$output->method('info')->willReturnCallback(static function (string $m) use (&$message): void {
+				$message .= $m;
+			});
+			Server::get(Version001320Date20261225160000::class)->postSchemaChange($output, static fn () => null, []);
+			self::assertStringContainsString("company $this->companyId ", $message);
+			self::assertStringEndsWith(': ' . $named, $message);
+			self::assertSame([[2380, 'partial'], [238000, 'paid'], [1, 'partial']], array_map(function (int $id) use ($mapper): array {
+				$document = $mapper->findInCompany($this->companyId, $id);
+				return [$document->getPaidTotal(), $document->getPaymentStatus()];
+			}, [$credit, $invoice, $other]), 'only invoices with a discount and their credit notes');
 		}
 	}
 

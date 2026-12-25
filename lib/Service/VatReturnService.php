@@ -96,14 +96,10 @@ class VatReturnService {
 				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
 			}
 		}
-		foreach ($this->taxes->findDiscounts($companyId, $from, $to) as $discount) {
+		foreach ($this->paidTaxes->discounts($companyId, $from, $to) as $r) {
 			// Lowers what the invoice reported, on the day the customer took it (AT § 16, DE § 17 UStG)
-			foreach (PaidTaxes::discountTaxes($discount['taxes'], $discount['amount']) as $t) {
-				$r = ['type' => 'discount', 'invoice_id' => $discount['document_id'], 'number' => $discount['number'], 'date' => $discount['date'], 'buyer_country' => (string)($discount['customer']['country_code'] ?? ''),
-					'base' => -$t['base'], 'tax' => -$t['tax']] + $t;
-				if (!$cash || $byInvoiceDate($r)) {
-					$rows[] = $r;
-				}
+			if (!$cash || $byInvoiceDate($r)) {
+				$rows[] = ['type' => 'discount', 'base' => -$r['base'], 'tax' => -$r['tax']] + $r;
 			}
 		}
 		foreach ($this->paidTaxes->between($companyId, $from, $to) as $r) {
@@ -207,7 +203,8 @@ class VatReturnService {
 			'annual' => $annual ? ['country' => $company->getCountryCode()] + $this->settlement($companyId, $year, $payable) : null,
 			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
 			// Without cash-basis VAT only down payments and cash discounts change this return
-			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false),
+			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false,
+				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r)),
 		];
 	}
 
