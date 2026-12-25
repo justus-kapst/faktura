@@ -368,7 +368,7 @@ class BackupService {
 				$next = $folder->newFolder($segment);
 			}
 			if (!$next instanceof Folder) {
-				throw new \RuntimeException(sprintf('"%s" exists but is not a folder', $segment));
+				throw new \RuntimeException(sprintf('"%s" exists but is not a folder.', $segment));
 			}
 			$folder = $next;
 		}

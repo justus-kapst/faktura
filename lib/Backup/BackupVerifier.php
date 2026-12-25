@@ -65,7 +65,7 @@ final class BackupVerifier {
 					continue;
 				}
 				if (count($rows) !== (int)($info['rows'] ?? -1)) {
-					$out['errors'][] = sprintf('Row count of %s does not match', $table);
+					$out['errors'][] = sprintf('Row count of "%s" does not match', $table);
 				}
 				$out['rows'] += count($rows);
 			}

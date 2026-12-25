@@ -66,7 +66,7 @@ final class BackupSettings {
 		}
 		$keep = filter_var($s['keep'], FILTER_VALIDATE_INT);
 		if ($keep === false || $keep < 0 || $keep > self::MAX_KEEP) {
-			$errors['keep'] = 'Must be between 0 and ' . self::MAX_KEEP;
+			$errors['keep'] = sprintf('Must be between 0 and %d', self::MAX_KEEP);
 		}
 		$folder = null;
 		if (!is_string($s['folder'])) {

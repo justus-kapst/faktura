@@ -13,6 +13,7 @@ use OCA\Faktura\Money\Money;
 use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdDocumentBuilder;
 use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdProfiles;
+use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdSettings;
 
 /**
  * Maps InvoiceData to a UN/CEFACT CII document (EN 16931) with horstoeko.
@@ -23,8 +24,9 @@ use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdProfiles;
  *
  * horstoeko's API takes floats. Amounts are converted from exact decimals
  * only here, at the very last step; all values have at most 2 (amounts) or
- * 6 (quantities, prices) decimals, which floats represent closely enough for
- * horstoeko to print them back exactly.
+ * 10 (quantities, prices) decimals, which floats represent closely enough for
+ * horstoeko to print them back exactly. It rounds everything to 2 decimals
+ * unless told otherwise, see printAllDecimals().
  */
 final class CiiXmlBuilder {
 	public const PROFILE_ZUGFERD = 'zugferd';
@@ -40,6 +42,7 @@ final class CiiXmlBuilder {
 		$xrechnung = $profile === self::PROFILE_XRECHNUNG;
 		$this->checkRequirements($d, $xrechnung);
 
+		self::printAllDecimals($d->lines);
 		$doc = ZugferdDocumentBuilder::createNew($xrechnung ? ZugferdProfiles::PROFILE_XRECHNUNG_3 : ZugferdProfiles::PROFILE_EN16931);
 		$doc->setDocumentInformation($d->number, $d->typeCode($xrechnung), $d->issueDate, $d->currency, null, $d->language);
 
@@ -105,7 +108,7 @@ final class CiiXmlBuilder {
 			if ($tax['category'] !== 'S') {
 				// BR-E-10 and friends: every exemption needs a reason (BT-120)
 				$exemption = self::str($tax['exemption'] ?? null) ?? self::str($d->smallBusinessNote)
-					?? throw new EInvoiceException('missing_data', 'Missing VAT exemption reason for category ' . $tax['category']);
+					?? throw new EInvoiceException('missing_data', sprintf('Missing VAT exemption reason for category "%s".', $tax['category']));
 			}
 			$doc->addDocumentTax($tax['category'], 'VAT', self::amount($tax['base']), self::amount($tax['tax']), (float)$tax['rate'], $exemption, self::EXEMPTION_CODES[$tax['category']] ?? null);
 		}
@@ -130,6 +133,28 @@ final class CiiXmlBuilder {
 		$gross = self::amount($d->grossTotal);
 		$doc->setDocumentSummation($gross, $gross, self::amount($d->netTotal), 0.0, 0.0, self::amount($d->netTotal), self::amount($d->taxTotal));
 		return $doc;
+	}
+
+	/**
+	 * Quantities and unit prices with as many decimals as this invoice needs:
+	 * 0.125 h would be sent as 0.13 h, a price of 0.004 as 0.00.
+	 *
+	 * @param list<InvoiceLine> $lines
+	 */
+	private static function printAllDecimals(array $lines): void {
+		$quantity = $price = 2;
+		foreach ($lines as $line) {
+			$quantity = max($quantity, self::decimals($line->quantity));
+			$price = max($price, self::decimals($line->unitPrice), self::decimals($line->netUnitPrice()));
+		}
+		ZugferdSettings::setQuantityDecimals($quantity);
+		ZugferdSettings::setUnitAmountDecimals($price);
+		// The discount per unit (BT-147): gross price - discount = net price
+		ZugferdSettings::addSpecialDecimalPlacesMap('/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeAgreement/ram:GrossPriceProductTradePrice/ram:AppliedTradeAllowanceCharge/ram:ActualAmount', $price);
+	}
+
+	private static function decimals(string $value): int {
+		return BigDecimal::of($value)->strippedOfTrailingZeros()->getScale();
 	}
 
 	public function toXml(InvoiceData $d, string $profile = self::PROFILE_ZUGFERD): string {

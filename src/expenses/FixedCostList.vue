@@ -99,7 +99,7 @@
 								{{ receiptViaLabel(row.receiptVia) }}
 							</div>
 							<div v-if="row.lastError" class="fixed-costs__error">
-								{{ t('faktura', row.lastError) }}
+								{{ t('faktura', withValues(row.lastError)) }}
 							</div>
 						</td>
 						<td class="fixed-costs__actions">
@@ -193,7 +193,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import FixedCostDialog from './FixedCostDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'

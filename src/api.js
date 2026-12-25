@@ -77,6 +77,37 @@ export function answerLost(e) {
 	return e instanceof ApiError && (e.status === 0 || [502, 503, 504].includes(e.status))
 }
 
+/**
+ * Messages of the server are translated by their text. One with a number or a
+ * name in it ("At most 35 characters") is looked up as "At most {1} characters",
+ * one with details at the end as "Not listed in the manifest: {1}". So this has
+ * to happen before anything shows it.
+ *
+ * @param {string} text message of the server
+ * @return {string} translated, or the same text if there is nothing to insert
+ */
+export function withValues(text) {
+	if (typeof text !== 'string' || t('faktura', text) !== text) {
+		return text
+	}
+	const values = {}
+	const pattern = text.replace(/"(.+)"|\d+/g, (found, quoted) => {
+		const key = Object.keys(values).length + 1
+		values[key] = quoted ?? found
+		return quoted === undefined ? `{${key}}` : `"{${key}}"`
+	})
+	if (t('faktura', pattern) !== pattern) {
+		return t('faktura', pattern, values, undefined, { escape: false })
+	}
+	const [, start, end] = text.match(/^(.+?): (.+)$/s) ?? []
+	if (!start) {
+		return text
+	}
+	// The details may be messages themselves: "RE-7: Already paid"
+	const details = end.split('; ').map((part) => t('faktura', withValues(part))).join('; ')
+	return t('faktura', start + ': {1}', { 1: details }, undefined, { escape: false })
+}
+
 const url = (path) => generateUrl('/apps/faktura/api' + path)
 
 /**
@@ -92,7 +123,8 @@ async function request(method, path, data, params) {
 		return response.data
 	} catch (error) {
 		const body = error.response?.data ?? {}
-		throw new ApiError(body.message ?? error.message, error.response?.status ?? 0, body.error ?? 'network', body.fields ?? {}, body.missing ?? [], body)
+		const fields = Object.fromEntries(Object.entries(body.fields ?? {}).map(([field, text]) => [field, withValues(text)]))
+		throw new ApiError(withValues(body.message) ?? error.message, error.response?.status ?? 0, body.error ?? 'network', fields, body.missing ?? [], body)
 	}
 }
 

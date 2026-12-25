@@ -253,7 +253,7 @@ class DocumentFinalizer {
 			}
 			// EN 16931: standard rated (S) needs a rate > 0, all other categories 0 %
 			if ($category === 'S' ? $rate <= 0 : $rate !== 0) {
-				throw new FinalizationException('vat', sprintf('Line %d: VAT rate does not match category %s.', $line->getPosition(), $category));
+				throw new FinalizationException('vat', sprintf('Line %d: VAT rate does not match category "%s".', $line->getPosition(), $category));
 			}
 		}
 	}

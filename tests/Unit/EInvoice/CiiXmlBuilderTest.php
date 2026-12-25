@@ -10,6 +10,8 @@ namespace OCA\Faktura\Tests\Unit\EInvoice;
 use OCA\Faktura\EInvoice\CiiXmlBuilder;
 use OCA\Faktura\EInvoice\InvoiceData;
 use OCA\Faktura\Exception\EInvoiceException;
+use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
+use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
 use OCA\Faktura\Vendor\horstoeko\zugferd\ZugferdXsdValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -35,6 +37,8 @@ final class CiiXmlBuilderTest extends TestCase {
 			yield "$terms zugferd" => [InvoiceFixtures::terms($terms), CiiXmlBuilder::PROFILE_ZUGFERD];
 			yield "$terms xrechnung" => [InvoiceFixtures::terms($terms, ['buyerReference' => '04011000-12345-67']), CiiXmlBuilder::PROFILE_XRECHNUNG];
 		}
+		yield 'many decimals zugferd' => [InvoiceFixtures::manyDecimals(), CiiXmlBuilder::PROFILE_ZUGFERD];
+		yield 'many decimals xrechnung' => [InvoiceFixtures::manyDecimals(['buyerReference' => '04011000-12345-67']), CiiXmlBuilder::PROFILE_XRECHNUNG];
 		yield 'invoice xrechnung' => [InvoiceFixtures::invoice('invoice', ['buyerReference' => '04011000-12345-67']), CiiXmlBuilder::PROFILE_XRECHNUNG];
 	}
 
@@ -82,6 +86,24 @@ final class CiiXmlBuilderTest extends TestCase {
 		$this->assertSame('100.00', $this->value($xml, $line . '//ram:GrossPriceProductTradePrice/ram:ChargeAmount'));
 		$this->assertSame('90.00', $this->value($xml, $line . '//ram:NetPriceProductTradePrice/ram:ChargeAmount'));
 		$this->assertSame('450.00', $this->value($xml, $line . '//ram:LineTotalAmount'));
+	}
+
+	public function testQuantitiesAndPricesKeepAllDecimals(): void {
+		$data = InvoiceFixtures::manyDecimals();
+		$xml = $this->parse($this->builder->toXml($data));
+		foreach ($data->lines as $line) {
+			$path = '//ram:IncludedSupplyChainTradeLineItem[' . $line->position . ']';
+			$quantity = $this->value($xml, $path . '//ram:BilledQuantity');
+			$net = $this->value($xml, $path . '//ram:NetPriceProductTradePrice/ram:ChargeAmount');
+			$this->assertTrue(BigDecimal::of($line->quantity)->isEqualTo($quantity), $quantity);
+			$this->assertTrue(BigDecimal::of($line->netUnitPrice())->isEqualTo($net), $net);
+			// What the recipient calculates is the amount of the line
+			$this->assertSame($line->netAmount->toDecimalString(), (string)BigDecimal::of($quantity)->multipliedBy($net)->toScale(2, RoundingMode::HALF_UP));
+		}
+		$price = '//ram:IncludedSupplyChainTradeLineItem[4]//ram:GrossPriceProductTradePrice';
+		$this->assertSame('0.0550000', $this->value($xml, $price . '/ram:ChargeAmount'));
+		$this->assertSame('0.0013750', $this->value($xml, $price . '/ram:AppliedTradeAllowanceCharge/ram:ActualAmount'));
+		$this->assertSame('1342.87', $this->value($xml, '//ram:TaxBasisTotalAmount'));
 	}
 
 	public function testNegativePriceBecomesNegativeQuantity(): void {
@@ -189,7 +211,7 @@ final class CiiXmlBuilderTest extends TestCase {
 		if (!is_dir($dir)) {
 			@mkdir($dir, 0777, true);
 		}
-		$variant = $data->cashDiscount !== null ? 'skonto' : ($data->prepayment ? 'prepayment' : null);
+		$variant = $data->lines[0]->quantity === '0.125' ? 'decimals' : ($data->cashDiscount !== null ? 'skonto' : ($data->prepayment ? 'prepayment' : null));
 		@file_put_contents(sprintf('%s/%s-%s-%s.xml', $dir, $profile, $data->type, $variant ?? ($data->smallBusiness ? 'ku' : strtolower($data->taxes[0]['category'] === 'S' ? 'std' : $data->taxes[0]['category']))), $xml);
 	}
 }

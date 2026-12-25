@@ -257,7 +257,10 @@ class RecurringService {
 				$this->mail->send($userId, $companyId, (int)$document->getId(), $suggestion);
 			}
 		} catch (FinalizationException|ValidationException $e) {
-			$this->fail($companyId, $id, $e->getMessage(), false, $document);
+			// The list names the fields in the language of the user, see RecurringList.vue
+			$message = $e instanceof FinalizationException && $e->reason === 'missing_data' && $e->fields !== []
+				? 'Missing data: ' . implode(', ', $e->fields) : $e->getMessage();
+			$this->fail($companyId, $id, $message, false, $document);
 			return;
 		} catch (\Throwable $e) {
 			$this->logger->error('Recurring invoice could not be completed', ['exception' => $e, 'recurringId' => $id]);

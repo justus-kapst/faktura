@@ -172,7 +172,7 @@ class DirectDebitService {
 		if (!is_array($ids) || $ids === []) {
 			$v->addError('documentIds', 'Choose at least one invoice');
 		} elseif (count($ids) > self::MAX_ITEMS) {
-			$v->addError('documentIds', 'At most ' . self::MAX_ITEMS . ' invoices per file');
+			$v->addError('documentIds', sprintf('At most %d invoices per file', self::MAX_ITEMS));
 		}
 		$bankAccountId = $v->int('bankAccountId', 1);
 		$v->throwIfInvalid();
@@ -214,7 +214,15 @@ class DirectDebitService {
 					$mandatesByCustomer[$customerId] ??= $this->mandates->findByCompany($companyId, $customerId);
 					[$mandate, $reason] = $this->pickMandate($mandatesByCustomer[$customerId], (string)$collectionDate);
 					if ($mandate === null) {
-						$error = $reason === null ? 'The customer has no mandate' : 'The customer has no usable mandate (' . $reason . ')';
+						// The same texts as in blockedReasonLabel() of src/sepa.js
+						$error = match ($reason) {
+							null => 'The customer has no mandate',
+							'revoked' => 'Mandate revoked',
+							'expired' => 'Mandate expired (not used for 36 months)',
+							'final' => 'One-off mandate already used',
+							'not_yet_signed' => 'Mandate signed after the collection date',
+							default => 'Mandate cannot be used',
+						};
 					}
 				}
 				if ($error !== null) {
@@ -273,7 +281,7 @@ class DirectDebitService {
 					(new DateTimeImmutable('@' . $this->time->getTime()))->setTimezone(new DateTimeZone('Europe/Vienna')),
 				);
 			} catch (SepaValidationException $e) {
-				throw new FinalizationException('sepa_invalid', $e->getMessage());
+				throw new FinalizationException('sepa_invalid', 'The direct debit file could not be created: ' . $e->getMessage());
 			}
 
 			$now = $this->time->getTime();

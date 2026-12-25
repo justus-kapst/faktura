@@ -8,9 +8,13 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Unit\EInvoice;
 
 use OCA\Faktura\EInvoice\InvoiceData;
+use OCA\Faktura\EInvoice\InvoiceLine;
 use OCA\Faktura\EInvoice\PeppolId;
 use OCA\Faktura\EInvoice\UblXmlBuilder;
 use OCA\Faktura\Exception\EInvoiceException;
+use OCA\Faktura\Money\LineAmount;
+use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
+use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use SimpleXMLElement;
@@ -34,6 +38,7 @@ final class UblXmlBuilderTest extends TestCase {
 			yield "direct debit $profile" => [self::directDebit($extra), $profile, 'sepa'];
 			yield "cash discount $profile" => [InvoiceFixtures::terms('skonto', $extra), $profile, 'skonto'];
 			yield "down payment $profile" => [InvoiceFixtures::terms('prepayment', $extra), $profile, 'prepayment'];
+			yield "many decimals $profile" => [InvoiceFixtures::manyDecimals($extra), $profile, 'decimals'];
 			yield "deducted down payment $profile" => [InvoiceFixtures::withDiscountLine(overrides: $extra), $profile, 'negative-line'];
 			foreach (['AE', 'K', 'G'] as $category) {
 				// Swiss buyers have no EU VAT ID to derive an endpoint from
@@ -88,6 +93,19 @@ final class UblXmlBuilderTest extends TestCase {
 		$this->assertSame('90', $this->value($xml, '//cac:InvoiceLine[2]/cac:Price/cbc:PriceAmount'));
 		$this->assertSame('10', $this->value($xml, '//cac:InvoiceLine[2]/cac:Price/cac:AllowanceCharge/cbc:Amount'));
 		$this->assertSame('100', $this->value($xml, '//cac:InvoiceLine[2]/cac:Price/cac:AllowanceCharge/cbc:BaseAmount'));
+	}
+
+	public function testDiscountedPriceIsExactForLargeQuantities(): void {
+		$xml = $this->parse($this->builder->toXml(InvoiceFixtures::manyDecimals()));
+		$this->assertSame('0.0121875', $this->value($xml, '//cac:InvoiceLine[6]/cac:Price/cbc:PriceAmount'));
+	}
+
+	/** With 8 places the price would be 0.01026500, and 1,000 times that 10.27 */
+	public function testDiscountedPriceTimesQuantityIsTheAmountOfTheLine(): void {
+		$line = new InvoiceLine(1, 'Etiketten', null, '1000', 'C62', '0.011698', '12.25', 'S', '20', LineAmount::net('1000', '0.011698', '12.25'));
+		$this->assertSame('0.010264995', $line->netUnitPrice());
+		$this->assertSame('10.26', $line->netAmount->toDecimalString());
+		$this->assertSame('10.26', (string)BigDecimal::of($line->quantity)->multipliedBy($line->netUnitPrice())->toScale(2, RoundingMode::HALF_UP));
 	}
 
 	public function testNegativePriceBecomesNegativeQuantity(): void {

@@ -137,6 +137,15 @@ final class RecurringServiceTest extends TestCase {
 		self::assertTrue($profile['active']);
 	}
 
+	/** The list names the fields in the language of the user, see RecurringList.vue */
+	public function testMissingDataIsStoredWithTheNamesOfTheFields(): void {
+		$this->customerId = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Ohne Adresse GmbH', 'countryCode' => 'AT'])->getId();
+		$source = $this->documents->create(self::USER, $this->companyId, ['type' => 'invoice', 'customerId' => $this->customerId, 'lines' => [['name' => 'Wartung', 'quantity' => '1', 'unitPrice' => '1000']]]);
+		$profile = $this->recurring->createFromDocument(self::USER, $this->companyId, $source->getId(), ['frequency' => 'monthly', 'startDate' => '2027-01-01', 'mode' => 'finalize']);
+		$this->recurring->runDue(new DateTimeImmutable('2027-01-01'), $this->companyId);
+		self::assertMatchesRegularExpression('/^Missing data: buyer\.street(, buyer\.[a-z_]+)+$/', (string)$this->recurring->get(self::USER, $this->companyId, $profile['id'])['lastError']);
+	}
+
 	public function testChangingTheScheduleRestartsAtTheNewStart(): void {
 		$profile = $this->schedule(['frequency' => 'monthly', 'startDate' => '2027-01-01']);
 		$this->recurring->runDue(new DateTimeImmutable('2027-01-01'), $this->companyId);
