@@ -30,7 +30,7 @@
 				:text="message.text" />
 			<form @submit.prevent="save">
 				<fieldset :disabled="!canEdit || saving">
-					<EntityForm v-model="form" :fields="fields" :errors="errors" />
+					<EntityForm v-model="form" :fields="shownFields" :errors="errors" />
 				</fieldset>
 				<NcNoteCard v-if="taxChange" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
 				<div class="company-settings__actions">
@@ -105,6 +105,7 @@ const tabs = [
 
 const fields = companyFields()
 const form = ref({})
+const shownFields = computed(() => fields.filter((field) => !field.when || field.when(form.value)))
 /** The data the form started with */
 let stored = {}
 const errors = ref({})

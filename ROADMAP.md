@@ -34,7 +34,7 @@
 - [x] REST endpoint and UI button for export/download
 - [x] Mustang validation (veraPDF, EN 16931 and XRechnung Schematron) of the generated samples in CI
 - [x] KoSIT validator in CI in addition (official XRechnung validator configuration, all XML samples accepted)
-- [x] Small business schemes AT (§ 6 Abs. 1 Z 27 UStG) and DE (§ 19 UStG): note on the invoice, turnover display, finalization blocked when an invoice would cross the limit
+- [x] Small business schemes AT (§ 6 Abs. 1 Z 27 UStG) and DE (§ 19 UStG): note on the invoice, turnover display, finalization blocked when an invoice would cross the limit or last year's turnover was above it
 - [x] Sending by e-mail (archived files, editable text, audit entry)
 - [x] Recurring invoices (template + schedule, background job, draft / finalize / send, text placeholders)
 - [x] Payments per invoice (manual entry; credit notes settle the corrected invoice), payment status
@@ -152,7 +152,7 @@
 - AT: invoices without service date: may the date of supply be implied as the invoice date (§ 11 Abs. 1 Z 4 UStG)? Currently no `Delivery` element is exported.
 - AT: 0 % rate for photovoltaic systems (2024/2025) not modelled; verify whether still relevant for invoices issued now.
 - DE: retention for invoices was shortened to 8 years by BEG IV; Faktura keeps 10 years as the safe default. To be confirmed.
-- Small business limits: AT EUR 55,000 gross with 10 % tolerance (EUR 60,500) in the current year, DE previous year EUR 25,000 / current year EUR 100,000 (both since 2025). Sources differ on whether the AT tolerance ends the exemption at year end or only the following year. Turnover is taken from Faktura's invoices by issue date (no cash basis, no turnover from elsewhere, no founding-year rule for DE). To be reviewed.
+- Small business limits: AT EUR 55,000 gross with 10 % tolerance (EUR 60,500) until the end of the year (UStR 2000 Rz 996), counted by the date of supply (Rz 995). DE previous year EUR 25,000 / current year EUR 100,000, in the founding year EUR 25,000, counted when received (UStAE 19.1, 19.2). Faktura does not know turnover from elsewhere and does not recognize what does not count (sale of assets, services taxable abroad, some exempt turnover), so the user can overrule a block. DE: an open invoice that is paid after the limit of EUR 100,000 was crossed becomes taxable as well (UStAE 19.7 Abs. 1); Faktura does not point that out yet.
 - Wording of the small business notes (AT/DE) is common practice, not verbatim law; to be reviewed.
 - E-invoice for small businesses without VAT ID: EN 16931 (BR-CO-26) needs a seller identifier, so the tax number is also written as BT-29. Accepted by the validators; confirm that recipients handle it.
 - Buyer VAT ID is printed whenever stored. AT requires it on invoices above EUR 10,000 gross (§ 11 Abs. 1 Z 2 UStG); checked before finalization when Austrian VAT is charged to a business customer. Not checked: invoices in other currencies; whether "business" customers without UID (e.g. associations) are exempt.

@@ -68,6 +68,13 @@ export function companyFields() {
 		{ key: 'registerCourt', label: t('faktura', 'Register court') },
 		{ key: 'smallBusiness', label: t('faktura', 'Small business (no VAT charged)'), type: 'switch' },
 		{
+			key: 'businessStart',
+			label: t('faktura', 'Start of the business'),
+			type: 'date',
+			helper: t('faktura', 'In the year a business starts, EUR 25,000 is the limit at once instead of EUR 100,000. Leave empty if it started earlier'),
+			when: (form) => !!form.smallBusiness && form.countryCode === 'DE',
+		},
+		{
 			key: 'showVatReturn',
 			label: t('faktura', 'Show advance VAT return for small businesses'),
 			type: 'switch',

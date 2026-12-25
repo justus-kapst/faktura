@@ -19,17 +19,26 @@ export function smallBusinessText(s) {
 		return ''
 	}
 	const amounts = {
+		previous: s.year - 1,
+		previousTurnover: formatDecimal(centsToDecimal(s.previousTurnover)),
 		year: s.year,
 		next: s.year + 1,
 		turnover: formatDecimal(centsToDecimal(s.turnover)),
 		limit: formatDecimal(centsToDecimal(s.limit)),
 		previousLimit: formatDecimal(centsToDecimal(s.previousLimit)),
 	}
+	if (s.exceeded === 'previous') {
+		return t('faktura', 'The turnover of {previous} was {previousTurnover} EUR, above the small business limit of {previousLimit} EUR. So VAT has to be charged since 1 January {year}: turn off "Small business" in the company settings. Finalize invoices for supplies made in {previous} first, they stay without VAT.', amounts)
+	}
 	if (s.level === 'exceeded') {
-		return t('faktura', 'Turnover {year}: {turnover} EUR. The small business limit is exceeded (this or last year). Sales have to be charged with VAT: please check with your tax advisor and turn off "Small business".', amounts)
+		return t('faktura', 'Turnover {year}: {turnover} EUR. The small business limit of {limit} EUR is exceeded, so VAT has to be charged from the sale that crossed it: turn off "Small business" in the company settings.', amounts)
 	}
 	if (s.endsNextYear) {
-		return t('faktura', 'Small business turnover {year}: {turnover} of {limit} EUR. It is above {previousLimit} EUR, so VAT has to be charged from 1 January {next}.', amounts)
+		return s.countsWhenPaid
+			? t('faktura', 'Small business turnover received in {year}: {turnover} of {limit} EUR. It is above {previousLimit} EUR, so VAT has to be charged from 1 January {next}.', amounts)
+			: t('faktura', 'Small business turnover {year}: {turnover} of {limit} EUR. It is above {previousLimit} EUR, so VAT has to be charged from 1 January {next}.', amounts)
 	}
-	return t('faktura', 'Small business turnover {year}: {turnover} of {limit} EUR (as recorded in Faktura).', amounts)
+	return s.countsWhenPaid
+		? t('faktura', 'Small business turnover received in {year}: {turnover} of {limit} EUR (as recorded in Faktura).', amounts)
+		: t('faktura', 'Small business turnover {year}: {turnover} of {limit} EUR (as recorded in Faktura).', amounts)
 }

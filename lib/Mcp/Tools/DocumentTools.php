@@ -168,7 +168,7 @@ class DocumentTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->vatReturns->report($u, $a->companyId(), $a->int('year'), $a->string('period')),
 				readOnly: true, idempotent: true),
 			new Tool('get_small_business_status', 'read', 'Get small business status',
-				'Turnover against the small business (Kleinunternehmer) limits; null for companies charging VAT.',
+				'Turnover against the small business (Kleinunternehmer) limits, in cents; null for companies charging VAT. Germany counts what was received in the year (countsWhenPaid), Austria what was supplied. exceeded: "previous" (last year was above previousLimit, so VAT is due since 1 January), "current" or null.',
 				Schema::company(),
 				fn (Args $a, string $u) => ['status' => $this->smallBusiness->status($u, $a->companyId())],
 				readOnly: true, idempotent: true),
