@@ -80,8 +80,9 @@ reversal takes back the payment on its date and the expense on the same day,
 or on the receipt date if that is later.
 
 The open item of a
-payment is linked through the invoice number (DATEV Belegfeld 1, RZL OP
-number = digits of the invoice number).
+payment is linked through the document number (DATEV Belegfeld 1, RZL OP
+number = digits of the invoice number; for credit notes 16 digits starting
+with 9, because invoices and credit notes often have the same digits).
 
 ## Accounts
 
@@ -126,7 +127,8 @@ change the settings.
 - VAT keys: rate with USt-Code 2 (output) or 1 (input); 01 export, 02
   intra-community supply, 03 EU services; special codes 14 (domestic reverse
   charge), 22 (small business), 13 (exempt); 99 clears the open item on
-  payments. Belegkreise AR (invoices), ER (expenses), BA (payments).
+  payments and cash discounts (a discount keeps the special code of its invoice
+  if there is one). The discount comes before the payment of the same day. Belegkreise AR (invoices), ER (expenses), BA (payments).
 - Services to businesses outside the EU have no VAT key: which one RZL expects
   is open.
 - Input tax at a rate that does not exist in Austria is reported as a warning

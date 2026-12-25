@@ -164,7 +164,7 @@ final class ReportsAgreementTest extends TestCase {
 		}
 		$s = $this->summary();
 		self::assertSame([11543, 1843, 1], [$s['income']['gross'], $s['income']['tax'], $s['income']['count']]);
-		self::assertSame([['119,00', 'S', '10000', '8400', ''], ['115,43', 'S', '1200', '10000', ''], ['3,57', 'H', '10000', '8400', '']], $this->export());
+		self::assertSame([['119,00', 'S', '10000', '8400', ''], ['3,57', 'H', '10000', '8400', ''], ['115,43', 'S', '1200', '10000', '']], $this->export());
 
 		// Without the payment there is no discount either
 		$payments->delete(self::USER, $this->companyId, (int)$payment->getId());

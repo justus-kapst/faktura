@@ -164,6 +164,33 @@ final class AccountingWritersTest extends TestCase {
 		}
 	}
 
+	/** Manual, example 12: special code 99 on the discount, unless the invoice has one of its own */
+	public function testRzlDiscountClearsTheOpenItem(): void {
+		$rows = static fn (Booking ...$b): array => array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", trim((new RzlWriter())->write($b))));
+		$simple = $rows(self::revenue('discount', 'RE-2026-0003', 4000, 800, 20));
+		$this->assertSame([['20', '2', '99'], ['20', '2', '99']], array_map(static fn (array $l): array => array_slice($l, 16, 3), $simple));
+		$this->assertSame(['20260003', '20260003'], array_column($simple, 2));
+		$this->assertSame(['40,00', '0,00', '-8,00'], array_slice($simple[1], 6, 3));
+
+		$split = $rows(self::revenue('discount', 'RE-2026-0004', 1000, 200, 20), self::revenue('discount', 'RE-2026-0004', 500, 50, 10, 'standard', '4010'));
+		$this->assertSame([['0', '0', '99', '4'], ['20', '2', '99', '3'], ['10', '2', '99', '3']], array_map(static fn (array $l): array => array_slice($l, 16, 4), $split));
+
+		$this->assertSame(['01', '2', '14'], array_slice($rows(self::revenue('discount', 'RE-2026-0005', 1000, 0, 0, 'rc_domestic'))[0], 16, 3));
+		$this->assertSame(['', '', '99'], array_slice($rows(self::revenue('discount', 'RE-2026-0006', 1000, 0, 0, 'not_taxable'))[0], 16, 3));
+	}
+
+	/** RE-2026-0001 and RK-2026-0001 have the same digits */
+	public function testRzlCreditNoteHasAnOpenItemOfItsOwn(): void {
+		$payment = static fn (string $number, bool $creditNote): Booking => new Booking('payment', '2026-03-20', $number, '2800', '20000', !$creditNote, 1200, 1200, 0, 0,
+			Booking::NO_TAX, 'standard', 'Kunde', creditNote: $creditNote);
+		$out = (new RzlWriter())->write([
+			self::revenue('invoice', 'RE-2026-0001', 1000, 200, 20), self::revenue('credit_note', 'RK-2026-0001', 1000, 200, 20),
+			$payment('RE-2026-0001', false), $payment('RK-2026-0001', true),
+		]);
+		$op = array_column(array_map(static fn (string $l): array => explode(';', $l), explode("\r\n", trim($out))), 2);
+		$this->assertSame(['20260001', '20260001', '9000000020260001', '9000000020260001', '0', '20260001', '0', '9000000020260001'], $op);
+	}
+
 	public function testSettingsValidationAndStoredValues(): void {
 		$settings = AccountingSettings::validate('AT', ['chart' => 'EKR', 'accounts' => ['bank' => ' 2810 ']]);
 		$this->assertSame('2810', $settings['accounts']['bank']);

@@ -118,6 +118,32 @@ final class AccountingExportServiceTest extends TestCase {
 		$this->assertSame('99', $byKind['BA'][1][18]);
 	}
 
+	/** RZL clears an invoice only when the discount comes before the payment, both with special code 99 */
+	public function testRzlOpenItemsOfDiscountAndCreditNote(): void {
+		$this->setUpCompany('AT');
+		$documents = Server::get(DocumentService::class);
+		$payments = Server::get(PaymentService::class);
+		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Skonto GmbH', 'countryCode' => 'AT', 'street' => 'Ring 6', 'city' => 'Linz', 'postalCode' => '4020'])->getId();
+		$finalize = fn (string $type, array $more = []) => $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => $type, 'customerId' => $customer,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard']],
+		] + $more)->getId());
+		$invoice = $finalize('invoice', ['discountPercent' => '2', 'discountDays' => 14]);
+		$payments->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => '1176', 'paidOn' => $this->today, 'withDiscount' => true]);
+		$credit = $finalize('credit_note', ['referencedDocumentId' => $invoice->getId()]);
+		$payments->add(self::USER, $this->companyId, $credit->getId(), ['amount' => '1200', 'paidOn' => $this->today]);
+
+		$rows = self::rows(Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), 'year')['content']);
+		$of = static fn (string $number): array => array_values(array_filter($rows, static fn (array $r): bool => $r[14] === $number && $r[0] === '20000'));
+		$paid = $of($invoice->getNumber());
+		$this->assertSame([['1200,00', '0,00', '0'], ['0,00', '24,00', '99'], ['0,00', '1176,00', '99']], array_map(static fn (array $r): array => [$r[6], $r[7], $r[18]], $paid));
+		$this->assertCount(1, array_unique(array_column($paid, 2)));
+		$refunded = $of($credit->getNumber());
+		$this->assertSame([['0,00', '1200,00'], ['1200,00', '0,00']], array_map(static fn (array $r): array => [$r[6], $r[7]], $refunded));
+		$this->assertCount(1, array_unique(array_column($refunded, 2)));
+		$this->assertMatchesRegularExpression('/^9\d{15}$/', $refunded[0][2]);
+	}
+
 	public function testGermanyDatev(): void {
 		$this->setUpCompany('DE');
 		$service = Server::get(AccountingExportService::class);

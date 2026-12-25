@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 - VAT return, Germany: down payments for supplies (field 41) and services (field 21) to businesses in other EU countries are reported in full with the final invoice, as the guide to the UStVA 2026 asks for. Before, they were reported with the down payment invoice, which was too early. The same now applies to exports (field 43), which counted when paid.
+- RZL export: a cash discount comes before the payment and has the special code 99, as RZL needs it to clear the invoice. Before, the invoice stayed open in RZL.
+- RZL export: credit notes and their refunds have an open item number of their own (16 digits, starting with 9). Before, the credit note RK-2026-0001 had the same number as the invoice RE-2026-0001. If a credit note was exported before the update and is refunded afterwards, the tax advisor has to match the two by hand.
 
 ## [0.12.0] - 2026-12-25
 

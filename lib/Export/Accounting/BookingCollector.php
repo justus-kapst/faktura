@@ -297,7 +297,7 @@ class BookingCollector {
 				// Return debits and reversed cash payments are negative: money out again
 				debit: ($p['type'] !== 'credit_note') === ($p['amount'] > 0), amount: abs($p['amount']), net: abs($p['amount']), tax: 0, rateE6: 0,
 				taxType: Booking::NO_TAX, vatCase: 'standard', text: (string)($p['customer']['name'] ?? ''),
-				reference: $p['number'],
+				reference: $p['number'], creditNote: $p['type'] === 'credit_note',
 			);
 		}
 
@@ -361,7 +361,8 @@ class BookingCollector {
 		return is_string($value) && $value !== '' ? strtoupper((string)preg_replace('/\s+/', '', $value)) : null;
 	}
 
+	/** A cash discount comes before its payment: RZL only clears the invoice in this order. */
 	private static function order(string $kind): int {
-		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'payment' => 4, 'discount' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
+		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'discount' => 4, 'payment' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
 	}
 }

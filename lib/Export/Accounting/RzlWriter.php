@@ -70,15 +70,16 @@ final class RzlWriter {
 		$sign = static fn (Booking $b): int => $b->debit === $credit ? -1 : 1;
 		$gross = array_sum(array_map(static fn (Booking $b): int => $sign($b) * $b->amount, $group));
 		$split = count($group) > 1;
-		$op = self::opNumber($first->number);
+		$op = self::opNumber($first->number, $first->kind === 'credit_note');
 		$lines = [];
 
-		$keys = array_map(fn (Booking $b) => self::revenueKeys($b), $group);
+		$discount = $first->kind === 'discount';
+		$keys = array_map(static fn (Booking $b): array => $discount ? self::discountKeys($b) : self::revenueKeys($b), $group);
 		$sameKeys = count(array_unique(array_map('serialize', $keys))) === 1;
 		$debtor = self::line(
 			account: $first->account, contra: $split ? '0' : $first->contraAccount, op: $op, date: $first->date,
 			valuta: $first->dueDate, debit: $credit ? 0 : $gross, credit: $credit ? $gross : 0, tax: 0,
-			circle: 'AR', number: $first->number, keys: $split && !$sameKeys ? ['0', '0', '0'] : $keys[0],
+			circle: 'AR', number: $first->number, keys: $split && !$sameKeys ? ['0', '0', $discount ? '99' : '0'] : $keys[0],
 			type: $split ? '4' : '1', text: $first->text, text2: $first->number, vatId: $first->vatId,
 		);
 		$lines[] = $debtor;
@@ -114,7 +115,7 @@ final class RzlWriter {
 
 	/** @return list<list<string>> bank / cash against debtor or creditor, open item cleared via special code 99 */
 	private function payment(Booking $b): array {
-		$op = self::opNumber($b->number);
+		$op = self::opNumber($b->number, $b->creditNote);
 		$keys = ['', '', '99'];
 		return [
 			self::line(
@@ -169,14 +170,33 @@ final class RzlWriter {
 		};
 	}
 
+	/**
+	 * A cash discount clears the open item with special code 99, like the
+	 * payment. A special code of the invoice stays (manual, example 12).
+	 *
+	 * @return array{0: string, 1: string, 2: string}
+	 */
+	private static function discountKeys(Booking $b): array {
+		[$key, $code, $special] = self::revenueKeys($b);
+		return [$key, $code, in_array($special, ['', '0'], true) ? '99' : $special];
+	}
+
 	private static function rateKey(int $rateE6): string {
 		$rate = ScaledDecimal::toString($rateE6);
 		return str_contains($rate, '.') ? str_replace('.', '', $rate) : $rate;
 	}
 
-	/** OP-Nummer: numeric, at most 16 digits; taken from the document number. */
-	private static function opNumber(string $number): string {
+	/**
+	 * OP-Nummer: numeric, at most 16 digits; taken from the document number.
+	 * Credit notes have a number range of their own, often with the same
+	 * digits as an invoice (RE-2026-0001, RK-2026-0001): theirs always has 16
+	 * digits and starts with 9.
+	 */
+	private static function opNumber(string $number, bool $creditNote = false): string {
 		$digits = ltrim((string)preg_replace('/\D/', '', $number), '0');
+		if ($creditNote) {
+			return '9' . str_pad(substr($digits, -15), 15, '0', STR_PAD_LEFT);
+		}
 		return $digits !== '' ? substr($digits, -16) : '0';
 	}
 
