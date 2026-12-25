@@ -43,6 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked. So do `update_document_draft`, `update_expense`, `delete_draft` and `delete_expense`, so changes made by a person in the meantime are not overwritten or deleted.
 
 ### Fixed
+- Expenses: a click anywhere on the row opens the expense, as in the other lists. Before, only the number did.
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
 - Austria: declining-balance depreciation is reported in KZ 9134 instead of KZ 9130.
 - Asset register: assets bought during the year showed their cost as book value on 1 January.

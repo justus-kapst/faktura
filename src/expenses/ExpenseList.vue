@@ -92,9 +92,13 @@
 					</tr>
 				</thead>
 				<tbody>
-					<tr v-for="row in visible" :key="row.id" :class="{ 'expense-list__reversed': reversed.has(row.id) }">
+					<tr
+						v-for="row in visible"
+						:key="row.id"
+						:class="{ 'expense-list__reversed': reversed.has(row.id) }"
+						@click="$emit('open', row.id)">
 						<td>
-							<a href="#" @click.prevent="$emit('open', row.id)">{{ row.number ?? expenseStatusLabel(row.status) }}</a>
+							<a :href="'#/expenses/' + row.id" @click.prevent>{{ row.number ?? expenseStatusLabel(row.status) }}</a>
 							<span v-if="row.reversesId" class="badge">{{ t('faktura', 'Reversal') }}</span>
 							<span v-else-if="reversed.has(row.id)" class="badge">{{ t('faktura', 'Reversed') }}</span>
 							<span v-if="row.status === 'draft' && row.fixedCostId && !row.fileId" class="badge badge--warning">{{ t('faktura', 'Receipt missing') }}</span>
@@ -376,6 +380,14 @@ onMounted(load)
 .expense-list__table td {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
+}
+
+.expense-list__table tbody tr {
+	cursor: pointer;
+}
+
+.expense-list__table tbody tr:hover {
+	background-color: var(--color-background-hover);
 }
 
 .expense-list__table tfoot td {
