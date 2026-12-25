@@ -206,7 +206,7 @@ export function daysBetween(from, to) {
  *
  * @param {object} row document from the list API
  * @param {string} today "YYYY-MM-DD"
- * @return {{ key: string, label: string }} key is draft|open|overdue|partial|paid|overpaid|sent|expired|accepted|rejected|final
+ * @return {{ key: string, label: string }} key is draft|open|overdue|partial|paid|overpaid|written_off|sent|expired|accepted|rejected|final
  */
 export function listStatus(row, today) {
 	if (row.status === 'draft') {
@@ -223,6 +223,9 @@ export function listStatus(row, today) {
 	}
 	if (isOverpaid(row)) {
 		return { key: 'overpaid', label: t('faktura', 'Overpaid') }
+	}
+	if (row.paymentStatus === 'paid' && row.writtenOff > 0) {
+		return { key: 'written_off', label: t('faktura', 'Written off') }
 	}
 	if (row.paymentStatus === 'paid') {
 		return { key: 'paid', label: t('faktura', 'Paid') }

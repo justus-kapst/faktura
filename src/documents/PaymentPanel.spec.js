@@ -10,7 +10,7 @@ import { confirmAction } from '../confirm.js'
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		payments: { list: vi.fn(), create: vi.fn(), charges: vi.fn(), keepOverpaid: vi.fn(), setOff: vi.fn() },
+		payments: { list: vi.fn(), create: vi.fn(), charges: vi.fn(), keepOverpaid: vi.fn(), setOff: vi.fn(), writeOff: vi.fn() },
 		dunning: { history: vi.fn(async () => []) },
 		bank: { accounts: vi.fn(async () => []) },
 	},
@@ -125,6 +125,33 @@ describe('PaymentPanel', () => {
 		expect(wrapper.text()).toContain('You keep this amount')
 		await button().trigger('click')
 		expect(api.payments.keepOverpaid).toHaveBeenLastCalledWith(1, 7, false)
+	})
+
+	it('writes an uncollectible invoice off, and records what is paid after all', async () => {
+		const wrapper = await open(state(11900))
+		await wrapper.find('.payments__write-off').trigger('click')
+		const dialog = wrapper.findComponent('confirm-dialog-stub')
+		expect(dialog.attributes('name')).toContain('uncollectible')
+		wrapper.vm.writingOff.reason = 'Insolvency'
+		const written = { ...state(0, 11900), writtenOff: 11900 }
+		written.payments = [{ id: 1, amount: 11900, paidOn: '2026-12-01', method: 'write_off', reference: 'Insolvency' }]
+		api.payments.writeOff.mockResolvedValue(written)
+		wrapper.vm.writeOff()
+		await flushPromises()
+		expect(api.payments.writeOff).toHaveBeenCalledWith(1, 7, expect.objectContaining({ amount: '119.00', reason: 'Insolvency' }))
+		expect(wrapper.find('.badge').text()).toBe('Written off')
+		expect(wrapper.find('.payments__write-off').exists()).toBe(false)
+		expect(wrapper.find('form').exists()).toBe(false)
+
+		// Without a question, as it is not more than the customer owes
+		api.payments.list.mockResolvedValue(written)
+		await wrapper.find('.payments__actions nc-button-stub').trigger('click')
+		api.payments.create.mockResolvedValue(state(0, 11900))
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(confirmAction).not.toHaveBeenCalled()
+		expect(api.payments.create).toHaveBeenCalledOnce()
+		expect(wrapper.find('.badge').text()).toBe('Paid')
 	})
 
 	it('shows reminder fees apart from what was paid too much', async () => {

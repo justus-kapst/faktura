@@ -75,8 +75,20 @@ class PaymentTools implements ToolProvider {
 					$this->payments->offset($u, $companyId, $a->int('id'), $a->input());
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}),
+			new Tool('write_off_invoice', 'payments', 'Write off invoice',
+				'Writes off what is still open on an invoice because it is uncollectible (insolvency of the customer, failed enforcement, or no payment to be expected for the foreseeable future). A late payment, a mere doubt or an instalment agreement is not enough, and the tax office can ask for proof. With VAT by invoice date turnover and VAT go down on that day, with cash-basis VAT and for small businesses nothing changes. The invoice is then settled ("writtenOff" in list_payments, paymentStatus "paid") and no longer reminded. If the customer pays after all, use record_payment: turnover and VAT come back with the payment. To undo it, delete the entry with the method "write_off" using delete_payment. Ask the user first.',
+				Schema::company($document + [
+					'writtenOffOn' => Schema::date('Day on which the invoice became uncollectible, e.g. the opening of insolvency proceedings; not in the future'),
+					'reason' => Schema::string('Why it will not be paid'),
+					'amount' => Schema::decimal('Amount in the document currency. Leave out to write off all that is open.'),
+				], ['id', 'writtenOffOn', 'reason']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->payments->writeOff($u, $companyId, $a->int('id'), $a->input());
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}),
 			new Tool('delete_payment', 'payments', 'Delete payment',
-				'Deletes a recorded payment. A set-off is deleted on both invoices. Cash payments that are in the cash book cannot be deleted; use reverse_payment.',
+				'Deletes a recorded payment, or undoes a write-off. A set-off is deleted on both invoices. Cash payments that are in the cash book cannot be deleted; use reverse_payment.',
 				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)')], ['id', 'paymentId']),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();

@@ -33,7 +33,7 @@ All tables are prefixed `faktura_`.
 | `articles` | Name, unit (UN/ECE Rec 20), unit price (`_e6`), VAT rate key |
 | `vehicles` | Licence plate (once per company), name; expense lines keep a copy of the plate |
 | `number_ranges` | Per document type and year: pattern (e.g. `RE-{YYYY}-{NNNN}`), first and next value. The first value of invoices, corrections and expenses can be set only until a number was assigned |
-| `documents` | Quotes, order confirmations, delivery notes, invoices and correction documents (`type`), `source_document_id` (made from), `prepayment` (down payment invoice), cash discount, status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
+| `documents` | Quotes, order confirmations, delivery notes, invoices and correction documents (`type`), `source_document_id` (made from), `prepayment` (down payment invoice), cash discount, `written_off` (uncollectible), status, number, customer and company snapshots (JSON) frozen at finalization, totals in cents, `referenced_document_id`, `content_hash`, file ids of PDF and XML |
 | `document_lines` | Position, quantity, unit, unit price, discount, VAT category and rate (all `_e6`), net amount in cents |
 | `document_taxes` | VAT breakdown per category and rate |
 | `audit_log` | Who, when, what, payload, hash of the previous entry |
@@ -227,6 +227,19 @@ scoped libraries and validating it with Mustang.
   the bank matching. A refund is a negative payment on the invoice.
   `documents.overpaid_kept` is what the user keeps: up to it, lists and overview
   no longer mark the invoice. The figures do not change.
+- Uncollectible invoices (`PaymentService::writeOff()`): what is still open is
+  written off with a payment entry of the method `write_off`, with day and
+  reason. Like a cash discount it is no money: where the VAT goes by the
+  invoice, turnover and VAT go down on that day (AT § 16 Abs. 3 Z 1, DE § 17
+  Abs. 2 Nr. 1 UStG); with cash-basis VAT and for small businesses nothing
+  changes. If the customer pays after all, a negative entry linked by
+  `discount_of` to the payment brings turnover and VAT back on the day of the
+  payment, and a returned payment takes them off again. The invoice counts as
+  paid, so it is neither reminded nor collected, but the bank view still
+  matches payments with it (`OpenItems::claim()`). `documents.written_off`
+  stores what is left of the loss. Down payment invoices cannot be written
+  off: their VAT is only due when they are paid. German forms have a field for
+  the reduced tax base in addition (`writeOffField`: Kz 50, yearly Kz 650).
 - Set-off (`PaymentService::offset()`): a surplus settles another open invoice
   of the same customer with two payments of the method `offset` on the same day,
   negative on the overpaid invoice and positive on the other one, linked by

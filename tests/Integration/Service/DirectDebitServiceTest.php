@@ -592,6 +592,31 @@ final class DirectDebitServiceTest extends TestCase {
 		self::assertSame('paid', $this->reload($a)->getPaymentStatus());
 	}
 
+	/** Written off, collected after all and returned: the loss is back, and nothing in a pending file is written off. */
+	public function testWrittenOffInvoice(): void {
+		$payments = Server::get(PaymentService::class);
+		$input = ['writtenOffOn' => self::date('+0 days'), 'reason' => 'Insolvenz'];
+		$this->mandate();
+		$a = $this->invoice('100');
+		$run = $this->debits->create(self::USER, $this->companyId, ['documentIds' => [$a->getId()], 'collectionDate' => self::businessDay(3)]);
+		try {
+			$payments->writeOff(self::USER, $this->companyId, (int)$a->getId(), $input);
+			self::fail('The file may still bring the money');
+		} catch (FinalizationException $e) {
+			self::assertStringContainsString('direct debit', $e->getMessage());
+		}
+		$this->debits->cancel(self::USER, $this->companyId, $run['id']);
+		$payments->writeOff(self::USER, $this->companyId, (int)$a->getId(), $input);
+		self::assertSame([], $this->debits->candidates(self::USER, $this->companyId, self::businessDay(3))['items']);
+
+		// Transferred and returned by the bank
+		$paid = $payments->add(self::USER, $this->companyId, (int)$a->getId(), ['amount' => '50', 'paidOn' => self::date('+0 days')]);
+		self::assertSame(7000, $this->reload($a)->getWrittenOff());
+		$payments->record($this->companyId, (int)$a->getId(), -5000, self::date('+0 days'), 'transfer', 'SEPA return MD06', null, self::USER);
+		self::assertSame([12000, 'paid', 0], [$this->reload($a)->getWrittenOff(), $this->reload($a)->getPaymentStatus(), $this->reload($a)->getOverpaid()]);
+		self::assertNotNull($paid->getId());
+	}
+
 	public function testBookAsPaidLeavesReturnedInvoicesOpen(): void {
 		$this->mandate();
 		$first = $this->invoice('10');

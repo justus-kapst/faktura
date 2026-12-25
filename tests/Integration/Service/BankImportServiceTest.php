@@ -291,6 +291,23 @@ final class BankImportServiceTest extends TestCase {
 		$this->bank->confirm(self::USER, $this->companyId, $booked[-7000]['id'], [['documentId' => $this->invoice('100')->getId(), 'amount' => '70']]);
 	}
 
+	/** The customer pays after all: the transfer is booked by itself and brings the loss back. */
+	public function testPaymentOfAWrittenOffInvoice(): void {
+		$a = $this->invoice('100');
+		$payments = Server::get(PaymentService::class);
+		$payments->writeOff(self::USER, $this->companyId, (int)$a->getId(), ['writtenOffOn' => substr((string)$a->getIssueDate(), 0, 10), 'reason' => 'Insolvenz']);
+		self::assertSame([[$a->getId(), 12000, 12000]], array_map(static fn (array $d): array => [$d['id'], $d['openAmount'], $d['writtenOff']], $this->bank->openDocuments(self::USER, $this->companyId)));
+		self::assertSame(1, $this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('120.00', $a->getNumber(), 'W1')))['import']->getBookedCount());
+		self::assertSame([0, 0, 'paid', 12000], [$this->reload($a)->getWrittenOff(), $this->reload($a)->getOverpaid(), $this->reload($a)->getPaymentStatus(), $this->reload($a)->getPaidTotal()]);
+		// Paid once more: that is too much
+		$this->bank->import(self::USER, $this->companyId, 'b.xml', self::camt(self::entry('119.00', $a->getNumber(), 'W2')));
+		self::assertCount(1, $this->bank->entries(self::USER, $this->companyId, 'open'));
+
+		$booked = $this->bank->entries(self::USER, $this->companyId, 'booked');
+		$this->bank->reopen(self::USER, $this->companyId, $booked[0]['id']);
+		self::assertSame([12000, 'paid'], [$this->reload($a)->getWrittenOff(), $this->reload($a)->getPaymentStatus()]);
+	}
+
 	public function testConfirmValidatesAmountsAndDirection(): void {
 		$a = $this->invoice('100');
 		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('50.00', 'x', 'Z1', 'Fremd', 'AT483200000012345864')));

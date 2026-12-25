@@ -7,9 +7,13 @@
 	<section class="payments">
 		<div class="payments__header">
 			<h3>{{ t('faktura', 'Payments') }}</h3>
-			<span class="badge" :class="'badge--' + state.paymentStatus">{{ paymentStatusLabel(state.paymentStatus) }}</span>
+			<span v-if="writtenOff > 0 && state.openAmount === 0" class="badge">{{ t('faktura', 'Written off') }}</span>
+			<span v-else class="badge" :class="'badge--' + state.paymentStatus">{{ paymentStatusLabel(state.paymentStatus) }}</span>
 			<span class="payments__open">
 				{{ t('faktura', 'Open: {amount}', { amount: formatMoney(state.openAmount, document.currency) }) }}
+			</span>
+			<span v-if="writtenOff > 0" class="payments__open">
+				{{ t('faktura', 'Written off: {amount}', { amount: formatMoney(writtenOff, document.currency) }) }}
 			</span>
 			<span v-if="excess > 0" :class="kept ? 'payments__open' : 'payments__excess'">
 				{{ t('faktura', 'Paid too much: {amount}', { amount: formatMoney(excess, document.currency) }) }}
@@ -24,7 +28,7 @@
 				<tr v-for="p in state.payments" :key="p.id">
 					<td>{{ formatDate(p.paidOn) }}</td>
 					<td>
-						{{ (isRefund(p) ? t('faktura', 'Paid back') + ' · ' : '') + paymentMethodLabel(p.method) }}
+						{{ (isRefund(p) ? t('faktura', 'Paid back') + ' · ' : '') + (p.method === 'write_off' && p.amount < 0 ? t('faktura', 'Written off, but paid after all') : paymentMethodLabel(p.method)) }}
 						<span v-if="accounts.length > 1 && accountName(p.bankAccountId)" class="payments__account">· {{ accountName(p.bankAccountId) }}</span>
 					</td>
 					<td>{{ referenceText(p) }}<span v-if="isReversed(p)" class="payments__account"> {{ t('faktura', 'Reversed') }}</span></td>
@@ -40,9 +44,9 @@
 							{{ t('faktura', 'Reverse') }}
 						</NcButton>
 						<NcButton
-							v-else-if="!isViewer && !inCashBook(p) && p.method !== 'discount'"
+							v-else-if="!isViewer && !inCashBook(p) && p.method !== 'discount' && !(p.method === 'write_off' && p.discountOf)"
 							variant="tertiary"
-							:aria-label="t('faktura', 'Delete payment')"
+							:aria-label="p.method === 'write_off' ? t('faktura', 'Undo write-off') : t('faktura', 'Delete payment')"
 							:disabled="busy"
 							@click="remove(p)">
 							×
@@ -92,7 +96,18 @@
 				</NcButton>
 			</div>
 		</template>
-		<form v-if="!isViewer && (state.openAmount > 0 || refunding)" class="payments__form" @submit.prevent="add">
+		<template v-if="writtenOff > 0">
+			<p class="payments__hint">
+				{{ t('faktura', 'If the customer pays after all, record the payment here, or assign it in the bank view.') }}
+				{{ vatFollowsInvoice ? t('faktura', 'Turnover and VAT then come back in the month of the payment.') : '' }}
+			</p>
+			<div v-if="!isViewer && state.openAmount === 0 && !paying && !refunding" class="payments__actions">
+				<NcButton :disabled="busy" @click="startPaying">
+					{{ t('faktura', 'Customer has paid after all') }}
+				</NcButton>
+			</div>
+		</template>
+		<form v-if="!isViewer && (state.openAmount > 0 || refunding || paying)" class="payments__form" @submit.prevent="add">
 			<AmountField
 				v-model="form.amount"
 				:currency="document.currency"
@@ -135,10 +150,10 @@
 				{{ document.type === 'credit_note' || refunding ? t('faktura', 'Record refund') : t('faktura', 'Record payment') }}
 			</NcButton>
 			<NcButton
-				v-if="refunding"
+				v-if="refunding || paying"
 				variant="tertiary"
 				:disabled="busy"
-				@click="refunding = false">
+				@click="refunding = paying = false">
 				{{ t('faktura', 'Cancel') }}
 			</NcButton>
 		</form>
@@ -166,6 +181,14 @@
 			<NcButton v-if="!isViewer && overdue && state.openAmount > 0" :disabled="busy" @click="remind">
 				{{ reminders.length ? t('faktura', 'Create next reminder') : t('faktura', 'Create payment reminder') }}
 			</NcButton>
+			<NcButton
+				v-if="!isViewer && state.openAmount > 0 && !document.prepayment"
+				class="payments__write-off"
+				variant="tertiary"
+				:disabled="busy"
+				@click="startWriteOff">
+				{{ t('faktura', 'Write off as uncollectible') }}
+			</NcButton>
 		</template>
 
 		<ConfirmDialog
@@ -185,6 +208,39 @@
 				:label="t('faktura', 'Reason')"
 				:error="!!reversing.error"
 				:helperText="reversing.error ? t('faktura', reversing.error) : ''" />
+		</ConfirmDialog>
+		<ConfirmDialog
+			v-if="writingOff"
+			:name="t('faktura', 'Write off as uncollectible?')"
+			:input="[writingOff.amount, writingOff.reason]"
+			:busy="busy"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { writingOff = null } },
+				{ label: t('faktura', 'Write off'), variant: 'primary', disabled: busy, callback: () => { writeOff(); return false } },
+			]"
+			@update:open="(open) => { if (!open) writingOff = null }">
+			<p class="payments__explain">{{ t('faktura', 'Only if you can no longer expect the money: insolvency proceedings were opened, enforcement failed, or the customer cannot pay for the foreseeable future. A late payment or an instalment agreement is not enough. Keep the proof, the tax office may ask for it.') }}</p>
+			<AmountField
+				v-model="writingOff.amount"
+				:currency="document.currency"
+				:label="t('faktura', 'Amount')"
+				:error="writingOff.errors.amount ?? ''" />
+			<NcTextField
+				v-model="writingOff.writtenOffOn"
+				type="date"
+				:label="t('faktura', 'Uncollectible since')"
+				:error="!!writingOff.errors.writtenOffOn"
+				:helperText="writingOff.errors.writtenOffOn ? t('faktura', writingOff.errors.writtenOffOn) : ''" />
+			<NcTextField
+				v-model="writingOff.reason"
+				maxlength="255"
+				:label="t('faktura', 'Reason')"
+				:placeholder="t('faktura', 'e.g. insolvency opened, file number')"
+				:error="!!writingOff.errors.reason"
+				:helperText="writingOff.errors.reason ? t('faktura', writingOff.errors.reason) : ''" />
+			<p class="payments__hint payments__effect">
+				{{ writeOffEffect }}
+			</p>
 		</ConfirmDialog>
 		<ConfirmDialog
 			v-if="offsetting"
@@ -259,7 +315,7 @@ import { formatDate, localToday, paymentDateNotes } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
 import { inputDecimal } from '../format.js'
 import { amountCents, centsToDecimal, parseAmount } from '../money.js'
-import { isViewer } from '../store.js'
+import { currentCompany, isViewer } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -300,6 +356,19 @@ const charges = computed(() => state.value.overpaid?.charges ?? 0)
 const kept = computed(() => excess.value > 0 && (state.value.overpaidKept ?? 0) >= excess.value)
 /** The form records money paid back on an invoice */
 const refunding = ref(false)
+/** The form records money for an invoice that was written off */
+const paying = ref(false)
+const writtenOff = computed(() => state.value.writtenOff ?? 0)
+/** VAT was due with the invoice, so writing it off gives it back */
+const vatFollowsInvoice = computed(() => !currentCompany.value?.vatCashBasis && !currentCompany.value?.smallBusiness)
+/** open dialog for writing off: { amount, writtenOffOn, reason, errors } */
+const writingOff = ref(null)
+const writeOffEffect = computed(() => [
+	t('faktura', 'The invoice is then closed and no longer reminded.'),
+	vatFollowsInvoice.value
+		? t('faktura', 'Turnover and VAT go down in the month of this date.')
+		: t('faktura', 'Nothing changes for your taxes, because only paid invoices count.'),
+].join(' '))
 /** open dialog for the set-off: { target, paidOn, errors } */
 const offsetting = ref(null)
 const offsetTargets = computed(() => (state.value.offsetTargets ?? []).map((o) => ({
@@ -345,7 +414,7 @@ function apply(result, keepInput = false) {
 		emit('changed')
 	}
 	if (!keepInput) {
-		refunding.value = false
+		refunding.value = paying.value = false
 		form.value.withDiscount = false
 		form.value.amount = result.openAmount > 0 ? inputDecimal(centsToDecimal(result.openAmount)) : ''
 	}
@@ -398,9 +467,9 @@ async function add() {
 		fieldErrors.value = { amount: 'More than was paid too much' }
 		return
 	}
-	if (!refunding.value && cents > state.value.openAmount) {
+	if (!refunding.value && cents > state.value.openAmount + writtenOff.value) {
 		lines.unshift(t('faktura', 'This is {amount} too much. Record it only if that much money was really paid.', {
-			amount: formatMoney(cents - state.value.openAmount, props.document.currency),
+			amount: formatMoney(cents - state.value.openAmount - writtenOff.value, props.document.currency),
 		}, undefined, { escape: false }))
 	}
 	if (lines.length > 0 && !await confirmAction({
@@ -453,6 +522,45 @@ function startRefund() {
 	fieldErrors.value = {}
 	form.value.withDiscount = false
 	form.value.amount = inputDecimal(centsToDecimal(excess.value || charges.value))
+}
+
+/** Opens the form for what was written off */
+function startPaying() {
+	paying.value = true
+	fieldErrors.value = {}
+	form.value.amount = inputDecimal(centsToDecimal(writtenOff.value))
+}
+
+/** Asks since when and why the money cannot be expected any more */
+function startWriteOff() {
+	writingOff.value = { amount: inputDecimal(centsToDecimal(state.value.openAmount)), writtenOffOn: today(), reason: '', errors: {} }
+}
+
+async function writeOff() {
+	const open = writingOff.value
+	const amount = parseAmount(open.amount)
+	open.errors = {}
+	if (amount === null) {
+		open.errors = { amount: t('faktura', 'Invalid number') }
+		return
+	}
+	busy.value = true
+	try {
+		apply(await api.payments.writeOff(props.companyId, props.document.id, { amount, writtenOffOn: open.writtenOffOn, reason: open.reason }))
+		writingOff.value = null
+		showSuccess(t('faktura', 'Written off'))
+	} catch (e) {
+		if (hasFieldErrors(e)) {
+			open.errors = { ...e.fields, amount: e.fields.amount ? t('faktura', e.fields.amount) : '' }
+			return
+		}
+		writingOff.value = null
+		showError(errorText(e))
+		// Somebody else may have recorded a payment, or the answer was lost
+		load()
+	} finally {
+		busy.value = false
+	}
 }
 
 /** Opens the dialog with the oldest open invoice */
@@ -528,10 +636,14 @@ async function saveCharges() {
 
 /** @param {object} payment payment to delete */
 async function remove(payment) {
-	const discount = state.value.payments.filter((p) => p.discountOf === payment.id).reduce((sum, p) => sum + p.amount, 0)
-	const openAfter = Math.max(0, props.document.grossTotal - state.value.paidTotal + payment.amount + discount)
+	const undo = payment.method === 'write_off'
+	// Entries without money go with their payment. What a payment brought back goes with the write-off.
+	const linked = undo
+		? Math.min(0, writtenOff.value - payment.amount)
+		: state.value.payments.filter((p) => p.discountOf === payment.id).reduce((sum, p) => sum + p.amount, 0)
+	const openAfter = Math.max(0, props.document.grossTotal - state.value.paidTotal + payment.amount + linked)
 	if (!await confirmAction({
-		title: t('faktura', 'Delete payment?'),
+		title: undo ? t('faktura', 'Undo write-off?') : t('faktura', 'Delete payment?'),
 		subject: {
 			name: paymentMethodLabel(payment.method),
 			details: [formatDate(payment.paidOn), payment.reference].filter(Boolean).join(' · '),
@@ -543,7 +655,7 @@ async function remove(payment) {
 		}, undefined, { escape: false }), ...(payment.method === 'offset'
 			? [t('faktura', 'The set-off is undone on {number} as well.', { number: payment.reference }, undefined, { escape: false })]
 			: [])],
-		action: t('faktura', 'Delete payment'),
+		action: undo ? t('faktura', 'Undo write-off') : t('faktura', 'Delete payment'),
 		icon: mdiTrashCanOutline,
 		destructive: true,
 	})) {
@@ -571,7 +683,7 @@ function referenceText(payment) {
 
 /** @param {object} payment payment of the list: money the customer got back, neither a returned debit nor a reversal */
 function isRefund(payment) {
-	return props.document.type === 'invoice' && payment.amount < 0 && !payment.reversesId && !['discount', 'offset'].includes(payment.method) && !payment.reference?.startsWith('SEPA return ')
+	return props.document.type === 'invoice' && payment.amount < 0 && !payment.reversesId && !['discount', 'offset', 'write_off'].includes(payment.method) && !payment.reference?.startsWith('SEPA return ')
 }
 
 /** @param {object} payment payment of the list */
@@ -674,6 +786,18 @@ onMounted(load)
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
+	margin-top: 8px;
+}
+
+.payments__explain {
+	margin-bottom: 12px;
+}
+
+.payments__effect {
+	margin-top: 8px;
+}
+
+.payments__write-off {
 	margin-top: 8px;
 }
 

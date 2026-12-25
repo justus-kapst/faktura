@@ -860,6 +860,149 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame([0, 0], $state());
 	}
 
+	/** @return iterable<string, array{string, bool, bool}> country, VAT when paid, small business */
+	public static function writeOffs(): iterable {
+		yield from self::setOffs();
+	}
+
+	/**
+	 * AT § 16 Abs. 3 Z 1, DE § 17 Abs. 2 Nr. 1 UStG: what the customer will never pay lowers turnover and VAT in that
+	 * month, and a payment after all brings them back.
+	 */
+	#[DataProvider('writeOffs')]
+	public function testUncollectibleInvoice(string $country, bool $cashBasis, bool $small): void {
+		$this->change(static function ($c) use ($country, $cashBasis, $small): void {
+			$c->setCountryCode($country);
+			$c->setVatCashBasis($cashBasis);
+			$c->setSmallBusiness($small);
+			$c->setAccountingSettings($country === 'AT' ? null : $c->getAccountingSettings());
+		});
+		$year = (int)date('Y') - 1;
+		// 1,000 at the standard rate and 500 at the reduced one
+		$vat = $small ? 0 : ($country === 'DE' ? 19000 + 3500 : 20000 + 5000);
+		$gross = 150000 + $vat;
+		$payments = Server::get(PaymentService::class);
+		$export = Server::get(AccountingExportService::class);
+		$format = $country === 'DE' ? 'datev' : 'rzl';
+		$euro = static fn (int $cents): string => number_format($cents / 100, 2, '.', '');
+		$lines = [['1000', $small ? 'exempt' : 'standard'], ['500', $small ? 'exempt' : ($country === 'DE' ? 'reduced_7' : 'reduced_10')]];
+		$invoice = $this->document($this->customer($country), $lines, ['type' => 'invoice', 'issueDate' => "$year-01-05"]);
+		$document = fn (): Document => Server::get(DocumentMapper::class)->findInCompany($this->companyId, $invoice);
+		$pay = fn (int $cents, string $month, bool $refund = false) => $payments->add(self::USER, $this->companyId, $invoice, ['amount' => $euro($cents), 'paidOn' => "$year-$month-20", 'refund' => $refund]);
+		$writeOff = fn (array $input) => $payments->writeOff(self::USER, $this->companyId, $invoice, $input + ['writtenOffOn' => "$year-03-10", 'reason' => 'Insolvenz eröffnet']);
+		$report = fn (string $period): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period);
+		$payable = static fn (string ...$months): array => array_map(static fn (string $m): int => $report($m)['payable'], $months);
+		$income = fn (): int => Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year)['income']['gross'];
+		$rows = function (string $month) use ($export, $format, $year): array {
+			$csv = $export->export(self::USER, $this->companyId, $format, $year, $month)['content'];
+			return array_values(array_filter(explode("\r\n", $csv), static fn (string $l): bool => str_contains($l, 'Forderungsausfall ')));
+		};
+
+		// Paid in part, the rest is lost
+		$pay((int)($gross / 5), '02');
+		$rest = $gross - (int)($gross / 5);
+		foreach ([['writtenOffOn' => "$year-01-04"], ['writtenOffOn' => date('Y-m-d', time() + 3 * 86400)], ['reason' => ' '], ['amount' => $euro($rest + 1)], ['amount' => '0']] as $wrong) {
+			try {
+				$writeOff($wrong);
+				self::fail(json_encode($wrong));
+			} catch (ValidationException $e) {
+				self::assertSame([array_key_first($wrong)], array_keys($e->errors));
+			}
+		}
+		$entry = $writeOff([]);
+		self::assertSame([$rest, 'write_off', 'Insolvenz eröffnet', $rest], [$entry->getAmount(), $entry->getMethod(), $entry->getReference(), $document()->getWrittenOff()]);
+		self::assertSame(['paid', 0, 0], [$document()->getPaymentStatus(), PaymentService::openAmount($document()), $document()->getOverpaid()]);
+		try {
+			$writeOff([]);
+			self::fail('nothing left');
+		} catch (FinalizationException) {
+			self::assertCount(2, $payments->list(self::USER, $this->companyId, $invoice));
+		}
+		$lost = (int)($vat * 0.8);
+		self::assertSame($gross - $rest, $income());
+		self::assertSame($cashBasis ? [0, $vat - $lost, 0] : [$vat, 0, -$lost], $payable('01', '02', '03'));
+		self::assertSame($vat - $lost, $report('year')['payable']);
+		$additional = array_column($report('03')['fields'], 'base', 'key')['50'] ?? null;
+		self::assertSame($country === 'DE' && !$cashBasis && !$small ? 120000 : null, $additional);
+		$booked = $rows('03');
+		$count = $country === 'DE' ? ($small ? 1 : 2) : ($small ? 2 : 3);
+		self::assertCount($count, $booked, implode("\n", $booked));
+		if ($country === 'DE') {
+			$fields = array_map(static fn (string $l): array => str_getcsv($l, ';', '"', ''), $booked);
+			self::assertSame($small ? ['2400'] : ['2406', '2401'], array_column($fields, 7), 'account');
+		} else {
+			self::assertStringStartsWith($small ? '7807;' : '7804;', $booked[1]);
+		}
+
+		// The customer pays half of it after all, and takes that back again
+		$back = $pay((int)($rest / 2), '05');
+		self::assertSame([$rest / 2, 'paid', 0], [$document()->getWrittenOff(), $document()->getPaymentStatus(), $document()->getOverpaid()]);
+		self::assertSame([(int)($lost / 2)], $payable('05'));
+		self::assertSame($gross - $rest / 2, $income());
+		self::assertCount($count, $rows('05'));
+		$additional = array_column($report('05')['fields'], 'base', 'key')['50'] ?? null;
+		self::assertNull($additional, 'only reductions');
+		$linked = array_values(array_filter($payments->list(self::USER, $this->companyId, $invoice), static fn ($p): bool => $p->getDiscountOf() === (int)$back->getId()));
+		self::assertSame(-(int)($rest / 2), $linked[0]->getAmount());
+		try {
+			$payments->delete(self::USER, $this->companyId, (int)$linked[0]->getId());
+			self::fail('goes with its payment');
+		} catch (FinalizationException) {
+			self::assertSame($rest / 2, $document()->getWrittenOff());
+		}
+		$payments->delete(self::USER, $this->companyId, (int)$back->getId());
+		self::assertSame([$rest, [0]], [$document()->getWrittenOff(), $payable('05')]);
+
+		// More than was lost: the rest was paid too much
+		$pay($rest + 1000, '06');
+		self::assertSame([0, 1000, 'paid'], [$document()->getWrittenOff(), $document()->getOverpaid(), $document()->getPaymentStatus()]);
+		$pay(1000, '06', true);
+		self::assertSame([0, 0], [$document()->getWrittenOff(), $document()->getOverpaid()]);
+		self::assertSame([$lost], $payable('06'));
+		self::assertSame([$vat, $gross], [$report('year')['payable'], $income()]);
+
+		// Without the write-off the payment is an ordinary one
+		$payments->delete(self::USER, $this->companyId, (int)$entry->getId());
+		self::assertSame([0, $gross, 'paid'], [$document()->getWrittenOff(), $document()->getPaidTotal(), $document()->getPaymentStatus()]);
+		self::assertSame($cashBasis ? [0, 0, $lost] : [$vat, 0, 0], $payable('01', '03', '06'));
+		self::assertSame([$vat, $gross], [$report('year')['payable'], $income()]);
+		self::assertNull($report('03')['changed'], 'nothing that an update has changed');
+	}
+
+	/** A credit note takes back what is left of the invoice, not what was written off already. */
+	#[DataProvider('writeOffs')]
+	public function testCreditNoteAfterAWriteOff(string $country, bool $cashBasis, bool $small): void {
+		$this->change(static function ($c) use ($country, $cashBasis, $small): void {
+			$c->setCountryCode($country);
+			$c->setVatCashBasis($cashBasis);
+			$c->setSmallBusiness($small);
+		});
+		$year = (int)date('Y') - 1;
+		$payments = Server::get(PaymentService::class);
+		$customer = $this->customer($country);
+		$line = [['1000', $small ? 'exempt' : 'standard']];
+		$invoice = $this->document($customer, $line, ['type' => 'invoice', 'issueDate' => "$year-01-05"]);
+		$payments->writeOff(self::USER, $this->companyId, $invoice, ['writtenOffOn' => "$year-03-10", 'reason' => 'Insolvenz']);
+		$this->document($customer, $line, ['type' => 'credit_note', 'referencedDocumentId' => $invoice, 'issueDate' => "$year-04-05"]);
+		$document = Server::get(DocumentMapper::class)->findInCompany($this->companyId, $invoice);
+		self::assertSame(['paid', 0], [$document->getPaymentStatus(), $document->getOverpaid()]);
+		$report = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, 'year');
+		self::assertSame([0, []], [$report['payable'], $report['overpaid']]);
+		self::assertSame(0, Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year)['income']['gross']);
+	}
+
+	/** The VAT of a down payment is only due when it is paid, so there is nothing to give back. */
+	public function testDownPaymentInvoiceIsNotWrittenOff(): void {
+		$documents = Server::get(DocumentService::class);
+		$order = $documents->create(self::USER, $this->companyId, ['type' => 'order_confirmation', 'customerId' => $this->customer('DE'), 'lines' => [
+			['name' => 'Arbeit', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard'],
+		]]);
+		$down = $documents->finalize(self::USER, $this->companyId, (int)$documents->downPayment(self::USER, $this->companyId, (int)$order->getId(), ['percent' => '30'])->getId());
+		$this->expectException(FinalizationException::class);
+		$this->expectExceptionMessage('down payment');
+		Server::get(PaymentService::class)->writeOff(self::USER, $this->companyId, (int)$down->getId(), ['writtenOffOn' => $this->today, 'reason' => 'Insolvenz']);
+	}
+
 	/** Reminder fees are damages without VAT, whatever else was paid too much. */
 	public function testReminderFeesPaidWithTheInvoice(): void {
 		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => date('Y-m-d', (int)strtotime('-60 days'))]);

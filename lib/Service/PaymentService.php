@@ -15,6 +15,8 @@ use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
+use OCA\Faktura\Db\SepaRun;
+use OCA\Faktura\Db\SepaRunItemMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Payment\CashDiscount;
@@ -49,6 +51,7 @@ class PaymentService {
 		private CashLedger $cash,
 		private CashEntryMapper $cashEntries,
 		private BankEntryMapper $bankEntries,
+		private SepaRunItemMapper $runItems,
 	) {
 	}
 
@@ -144,6 +147,7 @@ class PaymentService {
 			if ($refund && -$amount > ($left = $this->refundable($document))) {
 				throw new ValidationException(['amount' => $left > 0 ? 'More than was paid too much' : 'Nothing was paid too much on this invoice']);
 			}
+			$open = self::openAmount($document);
 			$payment = new Payment();
 			$payment->setCompanyId($companyId);
 			$payment->setDocumentId($documentId);
@@ -169,6 +173,9 @@ class PaymentService {
 			}
 			if ($discount !== 0) {
 				$this->recordDiscount($payment, $discount, $userId);
+			}
+			if (!$refund && $document->getType() === 'invoice') {
+				$this->adjustWriteOff($payment, $document, $amount > 0 ? min($document->getWrittenOff(), max(0, $amount + $discount - $open)) : $amount, $userId);
 			}
 			$this->recalculate($companyId, $documentId);
 			return $payment;
@@ -247,26 +254,116 @@ class PaymentService {
 		}, $this->db);
 	}
 
+	/**
+	 * Writes an invoice off, or the part of it that is still open, because the
+	 * customer will not pay it. Lowers turnover and VAT on that day where the VAT
+	 * goes by the invoice (AT § 16 Abs. 3 Z 1, DE § 17 Abs. 2 Nr. 1 UStG).
+	 *
+	 * @param array<string, mixed> $input writtenOffOn, reason, amount (decimal string; default: all that is open)
+	 */
+	public function writeOff(string $userId, int $companyId, int $documentId, array $input): Payment {
+		$this->access->requireEditor($userId, $companyId);
+		$v = new Validator($input);
+		$day = (string)$v->date('writtenOffOn', true);
+		$reason = (string)$v->string('reason', true, 255);
+		$amount = ($input['amount'] ?? '') !== '' ? $v->cents('amount', 1) : null;
+		if ($day > LocalDate::today($this->time)) {
+			$v->addError('writtenOffOn', 'Must not be in the future');
+		}
+		$v->throwIfInvalid();
+		return $this->atomic(function () use ($userId, $companyId, $documentId, $day, $reason, $amount): Payment {
+			$this->audit->lock($companyId);
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			$open = self::openAmount($document);
+			if ($document->getType() !== 'invoice' || $document->getStatus() !== 'final' || $open <= 0) {
+				throw new FinalizationException('write_off', 'Only issued invoices with an open amount can be written off.');
+			}
+			if ($document->getPrepayment()) {
+				// Its VAT is only due when it is paid, and nothing was supplied for it yet
+				throw new FinalizationException('write_off', 'A down payment invoice cannot be written off. Correct it with a credit note if it will not be paid.');
+			}
+			if (isset($this->runItems->findByDocumentInRunStatus($companyId, [SepaRun::STATUS_CREATED])[$documentId])) {
+				throw new FinalizationException('write_off', 'This invoice is in a direct debit file that is not completed yet. Mark the file as collected or cancel it first.');
+			}
+			if ($day < substr((string)$document->getIssueDate(), 0, 10)) {
+				throw new ValidationException(['writtenOffOn' => 'Must not be before the issue date']);
+			}
+			if ($amount !== null && $amount > $open) {
+				throw new ValidationException(['amount' => 'More than is still open']);
+			}
+			$payment = $this->recordWithoutMoney($document, Payment::WRITE_OFF, $amount ?? $open, $day, null, $userId, $reason);
+			$this->recalculate($companyId, $documentId);
+			return $payment;
+		}, $this->db);
+	}
+
+	/**
+	 * The customer has paid what was written off: turnover and VAT come back on
+	 * the day of the payment, and go again if the money is taken back.
+	 *
+	 * @param int $amount cents paid of what is written off, or (negative) the payment that went back
+	 */
+	private function adjustWriteOff(Payment $payment, Document $document, int $amount, ?string $userId): void {
+		$entries = $amount === 0 ? [] : $this->writeOffs($document);
+		if ($entries === []) {
+			return;
+		}
+		if ($amount < 0) {
+			// Only what earlier payments had brought back
+			$back = -array_sum(array_map(static fn (Payment $p): int => $p->getDiscountOf() !== null ? $p->getAmount() : 0, $entries));
+			$amount = -max(0, min(-$amount, $back));
+		}
+		if ($amount !== 0) {
+			// A payment from before the write-off that was recorded late cannot bring back what was not written off yet
+			$first = substr($entries[0]->getPaidOn(), 0, 10);
+			$this->recordWithoutMoney($document, Payment::WRITE_OFF, -$amount, max($first, substr($payment->getPaidOn(), 0, 10)), (int)$payment->getId(), $userId);
+		}
+	}
+
+	/** @return list<Payment> what was written off and paid after all, by day */
+	private function writeOffs(Document $document): array {
+		$entries = array_values(array_filter(
+			$this->payments->findByDocument($document->getCompanyId(), (int)$document->getId()),
+			static fn (Payment $p): bool => $p->getMethod() === Payment::WRITE_OFF,
+		));
+		usort($entries, static fn (Payment $a, Payment $b): int => [$a->getPaidOn(), $a->getId()] <=> [$b->getPaidOn(), $b->getId()]);
+		return $entries;
+	}
+
 	private function recordDiscount(Payment $payment, int $amount, ?string $userId): void {
+		/** @var Document $document */
+		$document = $this->documents->findInCompany($payment->getCompanyId(), $payment->getDocumentId());
+		$this->recordWithoutMoney($document, Payment::DISCOUNT, $amount, $payment->getPaidOn(), (int)$payment->getId(), $userId);
+	}
+
+	/** @param ?int $of payment it belongs to and is deleted with */
+	private function recordWithoutMoney(Document $document, string $method, int $amount, string $day, ?int $of, ?string $userId, ?string $reason = null): Payment {
 		$discount = new Payment();
-		$discount->setCompanyId($payment->getCompanyId());
-		$discount->setDocumentId($payment->getDocumentId());
+		$discount->setCompanyId($document->getCompanyId());
+		$discount->setDocumentId((int)$document->getId());
 		$discount->setAmount($amount);
-		$discount->setPaidOn($payment->getPaidOn());
-		$discount->setMethod(Payment::DISCOUNT);
-		$discount->setDiscountOf((int)$payment->getId());
+		$discount->setPaidOn($day);
+		$discount->setMethod($method);
+		$discount->setReference($reason);
+		$discount->setDiscountOf($of);
 		$discount->setCreatedBy($userId);
 		$discount->setCreatedAt($this->time->getTime());
 		$discount = $this->payments->insert($discount);
-		$this->audit->record($payment->getCompanyId(), $userId, 'document', $payment->getDocumentId(), 'payment', [
-			'payment_id' => $discount->getId(), 'amount' => $amount, 'paid_on' => $payment->getPaidOn(), 'method' => Payment::DISCOUNT,
-		]);
+		$this->audit->record($document->getCompanyId(), $userId, 'document', (int)$document->getId(), 'payment', [
+			'payment_id' => $discount->getId(), 'amount' => $amount, 'paid_on' => $day, 'method' => $method,
+		] + ($reason !== null ? ['reason' => $reason] : []));
+		return $discount;
 	}
 
-	/** Cash discounts granted on a document so far, in cents */
-	private function discounted(Document $document): int {
+	/**
+	 * Cash discounts granted on a document so far, in cents
+	 *
+	 * @param list<string> $methods with Payment::NO_MONEY also what was written off
+	 */
+	private function discounted(Document $document, array $methods = [Payment::DISCOUNT]): int {
 		return array_sum(array_map(
-			static fn (Payment $p): int => $p->getMethod() === Payment::DISCOUNT ? $p->getAmount() : 0,
+			static fn (Payment $p): int => in_array($p->getMethod(), $methods, true) ? $p->getAmount() : 0,
 			$this->payments->findByDocument($document->getCompanyId(), (int)$document->getId()),
 		));
 	}
@@ -349,6 +446,12 @@ class PaymentService {
 			if ($payment->getMethod() === Payment::DISCOUNT && $payment->getAmount() < 0) {
 				throw new FinalizationException('payment', 'This entry belongs to a payment that was taken back.');
 			}
+			if ($payment->getMethod() === Payment::WRITE_OFF) {
+				if ($payment->getDiscountOf() !== null) {
+					throw new FinalizationException('payment', 'This entry belongs to a payment. Delete the payment instead.');
+				}
+				$this->releaseWriteOff($payment, $userId);
+			}
 			$fingerprint = $payment->getTransactionFingerprint();
 			// The transaction goes back to "To assign", or the money would be nowhere.
 			// Returns and transactions split over several documents are undone as a whole.
@@ -360,23 +463,49 @@ class PaymentService {
 				}
 			}
 			foreach ($this->payments->findDiscountsOf($companyId, $paymentId) as $discount) {
-				$this->payments->delete($discount);
-				$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
-					'payment_id' => $discount->getId(), 'amount' => $discount->getAmount(), 'paid_on' => substr($discount->getPaidOn(), 0, 10),
-					'method' => Payment::DISCOUNT, 'created_at' => $discount->getCreatedAt(),
-				]);
+				$this->deleteRow($discount, $userId);
 			}
 			// A set-off is undone on both invoices, or money would appear or vanish
 			$partner = $payment->getMethod() === Payment::OFFSET ? $this->payments->findOffsetPartner($payment) : null;
 			foreach (array_filter([$payment, $partner]) as $deleted) {
-				$this->payments->delete($deleted);
-				$this->audit->record($companyId, $userId, 'document', $deleted->getDocumentId(), 'payment_delete', [
-					'payment_id' => $deleted->getId(), 'amount' => $deleted->getAmount(), 'paid_on' => substr($deleted->getPaidOn(), 0, 10),
-					'method' => $deleted->getMethod(), 'created_at' => $deleted->getCreatedAt(),
-				]);
+				$this->deleteRow($deleted, $userId);
 				$this->recalculate($companyId, $deleted->getDocumentId());
 			}
 		}, $this->db);
+	}
+
+	private function deleteRow(Payment $payment, string $userId): void {
+		$this->payments->delete($payment);
+		$this->audit->record($payment->getCompanyId(), $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
+			'payment_id' => $payment->getId(), 'amount' => $payment->getAmount(), 'paid_on' => substr($payment->getPaidOn(), 0, 10),
+			'method' => $payment->getMethod(), 'created_at' => $payment->getCreatedAt(),
+		]);
+	}
+
+	/**
+	 * Before a write-off is undone: payments that had brought it back are then
+	 * ordinary ones, so their entries go as well, unless another write-off of
+	 * the invoice still needs them.
+	 */
+	private function releaseWriteOff(Payment $writeOff, string $userId): void {
+		/** @var Document $document */
+		$document = $this->documents->findInCompany($writeOff->getCompanyId(), $writeOff->getDocumentId());
+		$entries = $this->writeOffs($document);
+		$left = array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $entries)) - $writeOff->getAmount();
+		foreach (array_reverse($entries) as $entry) {
+			if ($left >= 0) {
+				return;
+			}
+			if ($entry->getAmount() < 0) {
+				$left -= $entry->getAmount();
+				$this->deleteRow($entry, $userId);
+				if ($left > 0) {
+					// Only a part of it belonged to this one
+					$this->recordWithoutMoney($document, Payment::WRITE_OFF, -$left, substr($entry->getPaidOn(), 0, 10), $entry->getDiscountOf(), $userId);
+					$left = 0;
+				}
+			}
+		}
 	}
 
 	/**
@@ -414,7 +543,7 @@ class PaymentService {
 		}
 		// Paid back to the customer, who then took the money back as well (returned debit): owed again.
 		// Only up to what once arrived, as a payment on a credit note may be there just to close it.
-		$arrived = $offset > 0 ? array_sum(array_map(static fn (Payment $p): int => $p->getMethod() === Payment::DISCOUNT ? 0 : max(0, $p->getAmount()), $this->payments->findByDocument($companyId, $documentId))) : 0;
+		$arrived = $offset > 0 ? array_sum(array_map(static fn (Payment $p): int => in_array($p->getMethod(), Payment::NO_MONEY, true) ? 0 : max(0, $p->getAmount()), $this->payments->findByDocument($companyId, $documentId))) : 0;
 		return $this->setPaid($document, $paid + $credited - min($offset, $arrived));
 	}
 
@@ -457,7 +586,7 @@ class PaymentService {
 			// Only rounded, nobody gets these cents
 			$excess = 0;
 		}
-		$discount = $this->discounted($invoice);
+		$discount = $this->discounted($invoice, Payment::NO_MONEY);
 		$money = $this->received($invoice) - $discount;
 		return max(0, min($credited, $money + max(0, min($discount, -$excess)) + $excess));
 	}
@@ -505,7 +634,7 @@ class PaymentService {
 		return max(0, $document->getGrossTotal() - $credited - $this->received($document));
 	}
 
-	/** Payments and cash discounts of a document in cents, without the credit notes that settle it */
+	/** Payments, cash discounts and what was written off of a document in cents, without the credit notes that settle it */
 	public function received(Document $document): int {
 		return array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $this->payments->findByDocument($document->getCompanyId(), (int)$document->getId())));
 	}
@@ -593,6 +722,7 @@ class PaymentService {
 
 	private function setPaid(Document $document, int $paid): Document {
 		$document->setPaidTotal($paid);
+		$document->setWrittenOff($document->getType() === 'invoice' ? $this->discounted($document, [Payment::WRITE_OFF]) : 0);
 		$document->setOverpaid($this->overpaid($document)['surplus']);
 		$document->setOverpaidKept(min($document->getOverpaidKept(), $document->getOverpaid()));
 		$document->setPaymentStatus(match (true) {

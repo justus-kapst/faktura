@@ -31,7 +31,7 @@ class PaymentMapper extends CompanyScopedMapper {
 
 	/**
 	 * Payments received in the year with their document's totals (cash basis),
-	 * without cash discounts: they are no money.
+	 * without cash discounts and what was written off: they are no money.
 	 *
 	 * @return list<array{id: int, document_id: int, amount: int, paid_on: string, type: string, number: ?string, net_total: int, tax_total: int, gross_total: int}>
 	 */
@@ -46,7 +46,7 @@ class PaymentMapper extends CompanyScopedMapper {
 			->where($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->gte('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
 			->andWhere($qb->expr()->lt('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
-			->andWhere($qb->expr()->neq('p.method', $qb->createNamedParameter(Payment::DISCOUNT)))
+			->andWhere($qb->expr()->notIn('p.method', $qb->createNamedParameter(Payment::NO_MONEY, IQueryBuilder::PARAM_STR_ARRAY)))
 			->orderBy('p.paid_on', 'ASC')->addOrderBy('p.id', 'ASC');
 		$result = $qb->executeQuery();
 		$rows = [];
@@ -113,7 +113,7 @@ class PaymentMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
-	/** @return list<Payment> cash discounts granted with a payment */
+	/** @return list<Payment> cash discounts granted with a payment, and what it changed of a write-off */
 	public function findDiscountsOf(int $companyId, int $paymentId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('*')

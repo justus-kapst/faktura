@@ -247,6 +247,45 @@ final class VatReturnServiceTest extends TestCase {
 		yield 'DE from invoice to payment' => ['DE', true, [105000, 0, 20000]];
 	}
 
+	/**
+	 * An unpaid invoice from before the change is written off and paid after all in March.
+	 *
+	 * @param list<int> $expected base of the year before, January, February and March
+	 */
+	#[DataProvider('writeOffsAroundAChange')]
+	public function testWriteOffAroundAChangeOfMethod(string $country, bool $toCashBasis, string $writtenOffOn, array $expected): void {
+		$at = $country === 'AT';
+		$year = (int)date('Y') - 1;
+		$companies = Server::get(CompanyService::class);
+		$data = ['name' => 'Muster', 'countryCode' => $country, 'vatId' => $at ? 'ATU12345678' : 'DE123456789', 'street' => 'Weg 1', 'postalCode' => $at ? '1010' : '10115', 'city' => 'Ort'];
+		$this->companyId = $companies->create(self::USER, $data + ['vatCashBasis' => !$toCashBasis])->getId();
+		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => $country, 'street' => 'Ring 5', 'city' => 'Ort', 'postalCode' => $at ? '4020' : '10117'])->getId();
+		$documents = Server::get(DocumentService::class);
+		$invoice = $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $customer, 'issueDate' => ($year - 1) . '-10-05', 'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '600', 'vatRateKey' => 'standard']],
+		])->getId());
+		$companies->update(self::USER, $this->companyId, $data + ['vatCashBasis' => $toCashBasis, 'vatCashBasisSince' => $year . '-01-01']);
+		$payments = Server::get(PaymentService::class);
+		$payments->writeOff(self::USER, $this->companyId, (int)$invoice->getId(), ['writtenOffOn' => ($writtenOffOn[0] === '1' ? $year - 1 : $year) . '-' . $writtenOffOn, 'reason' => 'Insolvenz']);
+		$payments->add(self::USER, $this->companyId, (int)$invoice->getId(), ['amount' => $at ? '720' : '714', 'paidOn' => $year . '-03-15']);
+
+		$report = fn (int $y, string $period): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $y, $period);
+		// From the VAT, as Austria corrects a month with a negative total in KZ 090
+		$base = static fn (array $r): int => intdiv($r['payable'] * 100, $at ? 20 : 19);
+		$this->assertSame($expected, [$base($report($year - 1, 'year')), $base($report($year, '01')), $base($report($year, '02')), $base($report($year, '03'))]);
+		$field = static fn (array $r): ?int => array_column($r['fields'], 'base', 'key')['50'] ?? null;
+		$this->assertSame(!$at && $toCashBasis ? 60000 : null, $field($report($year, '02')));
+	}
+
+	/** @return iterable<string, array{string, bool, string, list<int>}> */
+	public static function writeOffsAroundAChange(): iterable {
+		yield 'AT from payment to invoice' => ['AT', false, '02-10', [0, 60000, -60000, 60000]];
+		yield 'AT from payment to invoice, written off before' => ['AT', false, '11-10', [0, 0, 0, 60000]];
+		yield 'DE from payment to invoice' => ['DE', false, '02-10', [0, 0, 0, 60000]];
+		yield 'AT from invoice to payment' => ['AT', true, '02-10', [60000, 0, -60000, 60000]];
+		yield 'DE from invoice to payment' => ['DE', true, '02-10', [60000, 0, -60000, 60000]];
+	}
+
 	public function testAustriaSmallBusinessTurnoverIsInField016(): void {
 		$companies = Server::get(CompanyService::class);
 		$this->companyId = $companies->create(self::USER, ['name' => 'Muster e.U.', 'countryCode' => 'AT', 'taxNumber' => '12 345/6789', 'smallBusiness' => true, 'street' => 'Weg 1', 'postalCode' => '1010', 'city' => 'Wien'])->getId();

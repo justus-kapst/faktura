@@ -796,7 +796,7 @@ const timeline = computed(() => {
 	steps.push({ key: 'final', label: t('faktura', 'Finalized'), at: when(d.finalizedAt) })
 	steps.push({ key: 'sent', label: t('faktura', 'Sent'), at: when(d.sentAt), detail: d.sentTo ?? '' })
 	if (d.type === 'invoice') {
-		steps.push({ key: 'paid', label: t('faktura', 'Paid'), at: d.paymentStatus === 'paid' ? '✓' : null })
+		steps.push({ key: 'paid', label: d.paymentStatus === 'paid' && d.writtenOff > 0 ? t('faktura', 'Written off') : t('faktura', 'Paid'), at: d.paymentStatus === 'paid' ? '✓' : null })
 	}
 	return steps
 })

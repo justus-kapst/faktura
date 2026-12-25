@@ -22,6 +22,10 @@ use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
  * - A cash discount is no payment: like a credit note over all rates it lowers
  *   what the invoice is worth. It belongs to what is left of the invoice after
  *   its credit notes and falls away with it, see discountRows().
+ * - What was written off as uncollectible is treated like a cash discount where
+ *   the VAT goes by the invoice (DE § 17 Abs. 2 Nr. 1, AT § 16 Abs. 3 Z 1 UStG),
+ *   and is taken back when the customer pays after all. Where it goes by the
+ *   payment it changes nothing.
  * - What was paid beyond the total by mistake is turnover as well, at the rates
  *   of the invoice, until it is paid back (DE UStAE 10.1 Abs. 3 S. 6, AT UStR
  *   Rz 651). Reminder fees and default interest are damages without VAT. So is
@@ -62,7 +66,7 @@ class PaidTaxes {
 	 *
 	 * @param string $from first day, Y-m-d
 	 * @param string $to day after the last day, Y-m-d
-	 * @return list<array{number: string, date: string, buyer_country: string, customer_id: ?int, customer: array<string, mixed>, category: string, rate_e6: int, base: int, tax: int, document_id: int, invoice_id: int}> see discountRows()
+	 * @return list<array{number: string, date: string, buyer_country: string, customer_id: ?int, customer: array<string, mixed>, category: string, rate_e6: int, base: int, tax: int, document_id: int, invoice_id: int, write_off: bool}> see discountRows()
 	 */
 	public function discounts(int $companyId, string $from, string $to): array {
 		$rows = [];
@@ -88,8 +92,8 @@ class PaidTaxes {
 	 *
 	 * @param array<string, mixed> $invoice see rows()
 	 * @param list<array<string, mixed>> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
-	 * @return list<array{number: string, date: string, buyer_country: string, customer_id: ?int, customer: array<string, mixed>, category: string, rate_e6: int, base: int, tax: int, document_id: int, invoice_id: int}> document_id: the credit note that takes the discount back, otherwise the invoice
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool, write_off?: bool}> $payments
+	 * @return list<array{number: string, date: string, buyer_country: string, customer_id: ?int, customer: array<string, mixed>, category: string, rate_e6: int, base: int, tax: int, document_id: int, invoice_id: int, write_off: bool}> document_id: the credit note that takes the discount back, otherwise the invoice; write_off: not a discount but uncollectible, negative when it is paid after all
 	 */
 	public static function discountRows(array $invoice, array $credits, array $payments): array {
 		$events = [];
@@ -105,14 +109,16 @@ class PaidTaxes {
 		sort($events);
 		$rows = [];
 		$issued = [];
-		$granted = 0;
+		$granted = $lost = 0;
 		$before = [];
 		foreach ($events as [$date, $kind, , $event]) {
 			if ($kind === 0) {
 				$issued[] = $event;
 			} else {
 				$granted += $event['amount'];
+				$lost += ($event['write_off'] ?? false) ? $event['amount'] : 0;
 			}
+			$writeOff = $kind === 0 ? $lost > 0 : ($event['write_off'] ?? false);
 			$now = self::discountParts($invoice, $issued, $granted, $before);
 			$change = self::difference($now, $before);
 			$parts = [[$kind === 0 ? $event : $invoice, $change]];
@@ -131,7 +137,7 @@ class PaidTaxes {
 						$rows[] = ['number' => $document['number'], 'date' => $date, 'buyer_country' => $invoice['buyer_country'],
 							'customer_id' => $invoice['customer_id'] ?? null, 'customer' => $invoice['customer'] ?? [],
 							'category' => $t['category'], 'rate_e6' => $t['rate_e6'], 'base' => $t['base'], 'tax' => $t['tax'],
-							'document_id' => $document['id'], 'invoice_id' => $invoice['id']];
+							'document_id' => $document['id'], 'invoice_id' => $invoice['id'], 'write_off' => $writeOff];
 					}
 				}
 			}
@@ -216,7 +222,7 @@ class PaidTaxes {
 	 *
 	 * @param array<string, mixed> $invoice see rows()
 	 * @param list<array<string, mixed>> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool, write_off?: bool}> $payments
 	 * @return array{surplus: int, charges: int} surplus: paid by mistake; charges: reminder fees and interest
 	 */
 	public static function overpaid(array $invoice, array $credits, array $payments): array {
@@ -231,7 +237,7 @@ class PaidTaxes {
 	 *
 	 * @param array<string, mixed> $invoice see rows()
 	 * @param list<array<string, mixed>> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool, write_off?: bool}> $payments
 	 * @return list<array{type: string, number: string, date: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, prepayment: bool, document_id: int, invoice_id: int}>
 	 */
 	public static function surplusRows(array $invoice, array $credits, array $payments): array {
@@ -256,7 +262,7 @@ class PaidTaxes {
 	 *
 	 * @param array<string, mixed> $invoice see rows()
 	 * @param list<array<string, mixed>> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool, write_off?: bool}> $payments
 	 * @return list<array{date: string, surplus: int, charges: int}>
 	 */
 	private static function steps(array $invoice, array $credits, array $payments): array {
@@ -264,7 +270,7 @@ class PaidTaxes {
 		foreach ($credits as $c) {
 			$events[] = [$c['date'], 0, $c['id'], $c['id'], 0];
 		}
-		foreach ($payments as $p) {
+		foreach (self::withoutWriteOffs($payments) as $p) {
 			$events[] = [$p['date'], ($p['discount'] ?? false) ? 2 : 1, $p['id'], $p['document_id'], $p['amount']];
 		}
 		sort($events);
@@ -386,7 +392,7 @@ class PaidTaxes {
 	 *
 	 * @param array<string, mixed> $invoice see rows()
 	 * @param list<array<string, mixed>> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool, write_off?: bool}> $payments
 	 * @return list<array{type: string, number: string, date: string, issued: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, document_id: int, invoice_id: int}> signed: lower turnover is negative
 	 */
 	public static function correctionRows(array $invoice, array $credits, array $payments): array {
@@ -417,7 +423,7 @@ class PaidTaxes {
 	 *
 	 * @param array<string, mixed> $invoice see rows()
 	 * @param list<array<string, mixed>> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool, write_off?: bool}> $payments
 	 * @param list<array<string, mixed>> $discounts see discountRows()
 	 * @return array{parts: array<int, array<string, array{category: string, rate_e6: int, base: int, tax: int}>>, pending: array<int, int>} by document id; parts by category and rate
 	 */
@@ -529,7 +535,7 @@ class PaidTaxes {
 	 *
 	 * @param array{id: int, number: string, date: string, gross: int, buyer_country: string, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>, charges?: ?int, claims?: list<array{date: string, amount: int}>} $invoice charges: reminder fees and interest among the money, null: as claimed; claims: fees and interest the reminders asked for in all, by their day
 	 * @param list<array{id: int, number: string, date: string, gross: int, buyer_country: string, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>}> $credits
-	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments of all of them
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool, write_off?: bool}> $payments of all of them
 	 * @return list<array{number: string, date: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, payment_id: ?int}>
 	 */
 	public static function rows(array $invoice, array $credits, array $payments): array {
@@ -538,7 +544,7 @@ class PaidTaxes {
 		foreach ($credits as $c) {
 			$events[] = [$c['date'], 0, $c['id'], $c['id'], 0];
 		}
-		foreach ($payments as $p) {
+		foreach (self::withoutWriteOffs($payments) as $p) {
 			// A discount is taken with the payment of the same day, not before it
 			$events[] = [$p['date'], ($p['discount'] ?? false) ? 2 : 1, $p['id'], $p['document_id'], $p['amount']];
 		}
@@ -580,6 +586,16 @@ class PaidTaxes {
 			$before = $now;
 		}
 		return $rows;
+	}
+
+	/**
+	 * What counts by payment does not know them: the money was never there.
+	 *
+	 * @param list<array<string, mixed>> $payments see rows()
+	 * @return array<array<string, mixed>>
+	 */
+	private static function withoutWriteOffs(array $payments): array {
+		return array_filter($payments, static fn (array $p): bool => !($p['write_off'] ?? false));
 	}
 
 	/**

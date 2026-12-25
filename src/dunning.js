@@ -22,6 +22,7 @@ export function paymentMethodLabel(value) {
 	return {
 		discount: t('faktura', 'Cash discount'),
 		offset: t('faktura', 'Set-off'),
+		write_off: t('faktura', 'Written off as uncollectible'),
 	}[value] ?? paymentMethodOptions().find((o) => o.value === value)?.label ?? value
 }
 

@@ -126,7 +126,9 @@ final class CountryModuleTest extends TestCase {
 				$annual = $module->getVatAnnualForm($year);
 				self::assertSame([], array_diff_key($advance['fields'], $annual['fields']));
 				self::assertArrayHasKey($annual['smallBusinessField'], $annual['fields']);
-				self::assertSame($annual['payableField'], (string)array_key_last($annual['fields']));
+				// Only additional information comes after what is to be paid
+				self::assertSame([$annual['payableField'], ...(array)($annual['writeOffField'] ?? [])],
+					array_map(strval(...), array_slice(array_keys($annual['fields']), array_search($annual['payableField'], array_map(strval(...), array_keys($annual['fields'])), true))));
 			}
 		}
 		$de = new DeCountryModule();
