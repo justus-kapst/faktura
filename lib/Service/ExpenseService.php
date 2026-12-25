@@ -71,7 +71,7 @@ class ExpenseService {
 		return $this->expenses->search($companyId, $status, $year);
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string, turnOfYear: ?array<string, mixed>, revision: string} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string, turnOfYear: ?array<string, mixed>, discount: ?array{id: int, number: ?string, amount: int}, payable: bool, unpayable: bool, revision: string} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -89,6 +89,7 @@ class ExpenseService {
 		$original = $expense->getStatus() === 'booked' && $expense->getReversesId() === null;
 		$reversal = $original ? $this->expenses->findReversalOf($companyId, $id) : null;
 		$lines = $this->lines->findByExpense($companyId, $id);
+		$discount = $original ? $this->expenses->findDiscountOf($companyId, $id) : null;
 		return [
 			'expense' => $expense, 'lines' => $lines, 'fileName' => $fileName,
 			// Looked up each time: the other expense may have come or gone since the import
@@ -104,6 +105,11 @@ class ExpenseService {
 			'cashBookStart' => $this->cash->startDate($companyId),
 			// Years to choose from when it was paid around the turn of the year, null if there is no choice
 			'turnOfYear' => $this->turnOfYear->ofExpense($expense, $lines),
+			'discount' => $discount === null ? null : ['id' => (int)$discount->getId(), 'number' => $discount->getNumber(), 'amount' => -$discount->getGrossTotal()],
+			// Booked, but not paid yet
+			'payable' => $original && $expense->getPaidOn() === null,
+			// The payment was added later and can be taken back
+			'unpayable' => $original && $reversal === null && $entry === null && $expense->getPaidAt() !== null && $this->bankEntries->findByExpense($companyId, $id) === [],
 			// Sent back with a change, it prevents overwriting somebody else's
 			'revision' => self::revision($expense, $lines),
 		];
@@ -232,7 +238,7 @@ class ExpenseService {
 	 *
 	 * @return array{Expense, list<ExpenseLine>}
 	 */
-	private function bookable(int $companyId, int $id, ?string $revision): array {
+	private function bookable(int $companyId, int $id, ?string $revision, bool $unpaid): array {
 		$expense = $this->draft($companyId, $id);
 		$lines = $this->lines->findByExpense($companyId, $id);
 		self::assertRevision($expense, $lines, $revision);
@@ -243,7 +249,7 @@ class ExpenseService {
 		if ($expense->getReceiptDate() === null) {
 			$missing[] = 'receiptDate';
 		}
-		if ($expense->getPaidOn() === null) {
+		if ($expense->getPaidOn() === null && !$unpaid) {
 			$missing[] = 'paidOn';
 		}
 		if ($lines === []) {
@@ -260,25 +266,26 @@ class ExpenseService {
 	 * receipt file into the archive and freezes the content.
 	 *
 	 * @param ?string $revision state the user has seen, see revision()
+	 * @param bool $unpaid book it although it has no payment date: it is paid later, see pay()
 	 */
-	public function book(string $userId, int $companyId, int $id, ?string $requestId = null, ?string $revision = null): Expense {
+	public function book(string $userId, int $companyId, int $id, ?string $requestId = null, ?string $revision = null, bool $unpaid = false): Expense {
 		$this->access->requireEditor($userId, $companyId);
-		[$expense, $lines] = $this->bookable($companyId, $id, $revision);
+		[$expense, $lines] = $this->bookable($companyId, $id, $revision, $unpaid);
 		$checked = self::bookedContent($expense, $lines);
 		$today = new DateTimeImmutable(LocalDate::today($this->time));
 		$this->numbers->prepare($companyId, 'expense', $today);
 
-		if ($expense->getPaymentMethod() === 'cash') {
+		if ($expense->getPaymentMethod() === 'cash' && $expense->getPaidOn() !== null) {
 			$this->cash->prepare($companyId, substr((string)$expense->getPaidOn(), 0, 10), -$expense->getGrossTotal());
 		}
 
 		// The receipt file is copied before the transaction (file system is not transactional)
 		$archived = $this->archiveReceipt($userId, $companyId, $expense, $today);
 
-		return $this->atomic(function () use ($userId, $companyId, $id, $checked, $today, $archived, $requestId, $revision): Expense {
+		return $this->atomic(function () use ($userId, $companyId, $id, $checked, $today, $archived, $requestId, $revision, $unpaid): Expense {
 			// Read again: it may have been booked or changed since
 			$this->audit->lock($companyId);
-			[$expense, $lines] = $this->bookable($companyId, $id, $revision);
+			[$expense, $lines] = $this->bookable($companyId, $id, $revision, $unpaid);
 			if (self::bookedContent($expense, $lines) !== $checked) {
 				throw self::changed();
 			}
@@ -286,6 +293,11 @@ class ExpenseService {
 			$expense->setStatus('booked');
 			$expense->setBookedAt($this->time->getTime());
 			$expense->setBookedBy($userId);
+			$expense->setInputTaxRule(InputTax::RULE);
+			if ($expense->getPaidOn() === null) {
+				// Known when it is paid
+				$expense->setPaymentMethod(null);
+			}
 			if ($archived !== null) {
 				$expense->setFileId($archived->getId());
 			}
@@ -334,52 +346,283 @@ class ExpenseService {
 			// Checked again: somebody else may have reversed it since
 			$this->audit->lock($companyId);
 			$original = $this->reversible($companyId, $id);
-			$reversal = new Expense();
-			foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'receiptDate', 'paymentMethod', 'currency', 'fileId'] as $field) {
-				$reversal->{'set' . ucfirst($field)}($original->{'get' . ucfirst($field)}());
+			if ($original->getPaidOn() === null) {
+				// Nothing was paid: both count on the same day and no money moves
+				$original->setPaidOn($date);
+				$original->setPaidAt($this->time->getTime());
+				$original->setPaymentMethod(Payment::OFFSET);
+				$original->setUpdatedAt($this->time->getTime());
+				$original = $this->expenses->update($original);
 			}
-			$reversal->setCompanyId($companyId);
-			$reversal->setPaidOn($date);
-			if ($original->getCountYear() !== null && substr($date, 0, 4) === substr((string)$original->getPaidOn(), 0, 4)) {
-				// Taken back in the year it was paid: both have to count in the same year
-				$reversal->setCountYear($original->getCountYear());
+			$discount = $this->expenses->findDiscountOf($companyId, $id);
+			[$reversal, $lines] = $this->insertReversal($original, $userId, $date, $today, $reason);
+			if ($discount !== null) {
+				[$taken] = $this->insertReversal($discount, $userId, $date, $today, $reason);
+				$taken->setDiscountOfId((int)$reversal->getId());
+				$this->expenses->update($taken);
 			}
-			$reversal->setNetTotal(-$original->getNetTotal());
-			$reversal->setTaxTotal(-$original->getTaxTotal());
-			$reversal->setGrossTotal(-$original->getGrossTotal());
-			$reversal->setDeductibleTax(-$original->getDeductibleTax());
-			$reversal->setReversesId($id);
-			$reversal->setNote('Storno ' . $original->getNumber() . ($reason !== null ? ': ' . $reason : ''));
-			$reversal->setNumber($this->numbers->next($companyId, 'expense', new DateTimeImmutable($today)));
-			$reversal->setStatus('booked');
-			$reversal->setBookedAt($this->time->getTime());
-			$reversal->setBookedBy($userId);
-			$reversal->setCreatedBy($userId);
-			$reversal->setCreatedAt($this->time->getTime());
-			$reversal->setUpdatedAt($this->time->getTime());
-			$reversal = $this->expenses->insert($reversal);
-			$lines = [];
-			foreach ($this->lines->findByExpense($companyId, $id) as $line) {
-				$copy = new ExpenseLine();
-				$copy->setCategory($line->getCategory());
-				$copy->setDescription($line->getDescription());
-				$copy->setNet(-$line->getNet());
-				$copy->setVatRateE6($line->getVatRateE6());
-				$copy->setTax(-$line->getTax());
-				$copy->setDeductible($line->getDeductible());
-				$copy->setPrivatePercentE6($line->getPrivatePercentE6());
-				$copy->setVehicle($line->getVehicle());
-				$lines[] = $copy;
-			}
-			$this->storeLines($companyId, (int)$reversal->getId(), $lines);
-			$reversal->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($reversal, $this->lines->findByExpense($companyId, (int)$reversal->getId())))));
-			$reversal = $this->expenses->update($reversal);
 			$this->audit->record($companyId, $userId, 'expense', (int)$reversal->getId(), 'reverse', [
 				'reverses' => $id, 'number' => $reversal->getNumber(), 'gross' => $reversal->getGrossTotal(), 'paid_on' => $date,
 			]);
 			$this->cash->recordExpense($reversal, $lines, $userId, true, $reason);
 			return $reversal;
 		}, $this->db);
+	}
+
+	/** @return list<Expense> booked expenses that are not paid yet, the first due first */
+	public function unpaid(string $userId, int $companyId): array {
+		$this->access->requireMember($userId, $companyId);
+		return $this->expenses->findUnpaid($companyId);
+	}
+
+	/**
+	 * Adds the payment to an expense that was booked before it was paid.
+	 *
+	 * @param array<string, mixed> $input paidOn, paymentMethod, optional amount (default: all of it) and discount (true: the rest is a cash discount)
+	 */
+	public function pay(string $userId, int $companyId, int $id, array $input): Expense {
+		$this->access->requireEditor($userId, $companyId);
+		$v = new Validator($input);
+		$paidOn = $v->date('paidOn');
+		if ($paidOn === null && !isset($v->errors()['paidOn'])) {
+			$v->addError('paidOn', 'Required');
+		} elseif ($paidOn !== null && $paidOn > LocalDate::today($this->time)) {
+			$v->addError('paidOn', 'Must not be in the future');
+		}
+		$method = $v->oneOf('paymentMethod', Payment::METHODS) ?? 'transfer';
+		$amount = isset($input['amount']) && $input['amount'] !== '' ? $v->cents('amount', PHP_INT_MIN) : null;
+		$discount = $v->bool('discount');
+		$v->throwIfInvalid();
+		$expense = $this->payable($companyId, $id);
+		$this->preparePayment($companyId);
+		if ($method === 'cash') {
+			$this->cash->prepare($companyId, (string)$paidOn, -$expense->getGrossTotal());
+		}
+		return $this->atomic(function () use ($userId, $companyId, $id, $paidOn, $method, $amount, $discount): Expense {
+			$this->audit->lock($companyId);
+			return $this->recordPayment($userId, $companyId, $id, (string)$paidOn, $method, $amount, $discount);
+		}, $this->db);
+	}
+
+	/** Creates the number range of a cash discount; call before the transaction of recordPayment(). */
+	public function preparePayment(int $companyId): void {
+		$this->numbers->prepare($companyId, 'expense', new DateTimeImmutable(LocalDate::today($this->time)));
+	}
+
+	/**
+	 * Adds a payment. Within a transaction, after locking and preparePayment();
+	 * no access check: the caller has checked the role.
+	 *
+	 * @param ?int $amount cents, null: all of it
+	 * @param bool $discount whether the rest is a cash discount
+	 */
+	public function recordPayment(string $userId, int $companyId, int $id, string $paidOn, string $method, ?int $amount, bool $discount): Expense {
+		$expense = $this->payable($companyId, $id);
+		$lines = $this->lines->findByExpense($companyId, $id);
+		$gross = $expense->getGrossTotal();
+		$rest = $gross - ($amount ?? $gross);
+		if ($rest !== 0) {
+			if ($gross <= 0 || $rest < 0 || $rest >= $gross) {
+				throw new ValidationException(['amount' => 'Out of range']);
+			}
+			if (!$discount) {
+				throw new ValidationException(['amount' => 'This is less than the invoice. Faktura cannot record part payments; if the supplier granted a cash discount, please confirm it.']);
+			}
+			if ($method === 'cash') {
+				throw new ValidationException(['amount' => 'A cash discount cannot be recorded for a cash payment. Please reverse the expense and enter it again with the amount paid.']);
+			}
+			foreach ($lines as $line) {
+				if (in_array($line->getCategory(), AssetService::ASSET_CATEGORIES, true)) {
+					throw new FinalizationException('discount_asset', 'The cash discount lowers the cost of a fixed asset, which Faktura cannot do afterwards. Please reverse the expense and enter it again with the amount paid.');
+				}
+			}
+		}
+		$expense->setPaidOn($paidOn);
+		$expense->setPaymentMethod($method);
+		$expense->setPaidAt($this->time->getTime());
+		$expense->setUpdatedAt($this->time->getTime());
+		$expense->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($expense, $lines))));
+		$expense = $this->expenses->update($expense);
+		$taken = $rest !== 0 ? $this->insertDiscount($expense, $lines, $rest, $userId) : null;
+		$this->audit->record($companyId, $userId, 'expense', $id, 'pay', [
+			'number' => $expense->getNumber(), 'paid_on' => $paidOn, 'method' => $method, 'amount' => $gross - $rest,
+			'discount' => $taken?->getNumber(), 'content_hash' => $expense->getContentHash(),
+		]);
+		$this->cash->recordExpense($expense, $lines, $userId);
+		return $expense;
+	}
+
+	/**
+	 * Takes back a payment that was added by mistake. A cash discount is
+	 * reversed on its own day.
+	 *
+	 * @param bool $fromBank the bank transaction that paid it is reopened
+	 */
+	public function unpay(string $userId, int $companyId, int $id, bool $fromBank = false): Expense {
+		$this->access->requireEditor($userId, $companyId);
+		$today = LocalDate::today($this->time);
+		$this->preparePayment($companyId);
+		return $this->atomic(function () use ($userId, $companyId, $id, $fromBank, $today): Expense {
+			$this->audit->lock($companyId);
+			/** @var Expense $expense */
+			$expense = $this->expenses->findInCompany($companyId, $id);
+			if (!$expense->isPaidLater() || $expense->getPaidOn() === null || $expense->getReversesId() !== null || $expense->getDiscountOfId() !== null
+				|| $this->expenses->countReversals($companyId, $id) > 0) {
+				throw new FinalizationException('expense_payment', 'Only the payment of an expense that was booked unpaid can be taken back.');
+			}
+			if ($this->cash->entryOfExpense($companyId, $id) !== null) {
+				throw new FinalizationException('expense_payment', 'This payment is in the cash book. Please reverse the expense instead.');
+			}
+			if (!$fromBank && $this->bankEntries->findByExpense($companyId, $id) !== []) {
+				throw new FinalizationException('expense_payment', 'This payment comes from a bank transaction. Please reopen it in the bank view.');
+			}
+			$payload = ['number' => $expense->getNumber(), 'paid_on' => substr((string)$expense->getPaidOn(), 0, 10), 'paid_at' => $expense->getPaidAt(), 'method' => $expense->getPaymentMethod(), 'amount' => $expense->getGrossTotal()];
+			$discount = $this->expenses->findDiscountOf($companyId, $id);
+			if ($discount !== null) {
+				$this->insertReversal($discount, $userId, substr((string)$discount->getPaidOn(), 0, 10), $today, null);
+				// The expense may get another one with its next payment
+				$discount->setDiscountOfId(null);
+				$discount->setUpdatedAt($this->time->getTime());
+				$this->expenses->update($discount);
+				$payload['amount'] += $discount->getGrossTotal();
+			}
+			$expense->setPaidOn(null);
+			$expense->setPaidAt(null);
+			$expense->setPaymentMethod(null);
+			$expense->setCountYear(null);
+			$expense->setUpdatedAt($this->time->getTime());
+			$expense->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($expense, $this->lines->findByExpense($companyId, $id)))));
+			$expense = $this->expenses->update($expense);
+			$this->audit->record($companyId, $userId, 'expense', $id, 'unpay', $payload + ['content_hash' => $expense->getContentHash()]);
+			return $expense;
+		}, $this->db);
+	}
+
+	private function payable(int $companyId, int $id): Expense {
+		/** @var Expense $expense */
+		$expense = $this->expenses->findInCompany($companyId, $id);
+		if ($expense->getStatus() !== 'booked') {
+			throw new FinalizationException('expense_payment', 'This expense is still a draft. Enter the payment date there.');
+		}
+		if ($expense->getPaidOn() !== null) {
+			throw new FinalizationException('expense_payment', 'This expense is already paid.');
+		}
+		return $expense;
+	}
+
+	/**
+	 * The cash discount as an expense with negative amounts, split like the
+	 * expense: it lowers cost and input tax on the day of the payment (AT
+	 * § 16, DE § 17 UStG).
+	 *
+	 * @param list<ExpenseLine> $lines of the expense
+	 * @param int $rest cents, above 0
+	 */
+	private function insertDiscount(Expense $expense, array $lines, int $rest, string $userId): Expense {
+		$companyId = $expense->getCompanyId();
+		$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$this->companies->find($companyId)->getSmallBusiness());
+		$discount = new Expense();
+		foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'currency', 'fileId', 'paidOn', 'paidAt', 'inputTaxRule'] as $field) {
+			$discount->{'set' . ucfirst($field)}($expense->{'get' . ucfirst($field)}());
+		}
+		$copies = [];
+		$net = $tax = $deductible = $covered = $given = 0;
+		foreach ($lines as $line) {
+			// Rounded so that the parts add up to the discount
+			$covered += $line->getNet() + $line->getTax();
+			$part = (int)round($rest * $covered / $expense->getGrossTotal()) - $given;
+			$given += $part;
+			$split = ExpenseCalculator::split(-$part, $line->getVatRateE6(), true);
+			$copy = new ExpenseLine();
+			$copy->setCategory($line->getCategory());
+			$copy->setDescription($line->getDescription());
+			$copy->setNet($split['net']);
+			$copy->setVatRateE6($line->getVatRateE6());
+			$copy->setTax($split['tax']);
+			$copy->setDeductible($line->getDeductible());
+			$copy->setPrivatePercentE6($line->getPrivatePercentE6());
+			$copy->setVehicle($line->getVehicle());
+			$copies[] = $copy;
+			$net += $split['net'];
+			$tax += $split['tax'];
+			$deductible += ExpenseCalculator::deductibleTax($split['tax'], (bool)$line->getDeductible(), $line->getPrivatePercentE6(), $withoutInputTax);
+		}
+		$discount->setCompanyId($companyId);
+		$discount->setReceiptDate($expense->getPaidOn());
+		$discount->setPaymentMethod(Payment::DISCOUNT);
+		$discount->setDiscountOfId((int)$expense->getId());
+		$discount->setNetTotal($net);
+		$discount->setTaxTotal($tax);
+		$discount->setGrossTotal($net + $tax);
+		$discount->setDeductibleTax($deductible);
+		$discount->setNote('Skonto ' . $expense->getNumber());
+		$discount->setNumber($this->numbers->next($companyId, 'expense', new DateTimeImmutable(LocalDate::today($this->time))));
+		$discount->setStatus('booked');
+		$discount->setBookedAt($this->time->getTime());
+		$discount->setBookedBy($userId);
+		$discount->setCreatedBy($userId);
+		$discount->setCreatedAt($this->time->getTime());
+		$discount->setUpdatedAt($this->time->getTime());
+		$discount = $this->expenses->insert($discount);
+		$this->storeLines($companyId, (int)$discount->getId(), $copies);
+		$discount->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($discount, $this->lines->findByExpense($companyId, (int)$discount->getId())))));
+		$discount = $this->expenses->update($discount);
+		$this->audit->record($companyId, $userId, 'expense', (int)$discount->getId(), 'discount', [
+			'of' => (int)$expense->getId(), 'number' => $discount->getNumber(), 'gross' => $discount->getGrossTotal(), 'content_hash' => $discount->getContentHash(),
+		]);
+		return $discount;
+	}
+
+	/**
+	 * Books the counter-entry of an expense. Within the transaction.
+	 *
+	 * @return array{Expense, list<ExpenseLine>}
+	 */
+	private function insertReversal(Expense $original, ?string $userId, string $date, string $today, ?string $reason): array {
+		$companyId = $original->getCompanyId();
+		$id = (int)$original->getId();
+		$reversal = new Expense();
+		foreach (['supplierName', 'supplierVatId', 'supplierCountry', 'receiptNumber', 'receiptDate', 'paymentMethod', 'currency', 'fileId', 'inputTaxRule'] as $field) {
+			$reversal->{'set' . ucfirst($field)}($original->{'get' . ucfirst($field)}());
+		}
+		$reversal->setCompanyId($companyId);
+		$reversal->setPaidOn($date);
+		$reversal->setPaidAt($original->getPaidAt() !== null ? $this->time->getTime() : null);
+		if ($original->getCountYear() !== null && substr($date, 0, 4) === substr((string)$original->getPaidOn(), 0, 4)) {
+			// Taken back in the year it was paid: both have to count in the same year
+			$reversal->setCountYear($original->getCountYear());
+		}
+		$reversal->setNetTotal(-$original->getNetTotal());
+		$reversal->setTaxTotal(-$original->getTaxTotal());
+		$reversal->setGrossTotal(-$original->getGrossTotal());
+		$reversal->setDeductibleTax(-$original->getDeductibleTax());
+		$reversal->setReversesId($id);
+		$reversal->setNote('Storno ' . $original->getNumber() . ($reason !== null ? ': ' . $reason : ''));
+		$reversal->setNumber($this->numbers->next($companyId, 'expense', new DateTimeImmutable($today)));
+		$reversal->setStatus('booked');
+		$reversal->setBookedAt($this->time->getTime());
+		$reversal->setBookedBy($userId);
+		$reversal->setCreatedBy($userId);
+		$reversal->setCreatedAt($this->time->getTime());
+		$reversal->setUpdatedAt($this->time->getTime());
+		$reversal = $this->expenses->insert($reversal);
+		$lines = [];
+		foreach ($this->lines->findByExpense($companyId, $id) as $line) {
+			$copy = new ExpenseLine();
+			$copy->setCategory($line->getCategory());
+			$copy->setDescription($line->getDescription());
+			$copy->setNet(-$line->getNet());
+			$copy->setVatRateE6($line->getVatRateE6());
+			$copy->setTax(-$line->getTax());
+			$copy->setDeductible($line->getDeductible());
+			$copy->setPrivatePercentE6($line->getPrivatePercentE6());
+			$copy->setVehicle($line->getVehicle());
+			$lines[] = $copy;
+		}
+		$this->storeLines($companyId, (int)$reversal->getId(), $lines);
+		$reversal->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($reversal, $this->lines->findByExpense($companyId, (int)$reversal->getId())))));
+		$reversal = $this->expenses->update($reversal);
+		return [$reversal, $lines];
 	}
 
 	/**
@@ -401,6 +644,9 @@ class ExpenseService {
 		}
 		if ($this->expenses->countReversals($companyId, $id) > 0) {
 			throw new FinalizationException('expense', 'This expense has already been reversed.');
+		}
+		if ($original->getDiscountOfId() !== null) {
+			throw new FinalizationException('expense_discount', 'This is the cash discount of another expense. Take back the payment of that expense, or reverse it.');
 		}
 		$lineIds = array_map(static fn (ExpenseLine $l): int => (int)$l->getId(), $this->lines->findByExpense($companyId, $id));
 		if (array_intersect($this->assets->linkedLineIds($companyId), $lineIds) !== []) {
@@ -547,7 +793,7 @@ class ExpenseService {
 		$country = $v->string('supplierCountry', false, 2);
 		$e->setSupplierCountry($country !== null ? strtoupper($country) : null);
 		$e->setReceiptNumber($v->string('receiptNumber', false, 64));
-		foreach (['receiptDate', 'paidOn'] as $field) {
+		foreach (['receiptDate', 'paidOn', 'dueOn'] as $field) {
 			$e->{'set' . ucfirst($field)}($v->date($field));
 		}
 		$e->setPaymentMethod($v->oneOf('paymentMethod', Payment::METHODS));
@@ -652,7 +898,7 @@ class ExpenseService {
 			throw new FinalizationException('file', 'The receipt file was not found.');
 		}
 		$extension = pathinfo($source->getName(), PATHINFO_EXTENSION);
-		$name = sprintf('%s %s%s', substr((string)$expense->getPaidOn(), 0, 10), DocumentExportService::fileBase($expense->getSupplierName()), $extension !== '' ? '.' . strtolower($extension) : '');
+		$name = sprintf('%s %s%s', substr((string)($expense->getPaidOn() ?? $expense->getReceiptDate()), 0, 10), DocumentExportService::fileBase($expense->getSupplierName()), $extension !== '' ? '.' . strtolower($extension) : '');
 		return $this->export->storeNew($companyId, 'Belege', $today->format('Y'), $name, $source->getContent());
 	}
 

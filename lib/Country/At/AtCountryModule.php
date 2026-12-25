@@ -217,6 +217,11 @@ final class AtCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	/** § 12 Abs. 1 Z 1 lit. a UStG 1994, UStR 2000 Rz 1819 */
+	public function inputTaxNeedsPayment(): bool {
+		return true;
+	}
+
 	public function getExpenseFormFields(): array {
 		return [
 			'goods' => '9100 Waren, Rohstoffe, Hilfsstoffe',

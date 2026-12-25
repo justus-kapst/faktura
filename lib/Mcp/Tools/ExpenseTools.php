@@ -40,6 +40,10 @@ class ExpenseTools implements ToolProvider {
 			new Tool('get_expense', 'read', 'Get expense', 'An expense with its lines.', $id,
 				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), $a->int('id')),
 				readOnly: true, idempotent: true),
+			new Tool('list_unpaid_expenses', 'read', 'List unpaid expenses',
+				'Booked supplier invoices that are not paid yet, the first due first. "dueOn" may be missing. Amounts are integer cents.', Schema::company(),
+				fn (Args $a, string $u) => $this->expenses->unpaid($u, $a->companyId()),
+				readOnly: true, idempotent: true),
 			new Tool('list_expense_categories', 'read', 'List expense categories',
 				'Categories for expense lines with the tax form field they go to.', Schema::company(),
 				fn (Args $a, string $u) => $this->expenses->categories($u, $a->companyId()),
@@ -55,7 +59,7 @@ class ExpenseTools implements ToolProvider {
 					$id = $a->int('id');
 					$stored = $this->expenses->get($u, $companyId, $id);
 					$current = $stored['expense']->jsonSerialize();
-					foreach (['receiptDate', 'paidOn'] as $date) {
+					foreach (['receiptDate', 'paidOn', 'dueOn'] as $date) {
 						$current[$date] = $current[$date] !== null ? substr((string)$current[$date], 0, 10) : null;
 					}
 					$this->expenses->update($u, $companyId, $id, array_merge($current, $a->input(), [
@@ -65,10 +69,29 @@ class ExpenseTools implements ToolProvider {
 					return $this->expenses->get($u, $companyId, $id);
 				}, idempotent: true),
 			new Tool('book_expense', 'expenses', 'Book expense',
-				'Books a draft expense (assigns the number, archives the receipt, makes it immutable). Ask the user first when the receipt or payment date is in the future or more than a year ago. Paid in cash before "cashBookStart" (see get_expense), it gets no entry in the cash book: the opening balance already takes it into account.',
-				Schema::company(['id' => Schema::int('ID of the expense'), 'revision' => Schema::string('"revision" of get_expense: books only if the draft was not changed since')], ['id']),
+				'Books a draft expense (assigns the number, archives the receipt, makes it immutable). Ask the user first when the receipt or payment date is in the future or more than a year ago. An invoice that is not paid yet can be booked with "unpaid"; add the payment later with pay_expense. Paid in cash before "cashBookStart" (see get_expense), it gets no entry in the cash book: the opening balance already takes it into account.',
+				Schema::company(['id' => Schema::int('ID of the expense'), 'revision' => Schema::string('"revision" of get_expense: books only if the draft was not changed since'), 'unpaid' => Schema::bool('true: book it without a payment date, because it is not paid yet')], ['id']),
 				function (Args $a, string $u): array {
-					$this->expenses->book($u, $a->companyId(), $a->int('id'), revision: $a->optString('revision'));
+					$this->expenses->book($u, $a->companyId(), $a->int('id'), revision: $a->optString('revision'), unpaid: $a->bool('unpaid'));
+					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
+				}, destructive: true),
+			new Tool('pay_expense', 'expenses', 'Record the payment of an expense',
+				'Adds the payment to a booked expense that was booked unpaid ("payable" of get_expense). If a debit on the bank account paid it, assign the bank transaction instead.',
+				Schema::company([
+					'id' => Schema::int('ID of the booked expense'),
+					'paidOn' => Schema::date('Payment date, not in the future'),
+					'paymentMethod' => Schema::string('Payment method, default transfer', Payment::METHODS),
+					'amount' => Schema::decimal('Amount paid, default all of it. Less is only possible with a cash discount: part payments cannot be recorded'),
+					'discount' => Schema::bool('true: the rest is a cash discount the supplier granted. Ask the user'),
+				], ['id', 'paidOn']),
+				function (Args $a, string $u): array {
+					$this->expenses->pay($u, $a->companyId(), $a->int('id'), $a->input());
+					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
+				}, destructive: true),
+			new Tool('undo_expense_payment', 'expenses', 'Take back the payment of an expense',
+				'Removes a payment that was added by mistake with pay_expense ("unpayable" of get_expense). The expense is unpaid again; a cash discount is reversed.', $id,
+				function (Args $a, string $u): array {
+					$this->expenses->unpay($u, $a->companyId(), $a->int('id'));
 					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
 				}, destructive: true),
 			new Tool('reverse_expense', 'expenses', 'Reverse expense',
@@ -126,6 +149,7 @@ class ExpenseTools implements ToolProvider {
 			'receiptNumber' => Schema::string('Number of the receipt'),
 			'receiptDate' => Schema::date('Receipt date'),
 			'paidOn' => Schema::date('Payment date (counts for the cash-basis report)'),
+			'dueOn' => Schema::date('Last day to pay, for an invoice that is not paid yet'),
 			'paymentMethod' => Schema::string('Payment method', Payment::METHODS),
 			'note' => Schema::string('Note'),
 			'amountsAreGross' => Schema::bool('Line amounts include VAT, default true'),

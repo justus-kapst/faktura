@@ -36,3 +36,19 @@ it('opens an expense with a click anywhere on its row', async () => {
 	// The link is part of the row: it must not open twice
 	expect(wrapper.emitted('open')).toEqual([[7], [7]])
 })
+
+it('filters what is still to pay', async () => {
+	const row = { status: 'booked', netTotal: 0, taxTotal: 0, grossTotal: 0, deductibleTax: 0, currency: 'EUR' }
+	api.expenses.list.mockResolvedValue([
+		{ ...row, id: 1, supplierName: 'Paid', paidOn: '2026-03-01' },
+		{ ...row, id: 2, supplierName: 'Open', paidOn: null, dueOn: '2020-01-31' },
+		{ ...row, id: 3, supplierName: 'Draft', paidOn: null, status: 'draft' },
+	])
+	const wrapper = mount(ExpenseList, { props: { companyId: 1 } })
+	await flushPromises()
+	const chip = wrapper.findAll('.chip').find((c) => c.text().startsWith('To pay'))
+	expect(chip.text()).toContain('1')
+	await chip.trigger('click')
+	expect(wrapper.findAll('tbody tr').map((r) => r.text())).toEqual([expect.stringContaining('Open')])
+	expect(wrapper.find('.badge--warning').text()).toContain('due on')
+})

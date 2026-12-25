@@ -12,6 +12,7 @@ vi.mock('../api.js', () => ({
 		dunning: { overdue: () => Promise.reject(new Error('x')) },
 		bank: { entries: () => Promise.reject(new Error('x')) },
 		companies: { smallBusiness: vi.fn(() => Promise.resolve({ status: null })) },
+		expenses: { unpaid: vi.fn(() => Promise.resolve([])) },
 		cashBook: { income: () => Promise.resolve({}) },
 	},
 	errorText: (e) => e.message,
@@ -31,4 +32,19 @@ it('warns about the small business limit', async () => {
 	const wrapper = mount(OverviewView, { props: { companyId: 1 } })
 	await flushPromises()
 	expect(wrapper.text()).toContain('The turnover of 2026')
+})
+
+it('lists supplier invoices that are still to pay', async () => {
+	api.expenses.unpaid.mockResolvedValueOnce([
+		{ id: 5, supplierName: 'Druck GmbH', receiptNumber: 'D-1', grossTotal: 12000, currency: 'EUR', dueOn: '2020-01-31' },
+		{ id: 6, supplierName: 'Papier GmbH', number: 'AB-2', grossTotal: 3000, currency: 'EUR', dueOn: null },
+	])
+	const wrapper = mount(OverviewView, { props: { companyId: 1 } })
+	await flushPromises()
+	const section = wrapper.findAll('section').find((s) => s.text().includes('Still to pay'))
+	expect(section.findAll('li')).toHaveLength(2)
+	expect(section.find('.list__meta--alert').exists()).toBe(true)
+	expect(section.text().replaceAll(',', '.')).toContain('150.00')
+	await section.find('a').trigger('click')
+	expect(wrapper.emitted('go')).toEqual([['expenses', 5]])
 })

@@ -100,7 +100,7 @@ final class BackupTables {
 		'faktura_sepa_run_items' => ['run_id' => 'faktura_sepa_runs', 'document_id' => 'faktura_documents', 'mandate_id' => 'faktura_sepa_mandates'],
 		'faktura_bank_imports' => ['bank_account_id' => 'faktura_bank_accounts'],
 		'faktura_bank_entries' => ['import_id' => 'faktura_bank_imports', 'bank_account_id' => 'faktura_bank_accounts', 'customer_id' => 'faktura_customers', 'fee_expense_id' => 'faktura_expenses', 'expense_id' => 'faktura_expenses'],
-		'faktura_expenses' => ['reverses_id' => 'faktura_expenses', 'fixed_cost_id' => 'faktura_fixed_costs'],
+		'faktura_expenses' => ['reverses_id' => 'faktura_expenses', 'discount_of_id' => 'faktura_expenses', 'fixed_cost_id' => 'faktura_fixed_costs'],
 		'faktura_expense_lines' => ['expense_id' => 'faktura_expenses'],
 		'faktura_inbox_items' => ['source_id' => 'faktura_inbox_sources', 'expense_id' => 'faktura_expenses'],
 		'faktura_assets' => ['expense_id' => 'faktura_expenses', 'expense_line_id' => 'faktura_expense_lines'],

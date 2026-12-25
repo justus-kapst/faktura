@@ -18,6 +18,15 @@ export function e6ToDecimal(e6) {
 	return (negative ? '-' : '') + (abs / 1000000n).toString() + (frac ? '.' + frac : '')
 }
 
+/**
+ * Booked, but not paid yet
+ *
+ * @param {{status: string, paidOn: ?string}} row expense
+ */
+export function isUnpaid(row) {
+	return row.status === 'booked' && !row.paidOn
+}
+
 /** @param {string} status draft|booked */
 export function expenseStatusLabel(status) {
 	return { draft: t('faktura', 'Draft'), booked: t('faktura', 'Booked') }[status] ?? status
@@ -29,6 +38,7 @@ export function expenseStatusLabel(status) {
  */
 export function matchesExpense(row, filter) {
 	return filter === 'all' || row.status === filter
+		|| (filter === 'unpaid' && isUnpaid(row))
 		// A reversal has the receipt of its original
 		|| (filter === 'missing' && !row.fileId && !row.reversesId)
 }

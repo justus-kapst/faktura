@@ -522,6 +522,8 @@ class BankImportService {
 
 	/** Days between a debit and the payment day or date of the expense it paid */
 	private const EXPENSE_DAYS = 60;
+	/** Highest cash discount to look for, in percent of the invoice */
+	private const DISCOUNT_PERCENT = 5;
 
 	/**
 	 * Expenses already recorded that an open debit may have paid: same
@@ -537,6 +539,8 @@ class BankImportService {
 			'id' => (int)$e->getId(), 'number' => $e->getNumber(), 'status' => $e->getStatus(), 'supplierName' => $e->getSupplierName(),
 			'receiptNumber' => $e->getReceiptNumber(), 'receiptDate' => self::day($e->getReceiptDate()), 'paidOn' => self::day($e->getPaidOn()),
 			'grossTotal' => $e->getGrossTotal(), 'currency' => $e->getCurrency(),
+			// Paid with this debit, less a cash discount if the amount is lower
+			'unpaid' => $e->getStatus() === 'booked' && $e->getPaidOn() === null, 'discount' => $e->getGrossTotal() + $entry->getAmount(),
 		], $this->unlinkedExpenses($entry));
 	}
 
@@ -548,6 +552,9 @@ class BankImportService {
 		$day = new \DateTimeImmutable((string)self::day($entry->getBookingDate()));
 		$found = $this->expenseMapper->findByGross($entry->getCompanyId(), -$entry->getAmount(),
 			$day->modify('-' . self::EXPENSE_DAYS . ' days')->format('Y-m-d'), $day->modify('+' . self::EXPENSE_DAYS . ' days')->format('Y-m-d'));
+		// Booked before they were paid: whenever the invoice came
+		$unpaid = $this->expenseMapper->findUnpaidBetween($entry->getCompanyId(), -$entry->getAmount(), intdiv(-$entry->getAmount() * 100, 100 - self::DISCOUNT_PERCENT));
+		$found = [...$unpaid, ...array_filter($found, static fn (Expense $e): bool => $e->getStatus() !== 'booked' || $e->getPaidOn() !== null)];
 		$linked = array_flip($this->entries->linkedExpenseIds($entry->getCompanyId(), array_map(static fn (Expense $e): int => (int)$e->getId(), $found)));
 		return array_values(array_filter($found, fn (Expense $e): bool => !isset($linked[(int)$e->getId()]) && $e->getCurrency() === $entry->getCurrency()
 			&& $this->expenseMapper->countReversals($entry->getCompanyId(), (int)$e->getId()) === 0));
@@ -561,6 +568,7 @@ class BankImportService {
 	 */
 	public function assignExpense(string $userId, int $companyId, int $entryId, ?int $expenseId = null): BankEntry {
 		$this->access->requireEditor($userId, $companyId);
+		$this->expenses->preparePayment($companyId);
 		return $this->atomic(function () use ($userId, $companyId, $entryId, $expenseId): BankEntry {
 			$this->audit->lock($companyId);
 			/** @var BankEntry $entry */
@@ -582,6 +590,8 @@ class BankImportService {
 					$expense->setPaymentMethod($expense->getPaymentMethod() ?? 'transfer');
 					$expense->setUpdatedAt($this->time->getTime());
 					$expense = $this->expenseMapper->update($expense);
+				} elseif ($expense->getPaidOn() === null) {
+					$expense = $this->expenses->recordPayment($userId, $companyId, $expenseId, $date, 'transfer', -$entry->getAmount(), true);
 				}
 			}
 			$entry->setExpenseId((int)$expense->getId());
@@ -646,6 +656,7 @@ class BankImportService {
 	 */
 	public function reopen(string $userId, int $companyId, int $entryId): BankEntry {
 		$this->access->requireEditor($userId, $companyId);
+		$this->expenses->preparePayment($companyId);
 		return $this->atomic(function () use ($userId, $companyId, $entryId): BankEntry {
 			$this->audit->lock($companyId);
 			/** @var BankEntry $entry */
@@ -669,6 +680,13 @@ class BankImportService {
 			}
 			if ($entry->getExpenseId() !== null) {
 				$this->audit->record($companyId, $userId, 'expense', $entry->getExpenseId(), 'bank_unlink', ['bank_entry_id' => $entryId]);
+				/** @var Expense $expense */
+				$expense = $this->expenseMapper->findInCompany($companyId, $entry->getExpenseId());
+				// Paid with this assignment, not by hand before it
+				if ($expense->isPaidLater() && $expense->getPaidOn() !== null && $expense->getPaidAt() >= $entry->getResolvedAt()
+					&& $this->expenseMapper->countReversals($companyId, (int)$expense->getId()) === 0) {
+					$this->expenses->unpay($userId, $companyId, (int)$expense->getId(), true);
+				}
 				$entry->setExpenseId(null);
 			}
 			$entry->setStatus(BankEntry::STATUS_OPEN);

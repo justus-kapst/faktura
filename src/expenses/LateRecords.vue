@@ -33,6 +33,8 @@ function label(kind) {
 	return {
 		document: t('faktura', 'Invoice or credit note'),
 		expense: t('faktura', 'Expense'),
+		expense_payment: t('faktura', 'Payment of an expense'),
+		expense_payment_deleted: t('faktura', 'Payment of an expense taken back'),
 		reversal: t('faktura', 'Reversal'),
 		payment: t('faktura', 'Payment'),
 		payment_deleted: t('faktura', 'Deleted payment'),

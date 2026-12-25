@@ -21,7 +21,7 @@
 			<NcLoadingIcon v-if="loading" :size="32" />
 			<template v-else>
 				<template v-if="expenses.length">
-					<p>{{ t('faktura', 'Expenses with this amount are already recorded. Is it one of them? Then it is not entered twice.') }}</p>
+					<p>{{ t('faktura', 'Expenses that fit this amount are already recorded. Is it one of them? Then it is not entered twice.') }}</p>
 					<ul class="debit__list">
 						<li v-for="e in expenses" :key="e.id">
 							<span class="debit__expense">
@@ -72,6 +72,8 @@ function details(e) {
 		e.number ?? expenseStatusLabel(e.status),
 		e.receiptNumber,
 		e.paidOn ? t('faktura', 'paid on {date}', { date: formatDate(e.paidOn) }) : formatDate(e.receiptDate),
+		e.unpaid ? t('faktura', 'Unpaid') : null,
+		e.discount > 0 ? t('faktura', '{total}, paid less {amount} cash discount', { total: formatMoney(e.grossTotal, e.currency), amount: formatMoney(e.discount, e.currency) }) : null,
 	].filter(Boolean).join(' · ')
 }
 

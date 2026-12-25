@@ -14,7 +14,7 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
-use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\LateRecordMapper;
 use OCA\Faktura\Db\VatPaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
@@ -39,7 +39,7 @@ class VatReturnService {
 		private CompanyMapper $companies,
 		private DocumentTaxMapper $taxes,
 		private PaidTaxes $paidTaxes,
-		private ExpenseMapper $expenses,
+		private InputTax $inputTax,
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
@@ -216,9 +216,13 @@ class VatReturnService {
 		$until = date('Y-m-d', (int)strtotime($to . ' -1 day'));
 		$inputTax = 0;
 		$expenseCount = 0;
-		foreach ($this->expenses->findForInputTax($companyId, $from, $to) as $expense) {
+		$openExpenses = [];
+		foreach ($this->inputTax->between($company, $from, $to) as $expense) {
 			$inputTax += $expense->getDeductibleTax();
 			$expenseCount++;
+			if ($expense->getDeductibleTax() !== 0 && $this->inputTax->countsByChange($company, $expense)) {
+				$openExpenses[] = ['id' => (int)$expense->getId(), 'number' => $expense->getNumber(), 'supplierName' => $expense->getSupplierName(), 'tax' => $expense->getDeductibleTax()];
+			}
 		}
 		$fields[$form['inputTaxField']]['tax'] = $inputTax;
 		$payable = $outputTax - $inputTax;
@@ -234,6 +238,7 @@ class VatReturnService {
 			'smallBusiness' => TaxHistory::smallBusinessOn($company, $until),
 			// Unpaid when the method changed: included in this return as a whole
 			'openInvoices' => array_map(static fn (array $r): array => ['number' => $r['number'], 'base' => $r['base'], 'tax' => $r['tax']], $openInvoices),
+			'openExpenses' => $openExpenses,
 			'currency' => $company->getCurrency() ?: 'EUR',
 			'fields' => array_values(array_filter($fields, static fn (array $f): bool => $f['base'] !== 0 || $f['tax'] !== 0
 				|| in_array($f['key'], [$form['inputTaxField'], $form['payableField']], true))),
@@ -243,6 +248,12 @@ class VatReturnService {
 			'payable' => $payable,
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
+			'inputTaxWhenPaid' => $this->inputTax->needsPayment($company, $from),
+			// Their input tax counts once they are paid
+			'unpaidExpenses' => array_map(static fn (Expense $e): array => [
+				'id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'tax' => $e->getDeductibleTax(),
+				'paidOn' => $e->getPaidOn() === null ? null : substr($e->getPaidOn(), 0, 10),
+			], $this->inputTax->waiting($company, $to)),
 			'drafts' => $this->drafts->between($companyId, $from, $to, true),
 			'unreported' => $unreported,
 			'earlierYears' => $earlierYears,
@@ -250,7 +261,8 @@ class VatReturnService {
 			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
 			// Without cash-basis VAT only payments of down payments, cash discounts and (DE) credited invoices change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash && $changes === [], byPayment: false,
-				byInvoice: $byInvoice, whenRefunded: $whenRefunded),
+				byInvoice: $byInvoice, whenRefunded: $whenRefunded,
+				inputTaxDay: fn (Expense $e): ?string => $this->inputTax->day($company, $e)),
 			'pendingRefunds' => array_map(static fn (array $p): array => ['number' => $p['number'], 'date' => $p['date'], 'amount' => $p['amount']],
 				array_values(array_filter($corrections['pending'], static fn (array $p): bool => array_filter($p['taxes'], static fn (array $t): bool => $keyOf($t) !== null) !== []))),
 			// Paid too much and not paid back within the period, negative if it was paid too much before

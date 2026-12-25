@@ -1,0 +1,307 @@
+<?php
+
+declare(strict_types=1);
+
+// SPDX-FileCopyrightText: 2026 Klaus Fischer
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+namespace OCA\Faktura\Tests\Integration\Service;
+
+use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Expense;
+use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\AccountingExportService;
+use OCA\Faktura\Service\CashBasisService;
+use OCA\Faktura\Service\CompanyService;
+use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\TaxHistory;
+use OCA\Faktura\Service\VatReturnService;
+use OCP\Files\IRootFolder;
+use OCP\IDBConnection;
+use OCP\IUserManager;
+use OCP\Server;
+use PHPUnit\Framework\TestCase;
+
+/** Supplier invoices booked before they are paid */
+final class UnpaidExpenseTest extends TestCase {
+	private const USER = 'faktura-unpaid-test';
+
+	/** @var list<int> */
+	private array $companies = [];
+	private ExpenseService $expenses;
+
+	protected function setUp(): void {
+		$users = Server::get(IUserManager::class);
+		if (!$users->userExists(self::USER)) {
+			$users->createUser(self::USER, 'Test-Password-' . bin2hex(random_bytes(8)));
+		}
+		$this->expenses = Server::get(ExpenseService::class);
+	}
+
+	protected function tearDown(): void {
+		$db = Server::get(IDBConnection::class);
+		foreach ($this->companies as $id) {
+			foreach (['faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users', 'faktura_creditors'] as $table) {
+				$qb = $db->getQueryBuilder();
+				$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($id)))->executeStatement();
+			}
+			$qb = $db->getQueryBuilder();
+			$qb->delete('faktura_companies')->where($qb->expr()->eq('id', $qb->createNamedParameter($id)))->executeStatement();
+		}
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER);
+		if ($folder->nodeExists('Faktura')) {
+			$folder->get('Faktura')->delete();
+		}
+	}
+
+	private function company(string $country, bool $whenPaid): int {
+		$id = (int)Server::get(CompanyService::class)->create(self::USER, $country === 'AT'
+			? ['name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'vatCashBasis' => $whenPaid, 'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien']
+			: ['name' => 'Muster IT', 'countryCode' => 'DE', 'vatId' => 'DE123456789', 'vatCashBasis' => $whenPaid, 'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin'])->getId();
+		$this->companies[] = $id;
+		self::assertSame($whenPaid, (bool)Server::get(CompanyMapper::class)->find($id)->getVatCashBasis());
+		return $id;
+	}
+
+	/** An invoice of 1,200 with 200 VAT of 2 March, due on 1 April */
+	private function book(int $company, array $more = []): Expense {
+		$id = (int)$this->expenses->create(self::USER, $company, $more + [
+			'supplierName' => 'Druck GmbH', 'receiptNumber' => 'D-1', 'receiptDate' => '2026-03-02', 'dueOn' => '2026-04-01',
+			'lines' => [['category' => 'office', 'amount' => '1200', 'vatRate' => '20']],
+		])->getId();
+		return $this->expenses->book(self::USER, $company, $id, unpaid: true);
+	}
+
+	/** @return array<string, int> input tax per month, only months with some */
+	private function inputTax(int $company): array {
+		$out = [];
+		foreach (['03', '04', '05', '06'] as $month) {
+			$out[$month] = Server::get(VatReturnService::class)->report(self::USER, $company, 2026, $month)['inputTax'];
+		}
+		return array_filter($out);
+	}
+
+	private function spent(int $company): int {
+		return Server::get(CashBasisService::class)->year(self::USER, $company, 2026)['expenseTotal'];
+	}
+
+	public function testBookingWithoutPaymentHasToBeWanted(): void {
+		$company = $this->company('AT', false);
+		$id = (int)$this->expenses->create(self::USER, $company, ['supplierName' => 'Druck GmbH', 'receiptDate' => '2026-03-02', 'lines' => [['category' => 'office', 'amount' => '12', 'vatRate' => '20']]])->getId();
+		$this->expectException(FinalizationException::class);
+		$this->expenses->book(self::USER, $company, $id);
+	}
+
+	/** @return array<string, array{string, bool, array<string, int>, array<string, int>}> country, taxed when paid, input tax while unpaid and paid in May */
+	public static function methods(): array {
+		return [
+			'AT by invoice' => ['AT', false, ['03' => 20000], ['03' => 20000]],
+			'AT when paid' => ['AT', true, [], ['05' => 20000]],
+			'DE by invoice' => ['DE', false, ['03' => 20000], ['03' => 20000]],
+			'DE when paid' => ['DE', true, ['03' => 20000], ['03' => 20000]],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('methods')]
+	public function testInputTaxAndExpenseCountWhenTheyShould(string $country, bool $whenPaid, array $unpaid, array $paid): void {
+		$company = $this->company($country, $whenPaid);
+		$expense = $this->book($company);
+		$id = (int)$expense->getId();
+		$waiting = fn (string $month): array => array_column(Server::get(VatReturnService::class)->report(self::USER, $company, 2026, $month)['unpaidExpenses'], 'number');
+
+		self::assertSame([null, null], [$expense->getPaidOn(), $expense->getPaymentMethod()]);
+		self::assertSame([$id], array_map(static fn (Expense $e): int => (int)$e->getId(), $this->expenses->unpaid(self::USER, $company)));
+		self::assertSame([$unpaid, 0], [$this->inputTax($company), $this->spent($company)]);
+		self::assertSame($unpaid === [] ? [$expense->getNumber()] : [], $waiting('04'));
+
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-04', 'paymentMethod' => 'transfer']);
+		self::assertSame([$paid, true], [$this->inputTax($company), $this->spent($company) > 0]);
+		self::assertSame([$unpaid === [] ? [$expense->getNumber()] : [], []], [$waiting('04'), $waiting('05')]);
+		self::assertSame([], $this->expenses->unpaid(self::USER, $company));
+
+		$this->expenses->unpay(self::USER, $company, $id);
+		self::assertSame([$unpaid, 0], [$this->inputTax($company), $this->spent($company)]);
+	}
+
+	/** Returns that were filed must not change with the update */
+	public function testExpensesBookedBeforeTheUpdateKeepTheirMonth(): void {
+		$company = $this->company('AT', true);
+		$expense = $this->book($company);
+		$expense = $this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04']);
+		$expense->setInputTaxRule(null);
+		$expense->setPaidAt(null);
+		Server::get(ExpenseMapper::class)->update($expense);
+		self::assertSame(['03' => 20000], $this->inputTax($company));
+	}
+
+	/** UStR 2000 Rz 2481: nothing is deducted twice or lost when the method changes */
+	public function testChangeOfTheMethodCountsInputTaxOnce(): void {
+		foreach ([[false, '2026-04-01', ['03' => 20000]], [true, '2026-04-01', ['04' => 20000]]] as [$before, $since, $counted]) {
+			$company = $this->company('AT', $before);
+			$expense = $this->book($company);
+			$mapper = Server::get(CompanyMapper::class);
+			$entity = $mapper->find($company);
+			$entity->setVatCashBasis(!$before);
+			TaxHistory::change($entity, TaxHistory::CASH_BASIS, $before, $since);
+			$mapper->update($entity);
+			self::assertSame($counted, $this->inputTax($company));
+			$named = array_column(Server::get(VatReturnService::class)->report(self::USER, $company, 2026, '04')['openExpenses'], 'number');
+			self::assertSame($before ? [$expense->getNumber()] : [], $named);
+			$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04']);
+			self::assertSame($counted, $this->inputTax($company));
+		}
+	}
+
+	public function testCashDiscountLowersCostAndInputTaxOnTheDayOfThePayment(): void {
+		$company = $this->company('DE', false);
+		$expense = $this->book($company, ['lines' => [
+			['category' => 'office', 'amount' => '800', 'vatRate' => '19'],
+			['category' => 'telecom', 'amount' => '400.01', 'vatRate' => '7', 'privatePercent' => '50'],
+		]]);
+		$id = (int)$expense->getId();
+		$pay = fn (array $more) => $this->expenses->pay(self::USER, $company, $id, $more + ['paidOn' => '2026-05-04']);
+		foreach ([['amount' => '1176'], ['amount' => '1300', 'discount' => true], ['amount' => '0', 'discount' => true], ['amount' => '1176', 'discount' => true, 'paymentMethod' => 'cash'], ['paidOn' => '2100-01-01']] as $refused) {
+			try {
+				$pay($refused);
+				self::fail('Accepted ' . json_encode($refused));
+			} catch (ValidationException $e) {
+				self::assertCount(1, $e->errors);
+			}
+		}
+		$before = $this->inputTax($company)['03'];
+		$pay(['amount' => '1176', 'discount' => true]);
+		$read = $this->expenses->get(self::USER, $company, $id);
+		self::assertSame(2401, $read['discount']['amount']);
+		$discount = $this->expenses->get(self::USER, $company, $read['discount']['id']);
+		self::assertSame(-2401, array_sum(array_map(static fn ($l): int => $l->getNet() + $l->getTax(), $discount['lines'])));
+		// 16.01 with 19 % and 8.00 with 7 %, half of it private
+		self::assertSame(['03' => $before, '05' => -256 - 26], $this->inputTax($company));
+		try {
+			$this->expenses->reverse(self::USER, $company, $read['discount']['id']);
+			self::fail('The discount was reversed on its own');
+		} catch (FinalizationException $e) {
+			self::assertSame('expense_discount', $e->reason);
+		}
+
+		$spent = $this->spent($company);
+		$this->expenses->unpay(self::USER, $company, $id);
+		self::assertSame(['03' => $before], $this->inputTax($company));
+		self::assertNull($this->expenses->get(self::USER, $company, $id)['discount']);
+		$pay(['amount' => '1176', 'discount' => true]);
+		self::assertSame($spent, $this->spent($company));
+
+		$this->expenses->reverse(self::USER, $company, $id, '2026-06-01');
+		self::assertSame(0, $this->spent($company));
+		self::assertSame(0, array_sum($this->inputTax($company)));
+	}
+
+	public function testDiscountOfAnAssetIsRefused(): void {
+		$company = $this->company('AT', false);
+		$expense = $this->book($company, ['lines' => [['category' => 'depreciation', 'amount' => '3000', 'vatRate' => '20']]]);
+		$this->expectException(FinalizationException::class);
+		$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04', 'amount' => '2900', 'discount' => true]);
+	}
+
+	/** @return array<string, array{string, bool}> */
+	public static function countries(): array {
+		return ['AT' => ['AT', true], 'DE' => ['DE', false]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('countries')]
+	public function testReversedUnpaidMovesNothing(string $country, bool $whenPaid): void {
+		$company = $this->company($country, $whenPaid);
+		$expense = $this->book($company);
+		$this->expenses->reverse(self::USER, $company, (int)$expense->getId(), '2026-05-10');
+		self::assertSame([], $this->expenses->unpaid(self::USER, $company));
+		self::assertSame([0, 0], [$this->spent($company), array_sum($this->inputTax($company))]);
+		self::assertSame(['2800' => 0, '33000' => 0, '1200' => 0, '70000' => 0], $this->balances($company, $country));
+	}
+
+	/** @return array<string, array{string, bool, bool}> */
+	public static function exports(): array {
+		return ['AT when paid' => ['AT', true, false], 'AT by invoice' => ['AT', false, false], 'DE' => ['DE', false, false], 'DE personal accounts' => ['DE', false, true]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('exports')]
+	public function testExportClearsTheCreditor(string $country, bool $whenPaid, bool $personal): void {
+		$company = $this->company($country, $whenPaid);
+		if ($personal) {
+			$service = Server::get(AccountingExportService::class);
+			$service->updateSettings(self::USER, $company, ['personalCreditors' => true, 'firstCreditorAccount' => '70000'] + $service->settings(self::USER, $company)['settings']);
+		}
+		$bank = $country === 'AT' ? '2800' : '1200';
+		$creditors = $country === 'AT' ? '33000' : '70000';
+		$expense = $this->book($company);
+		$id = (int)$expense->getId();
+		self::assertSame([0, $whenPaid ? 0 : -120000], [$this->balances($company, $country)[$bank], $this->balances($company, $country)[$creditors]]);
+
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-04', 'amount' => '1176', 'discount' => true]);
+		self::assertSame([-117600, 0], [$this->balances($company, $country)[$bank], $this->balances($company, $country)[$creditors]]);
+
+		$this->expenses->reverse(self::USER, $company, $id, '2026-06-01');
+		self::assertSame([0, 0], [$this->balances($company, $country)[$bank], $this->balances($company, $country)[$creditors]]);
+	}
+
+	/** The tax advisor has the file already: what was paid since, or taken back, is named */
+	#[\PHPUnit\Framework\Attributes\DataProvider('countries')]
+	public function testPaymentsAfterTheExportAreNamed(string $country, bool $whenPaid): void {
+		$company = $this->company($country, $whenPaid);
+		$number = $this->book($company)->getNumber();
+		$id = (int)$this->expenses->unpaid(self::USER, $company)[0]->getId();
+		$format = $country === 'AT' ? 'rzl' : 'datev';
+		$service = Server::get(AccountingExportService::class);
+		if ($country === 'DE') {
+			$service->updateSettings(self::USER, $company, ['consultantNumber' => 1001, 'clientNumber' => 1] + $service->settings(self::USER, $company)['settings']);
+		}
+		$export = function () use ($service, $company, $format): void {
+			$service->export(self::USER, $company, $format, 2026, '05');
+			// The clock has seconds only
+			sleep(1);
+		};
+		$late = fn (): array => array_map(static fn (?array $l): array => array_map(static fn (array $r): array => [$r['kind'], $r['number'], $r['amount']], $l['records'] ?? []), [
+			$service->preview(self::USER, $company, $format, 2026, '05')['late'], Server::get(VatReturnService::class)->report(self::USER, $company, 2026, '05')['late'],
+		]);
+		$export();
+		self::assertSame([[], []], $late());
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-04']);
+		$paid = [['expense_payment', $number, 120000]];
+		self::assertSame([$paid, $whenPaid ? $paid : []], $late());
+
+		$export();
+		self::assertSame([[], []], $late());
+		$this->expenses->unpay(self::USER, $company, $id);
+		$undone = [['expense_payment_deleted', $number, -120000]];
+		self::assertSame([$undone, $whenPaid ? $undone : []], $late());
+	}
+
+	/** @return array<string, int> balances of the year on bank and creditors, cents */
+	private function balances(int $company, string $country): array {
+		$sum = ['2800' => 0, '33000' => 0, '1200' => 0, '70000' => 0];
+		$cents = static fn (string $amount): int => (int)str_replace(',', '', $amount);
+		$service = Server::get(AccountingExportService::class);
+		if ($country === 'AT') {
+			$rows = explode("\r\n", rtrim($service->export(self::USER, $company, 'rzl', 2026, 'year')['content']));
+			foreach (array_filter($rows) as $row) {
+				$f = explode(';', $row);
+				if (isset($sum[$f[0]])) {
+					$sum[$f[0]] += $cents($f[6]) - $cents($f[7]);
+				}
+			}
+			return $sum;
+		}
+		$service->updateSettings(self::USER, $company, ['consultantNumber' => 1001, 'clientNumber' => 1] + $service->settings(self::USER, $company)['settings']);
+		$rows = array_slice(explode("\r\n", rtrim($service->export(self::USER, $company, 'datev', 2026, 'year')['content'])), 2);
+		foreach ($rows as $row) {
+			$f = str_getcsv($row, ';', '"', '');
+			$amount = $cents($f[0]) * ($f[1] === 'S' ? 1 : -1);
+			foreach ([$f[6] => $amount, $f[7] => -$amount] as $account => $value) {
+				if (isset($sum[$account])) {
+					$sum[$account] += $value;
+				}
+			}
+		}
+		return $sum;
+	}
+}

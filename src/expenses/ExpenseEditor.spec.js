@@ -143,7 +143,22 @@ describe('ExpenseEditor', () => {
 		api.expenses.book.mockResolvedValue(await api.expenses.get())
 		await wrapper.findAll('.confirm__button')[1].trigger('click')
 		await flushPromises()
-		expect(api.expenses.book).toHaveBeenCalledWith(1, 7, 'r2')
+		expect(api.expenses.book).toHaveBeenCalledWith(1, 7, 'r2', false)
+	})
+
+	it('books without a payment date as not paid yet and records the payment later', async () => {
+		await open({ status: 'draft', number: null, paidOn: null })
+		const draft = await api.expenses.get()
+		api.expenses.update.mockResolvedValue(draft)
+		await click('Book')
+		expect(wrapper.find('.confirm').text()).toContain('booked as not paid yet')
+		api.expenses.book.mockResolvedValue({ ...draft, expense: { ...draft.expense, status: 'booked', number: 'AB-1', dueOn: '2026-04-01' }, payable: true })
+		await wrapper.findAll('.confirm__button')[1].trigger('click')
+		await flushPromises()
+		expect(api.expenses.book.mock.lastCall[3]).toBe(true)
+		expect(wrapper.text()).toContain('Booked, but not paid yet. Due on')
+		await click('Record payment')
+		expect(wrapper.findComponent({ name: 'PayDialog' }).exists()).toBe(true)
 	})
 
 	it('overwrites nothing that was changed elsewhere and loads it only on request', async () => {

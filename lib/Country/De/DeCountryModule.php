@@ -211,6 +211,11 @@ final class DeCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	/** § 15 Abs. 1 S. 1 Nr. 1 UStG: service and invoice are enough, also with taxation on payment */
+	public function inputTaxNeedsPayment(): bool {
+		return false;
+	}
+
 	public function getExpenseFormFields(): array {
 		return [
 			'goods' => 'Waren, Rohstoffe und Hilfsstoffe',

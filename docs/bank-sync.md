@@ -126,6 +126,9 @@ connection is fetched once a day) needs Nextcloud's background jobs set to
   your SEPA direct debits are recognised as with the file import. With
   automatic booking off, or when the text does not clearly say so, use
   *Book as return debit* under *Bank → To assign*.
+- An outgoing payment can be assigned to an expense that is booked but not
+  paid yet; this records its payment. Expenses with an amount up to 5 %
+  higher are offered too; the difference is shown and booked as cash discount. *Undo* takes the payment back as well.
 - After the daily run you get one notification per company, e.g.
   "3 payments assigned automatically, 1 to review".
 

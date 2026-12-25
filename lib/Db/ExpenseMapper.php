@@ -68,6 +68,19 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/**
+	 * Booked expenses without payment that a debit may have paid, in full or
+	 * less a cash discount.
+	 *
+	 * @param int $most highest total, cents
+	 * @return list<Expense> the closest amount first
+	 */
+	public function findUnpaidBetween(int $companyId, int $gross, int $most): array {
+		$found = array_values(array_filter($this->findUnpaid($companyId), static fn (Expense $e): bool => $e->getGrossTotal() >= $gross && $e->getGrossTotal() <= $most));
+		usort($found, static fn (Expense $a, Expense $b): int => $a->getGrossTotal() <=> $b->getGrossTotal());
+		return $found;
+	}
+
 	/** @return list<Expense> booked expenses that count in the year: paid in it, unless another year was chosen */
 	public function findBookedPaidIn(int $companyId, int $year): array {
 		$qb = $this->db->getQueryBuilder();
@@ -146,6 +159,55 @@ class ExpenseMapper extends CompanyScopedMapper {
 			))
 			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
+	}
+
+	/**
+	 * Booked expenses, without reversals, whose receipt date or payment may
+	 * put their input tax into [from, to). See InputTax::between().
+	 *
+	 * @return list<Expense>
+	 */
+	public function findForInputTaxByPayment(int $companyId, string $from, string $to): array {
+		$qb = $this->db->getQueryBuilder();
+		$e = $qb->expr();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($e->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($e->isNull('reverses_id'))
+			->andWhere($e->lt('receipt_date', $qb->createNamedParameter($to)))
+			->andWhere($e->orX(
+				$e->gte('receipt_date', $qb->createNamedParameter($from)),
+				$e->gte('paid_on', $qb->createNamedParameter($from)),
+				$e->isNull('paid_on'),
+			))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/** @return list<Expense> booked expenses that are not paid yet, the first due first */
+	public function findUnpaid(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('booked')))
+			->andWhere($qb->expr()->isNull('paid_on'));
+		$found = $this->findEntities($qb);
+		$day = static fn (Expense $e): string => substr((string)($e->getDueOn() ?? $e->getReceiptDate()), 0, 10);
+		usort($found, static fn (Expense $a, Expense $b): int => [$day($a), $a->getId()] <=> [$day($b), $b->getId()]);
+		return $found;
+	}
+
+	/** The cash discount taken when the expense was paid, null if there is none. */
+	public function findDiscountOf(int $companyId, int $expenseId): ?Expense {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('discount_of_id', $qb->createNamedParameter($expenseId, IQueryBuilder::PARAM_INT)))
+			->setMaxResults(1);
+		return $this->findEntities($qb)[0] ?? null;
 	}
 
 	/**
@@ -267,6 +329,7 @@ class ExpenseMapper extends CompanyScopedMapper {
 			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($supplier)
 			->andWhere($e->isNull('reverses_id'))
+			->andWhere($e->orX($e->isNull('payment_method'), $e->neq('payment_method', $qb->createNamedParameter(Payment::DISCOUNT))))
 			->andWhere($e->orX(
 				$e->eq('status', $qb->createNamedParameter('booked')),
 				// Saved again later; created_at and updated_at of a new draft may differ by a second
