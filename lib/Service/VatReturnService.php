@@ -40,6 +40,7 @@ class VatReturnService {
 		private DocumentTaxMapper $taxes,
 		private PaidTaxes $paidTaxes,
 		private InputTax $inputTax,
+		private SmallBusinessMonitor $smallBusiness,
 		private InputTaxCorrections $inputTaxCorrections,
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
@@ -259,6 +260,8 @@ class VatReturnService {
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
 			'inputTaxWhenPaid' => $this->inputTax->needsPayment($company, $from),
+			// The receipt date may decide after all: the user has to say so in the company settings
+			'turnoverByReceipt' => $this->inputTax->needsPayment($company, $from) && $this->smallBusiness->yearStatus($company, $year)['previousTurnover'] > InputTax::TURNOVER_BY_RECEIPT,
 			// Their input tax counts once they are paid
 			'unpaidExpenses' => array_map(static fn (Expense $e): array => [
 				'id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'tax' => $e->getDeductibleTax(),

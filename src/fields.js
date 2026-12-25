@@ -105,6 +105,12 @@ export function companyFields() {
 			helper: t('faktura', 'The method can only change on 1 January. Invoices from before stay with the other method. Empty: counts for all years'),
 			when: (form, stored) => changed(form, stored, 'vatCashBasis'),
 		},
+		{
+			key: 'inputTaxYears',
+			label: t('faktura', 'Years with input tax by receipt date'),
+			helper: t('faktura', 'Only if the turnover of the year before was above EUR 2,000,000, or for utilities (§ 12 Abs. 1 Z 1 lit. a UStG): then input tax counts before the invoice is paid. For example: 2026, 2027'),
+			when: (form) => !!form.vatCashBasis && form.countryCode === 'AT',
+		},
 		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank account') },
 		{ key: 'iban', label: 'IBAN' },
 		{ key: 'bic', label: 'BIC' },

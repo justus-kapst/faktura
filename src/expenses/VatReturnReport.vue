@@ -44,6 +44,9 @@
 				{{ t('faktura', 'VAT that you owe yourself as the customer is not included: services from abroad and other reverse charge purchases, and goods bought in other EU countries. Please add them to the return yourself.') }}
 			</NcNoteCard>
 			<DraftNote :drafts="report.drafts" :currency="report.currency" />
+			<NcNoteCard v-if="report.turnoverByReceipt" type="warning">
+				{{ t('faktura', 'The turnover of last year was above EUR 2,000,000. Then input tax counts by receipt date, also before the invoice is paid (§ 12 Abs. 1 Z 1 lit. a UStG). Sales of assets do not count towards the limit. If this applies, please enter {year} in the company settings under “Years with input tax by receipt date”.', { year: report.from.slice(0, 4) }) }}
+			</NcNoteCard>
 			<NcNoteCard v-if="report.unpaidExpenses?.length" type="info">
 				<p>
 					{{ t('faktura', 'The input tax of these expenses is not included, because they were not paid by the end of the period. With taxation on payments received (Ist-Besteuerung) it only counts once the invoice is paid (§ 12 Abs. 1 Z 1 lit. a UStG).') }}

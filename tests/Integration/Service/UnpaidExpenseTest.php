@@ -282,6 +282,31 @@ final class UnpaidExpenseTest extends TestCase {
 		return $this->expenses->pay(self::USER, $company, (int)$this->book($company)->getId(), ['paidOn' => '2026-03-10', 'amount' => '100']);
 	}
 
+	/** Turnover above EUR 2 million in the year before: by receipt date although taxed on payments (UStR 2000 Rz 1819) */
+	public function testInputTaxByReceiptInTheYearsEntered(): void {
+		$company = $this->company('AT', true);
+		$expense = $this->book($company);
+		self::assertSame([], $this->inputTax($company));
+		$companies = Server::get(CompanyService::class);
+		$mapper = Server::get(CompanyMapper::class);
+		$years = fn (string $years) => $companies->update(self::USER, $company, ['inputTaxYears' => $years] + array_intersect_key($mapper->find($company)->jsonSerialize(), array_flip(['name', 'countryCode', 'vatId', 'vatCashBasis', 'street', 'postalCode', 'city'])));
+		try {
+			$years('soon');
+			self::fail('Not a year');
+		} catch (ValidationException $e) {
+			self::assertSame(['inputTaxYears'], array_keys($e->errors));
+		}
+		$years('2027 2026');
+		self::assertSame('2026, 2027', $mapper->find($company)->getInputTaxYears());
+		self::assertSame(['03' => 20000], $this->inputTax($company));
+		$report = Server::get(VatReturnService::class)->report(self::USER, $company, 2026, '04');
+		self::assertSame([[], false, false], [$report['unpaidExpenses'], $report['inputTaxWhenPaid'], $report['turnoverByReceipt']]);
+		$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04']);
+		self::assertSame(['03' => 20000], $this->inputTax($company));
+		$years('2025');
+		self::assertSame(['05' => 20000], $this->inputTax($company));
+	}
+
 	/** UStR 2000 Rz 2481: on the change to VAT by invoice date the rest counts, what was paid did already */
 	public function testChangeOfTheMethodCountsOnlyTheRest(): void {
 		$company = $this->company('AT', true);

@@ -176,6 +176,14 @@ class CompanyService {
 		if (array_key_exists('businessStart', $input)) {
 			$c->setBusinessStart($v->date('businessStart'));
 		}
+		if (array_key_exists('inputTaxYears', $input)) {
+			$years = preg_split('/[\s,;]+/', (string)$v->string('inputTaxYears', false, 255), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+			if (array_filter($years, static fn (string $y): bool => preg_match('/^20\d\d$/', $y) !== 1) !== []) {
+				$v->addError('inputTaxYears', 'Please enter years like 2026, 2027');
+			}
+			sort($years);
+			$c->setInputTaxYears($years === [] ? null : implode(', ', array_unique($years)));
+		}
 		$currency = strtoupper((string)($v->string('currency', false, 3) ?? 'EUR'));
 		if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {
 			$v->addError('currency', 'Invalid currency');

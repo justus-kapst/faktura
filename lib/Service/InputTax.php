@@ -16,13 +16,17 @@ use OCA\Faktura\Db\ExpenseMapper;
  * When the input tax of an expense counts. With the service and the invoice,
  * so by receipt date (AT and DE); in Austria, for companies whose own VAT is
  * due when they are paid (Ist-Besteuerung), only once the invoice is paid as
- * well (§ 12 Abs. 1 Z 1 lit. a UStG 1994).
+ * well (§ 12 Abs. 1 Z 1 lit. a UStG 1994). That does not apply in years after
+ * one with a turnover above EUR 2,000,000; the user enters these years, as
+ * Faktura may not know the whole turnover.
  *
  * Used by the VAT return and the booking export, so both contain the same.
  */
 class InputTax {
 	/** Booked since the payment matters; older expenses keep the receipt date, their returns are filed */
 	public const RULE = 1;
+	/** Turnover of the previous year, in cents, above which the receipt date decides all the same (UStR 2000 Rz 1819) */
+	public const TURNOVER_BY_RECEIPT = 200000000;
 
 	public function __construct(
 		private ExpenseMapper $expenses,
@@ -33,7 +37,8 @@ class InputTax {
 
 	/** Whether the company deducts input tax only when it has paid, for receipts of that day. */
 	public function needsPayment(Company $company, string $day): bool {
-		return TaxHistory::cashBasisOn($company, $day) && $this->countries->get($company->getCountryCode())->inputTaxNeedsPayment();
+		return !in_array(substr($day, 0, 4), explode(', ', (string)$company->getInputTaxYears()), true)
+			&& TaxHistory::cashBasisOn($company, $day) && $this->countries->get($company->getCountryCode())->inputTaxNeedsPayment();
 	}
 
 	/**

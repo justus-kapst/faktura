@@ -98,9 +98,16 @@ reverses the discount as well.
 Expenses booked before this rule existed (`input_tax_rule` null) keep the
 receipt date, because their VAT returns are filed.
 
-Not modelled: the Austrian exceptions (turnover above EUR 2,000,000 in the
-previous year, utilities under § 17 Abs. 1 second sentence, transfer of the
-credit under § 215 Abs. 4 BAO), which deduct by receipt date.
+- Austria, turnover above EUR 2,000,000 in the previous year or utilities under
+  § 17 Abs. 1 second sentence: by receipt date in spite of cash-basis VAT. The
+  years are entered in the company settings (`inputTaxYears`), because Faktura
+  may not know the whole turnover; the VAT return points it out when the
+  recorded turnover is above the limit. The year of the receipt decides. No
+  source says when input tax counts that was unpaid before such a year began;
+  Faktura waits for the payment.
+
+Not modelled: the transfer of the VAT credit to the supplier under § 215 Abs. 4
+BAO, after which it is deductible without payment.
 
 ### Reversal
 

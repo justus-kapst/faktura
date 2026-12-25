@@ -115,6 +115,7 @@ class SettingsTools implements ToolProvider {
 			'smallBusiness' => Schema::bool('Small business (no VAT)'),
 			'smallBusinessSince' => Schema::string('YYYY-MM-DD, first day of the current small business setting, not in the future. Send it with a change; left out, the new setting counts for all years, also in reports of earlier ones'),
 			'vatCashBasis' => Schema::bool('VAT on cash basis (Ist-Versteuerung)'),
+			'inputTaxYears' => Schema::string('Austria, cash-basis VAT: years like "2026, 2027" in which input tax counts by receipt date, because the turnover of the year before was above EUR 2,000,000. Otherwise it counts when the invoice is paid'),
 			'vatCashBasisSince' => Schema::string('YYYY-01-01, first day of the current method (vatCashBasis); invoices from before stay with the other method. Send it with a change; left out, the new method counts for all years'),
 			'showVatReturn' => Schema::bool('Show the advance VAT return although the company is a small business (e.g. reverse charge as recipient)'),
 			'cashBook' => Schema::bool('Show the cash book (default for new companies: true). Turning it off only hides a book already started'),

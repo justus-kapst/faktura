@@ -45,6 +45,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setSmallBusiness(?bool $smallBusiness)
  * @method ?bool getVatCashBasis() VAT due on payment (Ist) instead of invoice (Soll)
  * @method void setVatCashBasis(?bool $vatCashBasis)
+ * @method ?string getInputTaxYears() years with input tax by receipt date in spite of cash-basis VAT, "2026, 2027", see Service\InputTax
+ * @method void setInputTaxYears(?string $inputTaxYears)
  * @method ?bool getShowVatReturn() show the advance VAT return although the company is a small business
  * @method void setShowVatReturn(?bool $showVatReturn)
  * @method ?bool getCashBook() offer the cash book; a book already started goes on without it
@@ -121,6 +123,7 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $registerCourt = null;
 	protected ?bool $smallBusiness = false;
 	protected ?bool $vatCashBasis = false;
+	protected ?string $inputTaxYears = null;
 	protected ?bool $showVatReturn = false;
 	protected ?bool $cashBook = false;
 	protected ?string $businessStart = null;
@@ -168,6 +171,7 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('registerCourt', 'string');
 		$this->addType('smallBusiness', 'boolean');
 		$this->addType('vatCashBasis', 'boolean');
+		$this->addType('inputTaxYears', 'string');
 		$this->addType('showVatReturn', 'boolean');
 		$this->addType('cashBook', 'boolean');
 		$this->addType('businessStart', 'string');
