@@ -17,6 +17,9 @@
 		<p>
 			{{ t('faktura', 'The VAT is part of what the customer paid, unless the customer pays it in addition. It belongs in the return for the period of the payment. If an earlier down payment for the same supply was received without VAT, that is taxed as well. What to do: turn off "Small business" in the company settings, with the day of the payment that exceeded the limit. Then take the invoices back with a credit note and issue them again with VAT.') }}
 		</p>
+		<p>
+			{{ t('faktura', 'The note disappears once the amount is entered as paid back on the credit note; enter it as paid on the new invoice too, both on the day of the original payment. Not named here: invoices from this year without VAT that are only paid next year. By the wording of the decree they are taxed when they are paid as well, but its example only covers payments within the year.') }}
+		</p>
 	</NcNoteCard>
 </template>
 
