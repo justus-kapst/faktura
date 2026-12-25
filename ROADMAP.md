@@ -57,6 +57,7 @@
 - [x] Yearly cash-basis summary: income from payments (split by the invoice's VAT ratio), expenses by payment date, CSV export
 - [x] Business trips: Kilometergeld / Tagesgeld (AT) and mileage / Verpflegungsmehraufwand (DE) from the country module, added as travel lines to an expense (own receipt)
 - [x] Advance VAT return figures: AT U 30 (UVA) and DE UStVA per month or quarter, accrual or cash basis (company setting)
+- [x] VAT for the whole year as help for the annual return (AT U 1, DE USt 2 A), less the recorded payments to the tax office
 - [x] Incoming e-invoices: ZUGFeRD/Factur-X PDF, XRechnung CII and UBL are read when the receipt file is chosen; the editor fills empty fields and takes the lines from the VAT breakdown
 - [x] Suggestions from the PDF text layer and OCR (Nextcloud task processing, needs an OCR provider app); receipt import from a folder, upload and drag and drop, duplicate hint
 - [x] Receipt inbox (docs/expense-inbox.md): IMAP mailboxes and folders in Nextcloud Files are checked in the background; rules (sender, recipient, subject, file name, exclusions, regular expressions), file types, intervals, mark read / flag / move mails, move imported files; password encrypted with ICrypto; no duplicates (per mail attachment and by content); history, notifications, `occ faktura:inbox:check`

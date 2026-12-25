@@ -111,6 +111,27 @@ final class AtCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	public function getVatAnnualForm(int $year): array {
+		// U 1 (2026): the KZ of the U 30 have the same number and meaning. Review every year.
+		$form = $this->getVatReturnForm();
+		$fields = [];
+		foreach ($form['fields'] as $key => $label) {
+			$fields[$key] = $label;
+			if ((string)$key === '020') {
+				$fields['016'] = 'KZ 016 Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG)';
+			}
+		}
+		$fields['090'] = 'KZ 090 Sonstige Berichtigungen (Minderungen für frühere Jahre oder über den Umsatz des Steuersatzes hinaus)';
+		$fields['095'] = 'KZ 095 Zahllast (+) / Gutschrift (−)';
+		return [
+			'form' => 'U 1',
+			'fields' => $fields,
+			'smallBusinessField' => '016',
+			// Guide U 1a: only reductions for the year itself lower the tax base
+			'earlierYearsField' => '090',
+		] + $form;
+	}
+
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string {
 		return match ($category) {
 			'S' => match ($rateE6) {

@@ -240,6 +240,32 @@ backup, changes are in the audit log.
   and are entered as expenses.
 - VAT a small business owes for a fixed asset is part of its cost.
 
+## VAT for the whole year
+
+`GET /companies/{id}/vat-return/{year}/year`: the figures of the VAT return
+for the whole year with the fields of the annual form
+(`CountryModule::getVatAnnualForm()`, **review** every year):
+
+- AT: U 1. The KZ are those of the U 30. Small business turnover goes into
+  KZ 016. Credit notes, cash discounts and refunds that lower what was taxed
+  in an earlier year go into KZ 090 with their VAT and are listed; so the U 1
+  is not simply the sum of twelve U 30. What counts is the sum per invoice
+  and rate: if the year took back more than it taxed, the rest belongs to
+  earlier years.
+- DE: USt 2 A with its own Kz; form lines for 2025 to 2027. Exempt turnover
+  without input tax deduction has several Kz (286, 287, 240), the user picks
+  the right one. Small business turnover goes into Kz 236. Negative amounts
+  stay in the turnover of the year.
+
+Below it: VAT of the year less the recorded payments to the tax office for
+that year. The USt 2 A asks for the declared advance payments, which Faktura
+does not know, so a hint asks to compare them.
+
+Not included: VAT owed as the customer (reverse charge, intra-Community
+acquisitions). Not confirmed by an official source: whether the U 1 accepts
+negative tax bases. Faktura puts 0 there and the VAT into KZ 090, as in the
+U 30.
+
 ## Yearly summary
 
 `GET /companies/{id}/cash-basis/{year}`: income (net, VAT), expenses per

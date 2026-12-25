@@ -86,3 +86,14 @@ it('VAT return: lets the user choose the month of a down payment without an offi
 	expect(answers).toHaveLength(2)
 	vi.useRealTimers()
 })
+
+it('VAT return: shows what is left of the year after the recorded payments', async () => {
+	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, shallow: true, global: { renderStubDefaultSlot: true } })
+	answers[0].resolve({ form: 'U 1', year: 2025, to: '2025-12-31', fields: [], unreported: [], payable: 50000, currency: 'EUR', earlierYears: [{ document: 'GS-1', date: '2025-01-10', base: -10000, tax: -2000 }], annual: { country: 'AT', advance: 60000, final: 0, open: -10000, recorded: 4 } })
+	await flushPromises()
+	expect(wrapper.html()).toContain('Annual VAT return (U 1)')
+	expect(wrapper.html()).toContain('Refund to expect')
+	expect(wrapper.html()).toContain('GS-1')
+	expect(wrapper.html()).not.toContain('The year is not over yet')
+	expect(wrapper.html()).not.toContain('USt 2 A')
+})

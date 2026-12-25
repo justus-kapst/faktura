@@ -161,10 +161,10 @@ class DocumentTools implements ToolProvider {
 					return $report;
 				}, readOnly: true, idempotent: true),
 			new Tool('get_vat_report', 'read', 'Get VAT report',
-				'VAT return figures (UVA / UStVA) of a month or quarter. Amounts in cents. downPayments.waiting are reported with their final invoice; for downPayments.choices without a month the user has to choose it in the app.',
+				'VAT return figures (UVA / UStVA) of a month or quarter, or of a whole year for the annual return (AT U 1, DE USt 2 A). Amounts in cents. For a year, annual.open is what is left after the payments to the tax office recorded in Faktura; earlierYears are reductions of what was taxed in earlier years. downPayments.waiting are reported with their final invoice; for downPayments.choices without a month the user has to choose it in the app.',
 				Schema::company([
 					'year' => Schema::int('Year'),
-					'period' => Schema::string('Month "01".."12" or quarter "Q1".."Q4"'),
+					'period' => Schema::string('Month "01".."12", quarter "Q1".."Q4" or "year"'),
 				], ['year', 'period']),
 				fn (Args $a, string $u) => $this->vatReturns->report($u, $a->companyId(), $a->int('year'), $a->string('period')),
 				readOnly: true, idempotent: true),

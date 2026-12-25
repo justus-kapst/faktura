@@ -17,7 +17,7 @@ use OCP\AppFramework\Http\Response;
 use OCP\IRequest;
 use OCP\IUserSession;
 
-/** Advance VAT return figures (UVA / UStVA) per month or quarter. */
+/** Advance VAT return figures (UVA / UStVA) per month or quarter, and for the annual return. */
 #[OpenAPI(scope: OpenAPI::SCOPE_IGNORE)]
 class VatReturnController extends Controller {
 	use ApiErrors;
@@ -32,7 +32,7 @@ class VatReturnController extends Controller {
 	}
 
 	#[NoAdminRequired]
-	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/vat-return/{year}/{period}', requirements: ['year' => '\d{4}', 'period' => '(0[1-9]|1[0-2]|Q[1-4])'])]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/vat-return/{year}/{period}', requirements: ['year' => '\d{4}', 'period' => '(0[1-9]|1[0-2]|Q[1-4]|year)'])]
 	public function show(int $companyId, int $year, string $period): Response {
 		return $this->handle(fn () => $this->vatReturns->report($this->userId(), $companyId, $year, $period));
 	}

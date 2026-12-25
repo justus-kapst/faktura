@@ -6,7 +6,7 @@
 <template>
 	<div class="vat-return">
 		<div class="vat-return__header">
-			<h2>{{ report ? t('faktura', 'Advance VAT return ({form})', { form: report.form }) : t('faktura', 'Advance VAT return') }}</h2>
+			<h2>{{ title }}</h2>
 			<NcSelect
 				v-model="year"
 				class="vat-return__select"
@@ -29,7 +29,15 @@
 		<NcNoteCard v-if="error" type="error" :text="error" />
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<template v-else-if="report">
-			<NcNoteCard v-if="report.smallBusiness" type="info">
+			<NcNoteCard v-if="report.annual && report.to >= localToday()" type="warning">
+				{{ t('faktura', 'The year is not over yet: these are the figures so far.') }}
+			</NcNoteCard>
+			<NcNoteCard v-if="report.smallBusiness && report.annual" type="info">
+				{{ report.annual.country === 'DE'
+					? t('faktura', 'Small businesses usually do not have to file an annual VAT return, unless they owe VAT anyway or the tax office asks for it. VAT that you owe as the customer (reverse charge) is not included: please add it yourself.')
+					: t('faktura', 'Small businesses only have to file an annual VAT return if their turnover is above EUR 55,000 or they owe VAT. VAT that you owe as the customer (reverse charge) is not included: please add it yourself.') }}
+			</NcNoteCard>
+			<NcNoteCard v-else-if="report.smallBusiness" type="info">
 				{{ t('faktura', 'The company is a small business: usually no advance VAT return is required. It is needed when you owe VAT anyway, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold. Faktura does not include such purchases yet: add them to the return yourself.') }}
 			</NcNoteCard>
 			<NcNoteCard v-else type="info">
@@ -62,12 +70,70 @@
 								{{ f.base ? money(f.base) : '' }}
 							</td>
 							<td class="num">
-								{{ f.tax || f.key === report.fields[report.fields.length - 1].key ? money(f.tax) : '' }}
+								{{ f.tax || !f.base ? money(f.tax) : '' }}
 							</td>
 						</tr>
 					</tbody>
 				</table>
 			</div>
+			<template v-if="report.earlierYears?.length">
+				<h3>{{ t('faktura', 'Reductions for earlier years') }}</h3>
+				<p class="muted">
+					{{ t('faktura', 'Credit notes, cash discounts and refunds that lower what was taxed in an earlier year. The guide to the U 1 asks for their VAT in KZ 090; they do not lower the turnover of this year.') }}
+				</p>
+				<ul>
+					<li v-for="(e, i) in report.earlierYears" :key="i">
+						{{ formatDate(e.date) }} · {{ e.document }} · {{ t('faktura', 'net {net}, VAT {vat}', { net: money(e.base), vat: money(e.tax) }) }}
+					</li>
+				</ul>
+			</template>
+			<section v-if="report.annual" class="vat-return__settlement">
+				<h3>{{ t('faktura', 'Already paid for {year}', { year: report.year }) }}</h3>
+				<p v-if="!report.annual.recorded" class="muted">
+					{{ t('faktura', 'No payments to the tax office are recorded for this year. Record them below, then Faktura shows what is left.') }}
+				</p>
+				<table v-else v-stack-table class="vat-return__table">
+					<thead>
+						<tr>
+							<th />
+							<th class="num">
+								{{ t('faktura', 'Amount') }}
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						<tr>
+							<td>{{ t('faktura', 'VAT of the year') }}</td>
+							<td class="num">
+								{{ money(report.payable) }}
+							</td>
+						</tr>
+						<tr>
+							<td>{{ t('faktura', 'Advance payments recorded, less refunds') }}</td>
+							<td class="num">
+								{{ money(-report.annual.advance) }}
+							</td>
+						</tr>
+						<tr v-if="report.annual.final">
+							<td>{{ t('faktura', 'Payments and refunds for the annual return') }}</td>
+							<td class="num">
+								{{ money(-report.annual.final) }}
+							</td>
+						</tr>
+						<tr class="vat-return__total">
+							<td>{{ report.annual.open < 0 ? t('faktura', 'Refund to expect') : t('faktura', 'Still to pay') }}</td>
+							<td class="num">
+								{{ money(Math.abs(report.annual.open)) }}
+							</td>
+						</tr>
+					</tbody>
+				</table>
+				<p class="muted">
+					{{ report.annual.country === 'DE'
+						? t('faktura', 'The USt 2 A asks for the advance payments as declared (line "Vorauszahlungssoll"), including the special prepayment, not for what was paid. Please compare them with your advance returns. Enter tax bases in whole euros. The return is due by 31 July of the following year, later with a tax advisor.')
+						: t('faktura', 'Please compare the advance payments with your tax account in FinanzOnline. The return is due by the end of April of the following year, by the end of June when filed online, later with a tax advisor.') }}
+				</p>
+			</section>
 			<section v-if="report.downPayments?.choices.length" class="vat-return__choices">
 				<h3>{{ t('faktura', 'Down payments: please choose the month') }}</h3>
 				<NcNoteCard v-for="field in choiceFields" :key="field" :type="undecided ? 'warning' : 'info'">
@@ -110,7 +176,7 @@
 				</ul>
 			</template>
 		</template>
-		<VatPayments :companyId="companyId" :year="year" />
+		<VatPayments :companyId="companyId" :year="year" @changed="period === 'year' && load()" />
 	</div>
 </template>
 
@@ -125,7 +191,7 @@ import DraftNote from './DraftNote.vue'
 import LateRecords from './LateRecords.vue'
 import VatPayments from './VatPayments.vue'
 import { api, errorText } from '../api.js'
-import { formatDate } from '../documents.js'
+import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 import { currentCompany } from '../store.js'
 
@@ -139,6 +205,7 @@ const monthNames = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toL
 const periods = [
 	...monthNames.map((name, i) => ({ value: String(i + 1).padStart(2, '0'), label: name })),
 	...[1, 2, 3, 4].map((q) => ({ value: 'Q' + q, label: t('faktura', 'Quarter {q}', { q }) })),
+	{ value: 'year', label: t('faktura', 'Whole year') },
 ]
 // Default: the previous month, which is usually due now
 const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1)
@@ -147,6 +214,15 @@ const period = ref(String(previous.getMonth() + 1).padStart(2, '0'))
 const report = ref(null)
 const loading = ref(true)
 const error = ref('')
+
+const title = computed(() => {
+	if (!report.value) {
+		return t('faktura', 'VAT return')
+	}
+	return report.value.annual
+		? t('faktura', 'Annual VAT return ({form})', { form: report.value.form })
+		: t('faktura', 'Advance VAT return ({form})', { form: report.value.form })
+})
 
 /** @param {number} cents amount */
 function money(cents) {
@@ -280,6 +356,10 @@ onMounted(load)
 .vat-return__total td {
 	font-weight: bold;
 	border-top: 2px solid var(--color-border-dark);
+}
+
+.vat-return__settlement .vat-return__table {
+	margin-bottom: 12px;
 }
 
 .vat-return__choice {

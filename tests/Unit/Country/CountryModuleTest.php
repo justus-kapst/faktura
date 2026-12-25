@@ -119,6 +119,22 @@ final class CountryModuleTest extends TestCase {
 		self::assertNull($at->getVatReturnField('AE', 0, 'CH'));
 	}
 
+	public function testAnnualVatFormsCoverEveryFieldOfTheAdvanceReturn(): void {
+		foreach ([new AtCountryModule(), new DeCountryModule()] as $module) {
+			$advance = $module->getVatReturnForm();
+			foreach ([2024, 2025, 2026, 2027] as $year) {
+				$annual = $module->getVatAnnualForm($year);
+				self::assertSame([], array_diff_key($advance['fields'], $annual['fields']));
+				self::assertArrayHasKey($annual['smallBusinessField'], $annual['fields']);
+				self::assertSame($annual['payableField'], (string)array_key_last($annual['fields']));
+			}
+		}
+		$de = new DeCountryModule();
+		self::assertStringStartsWith('Zeile 22, Kz 177 ', $de->getVatAnnualForm(2025)['fields']['81']);
+		self::assertStringStartsWith('Zeile 24, Kz 177 ', $de->getVatAnnualForm(2026)['fields']['81']);
+		self::assertStringStartsWith('Kz 177 ', $de->getVatAnnualForm(2024)['fields']['81'], 'lines of that year not checked');
+	}
+
 	public function testPeriodOfDownPayments(): void {
 		$timings = static fn ($module): array => array_map(static fn (array $c): string => $module->getDownPaymentTiming(...$c),
 			[['S', 'DE'], ['AE', 'AT'], ['AE', 'DE'], ['AE', 'FR'], ['AE', 'CH'], ['K', 'FR'], ['G', 'CH'], ['E', 'DE']]);

@@ -81,6 +81,40 @@ final class DeCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	public function getVatAnnualForm(int $year): array {
+		// USt 2 A of 2025, 2026 and 2027. The numbers are not those of the UStVA; the lines move. Review every year.
+		$lines = match (true) {
+			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '83' => '118'],
+			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '83' => '124'],
+			default => [],
+		};
+		$fields = [
+			'81' => 'Kz 177 Steuerpflichtige Umsätze 19 %',
+			'86' => 'Kz 275 Steuerpflichtige Umsätze 7 %',
+			'87' => 'Kz 157 Steuerpflichtige Umsätze 0 % (§ 12 Abs. 3 UStG)',
+			'41' => 'Kz 741 Innergemeinschaftliche Lieferungen an Abnehmer mit USt-IdNr.',
+			// Field 43 also takes other exempt supplies (Kz 237), but Faktura only puts exports there
+			'43' => 'Kz 752 Ausfuhrlieferungen',
+			// Several fields, depending on the paragraph of the exemption
+			'48' => 'Kz 286, 287 oder 240 Steuerfreie Umsätze ohne Vorsteuerabzug (je nach Befreiung)',
+			'236' => 'Kz 236 Steuerfreie Umsätze der Kleinunternehmer (§ 19 UStG)',
+			'21' => 'Kz 721 Nicht steuerbare sonstige Leistungen (EU, § 18b UStG)',
+			'45' => 'Kz 205 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
+			'60' => 'Kz 209 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
+			'66' => 'Kz 320 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
+			'83' => 'Kz 816 Verbleibende Umsatzsteuer (+) / Überschuss (−)',
+		];
+		foreach ($lines as $key => $line) {
+			$fields[$key] = 'Zeile ' . $line . ', ' . $fields[$key];
+		}
+		return [
+			'form' => 'USt 2 A',
+			'fields' => $fields,
+			'smallBusinessField' => '236',
+			'earlierYearsField' => null,
+		] + $this->getVatReturnForm();
+	}
+
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string {
 		return match ($category) {
 			'S' => match ($rateE6) {

@@ -16,6 +16,7 @@ use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\LateRecordMapper;
+use OCA\Faktura\Db\VatPaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCP\AppFramework\Db\TTransactional;
@@ -24,7 +25,8 @@ use OCP\IDBConnection;
 
 /**
  * Advance VAT return figures (AT: UVA / U 30, DE: UStVA) for a month or a
- * quarter, to be transferred to FinanzOnline / ELSTER by hand. Output VAT
+ * quarter, or the figures of the annual return (AT: U 1, DE: USt 2 A), to be
+ * transferred to FinanzOnline / ELSTER by hand. Output VAT
  * comes from final invoices and credit notes (by issue date, or by payment
  * with cash basis), input tax from booked expenses (by receipt date).
  * Not a filed return: the figures have to be checked.
@@ -43,6 +45,7 @@ class VatReturnService {
 		private LateRecordMapper $late,
 		private DownPaymentPeriods $downPayments,
 		private OpenDrafts $drafts,
+		private VatPaymentMapper $vatPayments,
 		private DocumentMapper $documents,
 		private DocumentLineMapper $lines,
 		private AuditLogService $audit,
@@ -52,7 +55,7 @@ class VatReturnService {
 	}
 
 	/**
-	 * @param string $period "01".."12" for a month, "Q1".."Q4" for a quarter
+	 * @param string $period "01".."12" for a month, "Q1".."Q4" for a quarter, "year" for the annual return
 	 * @return array<string, mixed>
 	 */
 	public function report(string $userId, int $companyId, int $year, string $period): array {
@@ -60,12 +63,14 @@ class VatReturnService {
 		[$from, $to] = self::range($year, $period);
 		$company = $this->companies->find($companyId);
 		$country = $this->countries->get($company->getCountryCode());
-		$form = $country->getVatReturnForm();
+		$annual = $period === 'year';
+		$form = $annual ? $country->getVatAnnualForm($year) : $country->getVatReturnForm();
 		$cash = (bool)$company->getVatCashBasis();
 
 		$fields = [];
 		foreach ($form['fields'] as $key => $label) {
-			$fields[$key] = ['key' => $key, 'label' => $label, 'base' => 0, 'tax' => 0];
+			// PHP turns keys like "66" into integers
+			$fields[$key] = ['key' => (string)$key, 'label' => $label, 'base' => 0, 'tax' => 0];
 		}
 		$unreported = [];
 		$outputTax = 0;
@@ -109,12 +114,14 @@ class VatReturnService {
 					'rate_e6' => $t['rate_e6'], 'base' => $t['net'], 'tax' => $t['tax'], 'buyer_country' => $company->getCountryCode()];
 			}
 		}
+		// Per invoice and field: what the year took back beyond what it taxed itself
+		$perInvoice = [];
 		foreach ($rows as $r) {
 			[$base, $tax] = [$r['base'], $r['tax']];
-			// Turnover of a small business is exempt, but has no field of its own here.
+			// Turnover of a small business is exempt, but only the annual return has a field for it.
 			// Documents only have this category when they were issued as a small business.
 			$small = ($r['type'] ?? '') !== CashTypes::INCOME || $company->getSmallBusiness();
-			$key = $r['category'] === 'E' && $small ? null : $fieldOf($r);
+			$key = $r['category'] === 'E' && $small ? $form['smallBusinessField'] ?? null : $fieldOf($r);
 			if ($key === null || !isset($fields[$key])) {
 				$unreported[] = ['document' => $r['number'], 'date' => $r['date'], 'category' => $r['category'], 'base' => $base];
 				continue;
@@ -124,6 +131,28 @@ class VatReturnService {
 			$outputTax += $tax;
 			if ($form['totalField'] !== null) {
 				$fields[$form['totalField']]['base'] += $base;
+			}
+			if (isset($r['invoice_id'])) {
+				$sum = $perInvoice[$key . '|' . $r['invoice_id']] ?? ['base' => 0, 'tax' => 0];
+				// The last document is the one that lowered it
+				$perInvoice[$key . '|' . $r['invoice_id']] = ['base' => $sum['base'] + $base, 'tax' => $sum['tax'] + $tax, 'field' => (string)$key,
+					'document' => $r['number'], 'date' => $r['date']];
+			}
+		}
+
+		$earlierYears = [];
+		if (($form['earlierYearsField'] ?? null) !== null) {
+			foreach ($perInvoice as $sum) {
+				if ($sum['tax'] >= 0) {
+					continue;
+				}
+				$fields[$sum['field']]['base'] -= $sum['base'];
+				$fields[$sum['field']]['tax'] -= $sum['tax'];
+				if ($form['totalField'] !== null) {
+					$fields[$form['totalField']]['base'] -= $sum['base'];
+				}
+				$fields[$form['earlierYearsField']]['tax'] += $sum['tax'];
+				$earlierYears[] = ['document' => $sum['document'], 'date' => $sum['date'], 'base' => $sum['base'], 'tax' => $sum['tax']];
 			}
 		}
 
@@ -169,10 +198,34 @@ class VatReturnService {
 			'expenses' => $expenseCount,
 			'drafts' => $this->drafts->between($companyId, $from, $to, true),
 			'unreported' => $unreported,
+			'earlierYears' => $earlierYears,
+			'annual' => $annual ? ['country' => $company->getCountryCode()] + $this->settlement($companyId, $year, $payable) : null,
 			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
 			// Without cash-basis VAT only down payments and cash discounts change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false),
 		];
+	}
+
+	/**
+	 * What is left of the VAT of a year after the recorded payments to the tax
+	 * office. Advance payments and payments for the annual return itself apart.
+	 *
+	 * @return array{advance: int, final: int, open: int, recorded: int}
+	 */
+	private function settlement(int $companyId, int $year, int $payable): array {
+		$advance = $final = $recorded = 0;
+		foreach ($this->vatPayments->findConcerning($companyId, $year) as $p) {
+			if ($p->getVatYear() !== $year) {
+				continue;
+			}
+			$recorded++;
+			if ($p->getPeriod() === 'year') {
+				$final += $p->getAmount();
+			} else {
+				$advance += $p->getAmount();
+			}
+		}
+		return ['advance' => $advance, 'final' => $final, 'open' => $payable - $advance - $final, 'recorded' => $recorded];
 	}
 
 	/**
@@ -221,6 +274,9 @@ class VatReturnService {
 		} elseif (preg_match('/^(0[1-9]|1[0-2])$/', $period) === 1) {
 			$start = (int)$period;
 			$months = 1;
+		} elseif ($period === 'year') {
+			$start = 1;
+			$months = 12;
 		} else {
 			throw new ValidationException(['period' => 'Invalid value']);
 		}

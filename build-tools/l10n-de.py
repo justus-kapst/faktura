@@ -2062,6 +2062,22 @@ T = {
  "VAT refunded by the tax office": "Vom Finanzamt erstattete Umsatzsteuer", "VAT paid to the tax office": "An das Finanzamt gezahlte Umsatzsteuer",
  "No VAT payments to the tax office and no refunds are recorded for this year. If there were any, the profit is not complete: please record them in the view \"VAT return\".": "Für dieses Jahr sind keine Umsatzsteuer-Zahlungen ans Finanzamt und keine Erstattungen erfasst. Falls es welche gab, ist der Gewinn unvollständig: bitte unter „USt-Voranmeldung“ eintragen.",
  "Gross method: received VAT counts as income and paid input tax as expense, VAT paid to the tax office as expense and refunds as income.": "Bruttomethode: Vereinnahmte Umsatzsteuer zählt als Einnahme und gezahlte Vorsteuer als Ausgabe, Umsatzsteuer-Zahlungen ans Finanzamt als Ausgabe und Erstattungen als Einnahme.",
+ # VAT for the whole year (annual return)
+ "Annual VAT return ({form})": "Umsatzsteuer-Jahreserklärung ({form})",
+ "The year is not over yet: these are the figures so far.": "Das Jahr ist noch nicht zu Ende: Das sind die bisherigen Werte.",
+ "Small businesses usually do not have to file an annual VAT return, unless they owe VAT anyway or the tax office asks for it. VAT that you owe as the customer (reverse charge) is not included: please add it yourself.": "Kleinunternehmer müssen meist keine Umsatzsteuer-Jahreserklärung abgeben, außer sie schulden trotzdem Umsatzsteuer oder das Finanzamt fordert dazu auf. Umsatzsteuer, die Sie als Kunde schulden (Reverse Charge), ist nicht enthalten: bitte selbst ergänzen.",
+ "Small businesses only have to file an annual VAT return if their turnover is above EUR 55,000 or they owe VAT. VAT that you owe as the customer (reverse charge) is not included: please add it yourself.": "Kleinunternehmer müssen nur dann eine Umsatzsteuer-Jahreserklärung abgeben, wenn der Umsatz über 55.000 Euro liegt oder sie Umsatzsteuer schulden. Umsatzsteuer, die Sie als Kunde schulden (Reverse Charge), ist nicht enthalten: bitte selbst ergänzen.",
+ "Reductions for earlier years": "Minderungen für frühere Jahre",
+ "Credit notes, cash discounts and refunds that lower what was taxed in an earlier year. The guide to the U 1 asks for their VAT in KZ 090; they do not lower the turnover of this year.": "Gutschriften, Skonti und Rückzahlungen, die etwas mindern, das in einem früheren Jahr versteuert wurde. Laut Ausfüllhilfe zur U 1 gehört ihre Umsatzsteuer in KZ 090; sie mindern nicht den Umsatz dieses Jahres.",
+ "net {net}, VAT {vat}": "netto {net}, USt {vat}",
+ "Already paid for {year}": "Für {year} bereits gezahlt",
+ "No payments to the tax office are recorded for this year. Record them below, then Faktura shows what is left.": "Für dieses Jahr sind keine Zahlungen ans Finanzamt erfasst. Unten eingetragen, zeigt Faktura, was noch offen ist.",
+ "VAT of the year": "Umsatzsteuer des Jahres",
+ "Advance payments recorded, less refunds": "Erfasste Vorauszahlungen abzüglich Erstattungen",
+ "Payments and refunds for the annual return": "Zahlungen und Erstattungen zur Jahreserklärung",
+ "Still to pay": "Noch zu zahlen", "Refund to expect": "Zu erwartende Erstattung",
+ "The USt 2 A asks for the advance payments as declared (line \"Vorauszahlungssoll\"), including the special prepayment, not for what was paid. Please compare them with your advance returns. Enter tax bases in whole euros. The return is due by 31 July of the following year, later with a tax advisor.": "In der USt 2 A sind die Vorauszahlungen so einzutragen, wie sie angemeldet wurden (Zeile „Vorauszahlungssoll“), samt Sondervorauszahlung, nicht wie sie gezahlt wurden. Bitte mit den Voranmeldungen vergleichen. Bemessungsgrundlagen in vollen Euro eintragen. Die Erklärung ist bis 31. Juli des Folgejahres abzugeben, mit Steuerberatung später.",
+ "Please compare the advance payments with your tax account in FinanzOnline. The return is due by the end of April of the following year, by the end of June when filed online, later with a tax advisor.": "Bitte die Vorauszahlungen mit dem Abgabenkonto in FinanzOnline vergleichen. Die Erklärung ist bis Ende April des Folgejahres abzugeben, elektronisch bis Ende Juni, mit Steuerberatung später.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

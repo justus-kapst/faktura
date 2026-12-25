@@ -115,6 +115,18 @@ interface CountryModule {
 	public function getVatReturnForm(): array;
 
 	/**
+	 * VAT return for the whole year (AT: U 1, DE: USt 2 A), in the shape and
+	 * with the field keys of getVatReturnForm(); only the labels carry the
+	 * numbers of the annual form. In addition:
+	 * - smallBusinessField: exempt turnover of a small business
+	 * - earlierYearsField: VAT of reductions (credit notes, cash discounts) of
+	 *   what was taxed in earlier years; null if they lower the turnover
+	 *
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string}
+	 */
+	public function getVatAnnualForm(int $year): array;
+
+	/**
 	 * Field of the VAT return a document tax line belongs to, or null when
 	 * it is not reported there (e.g. EU services, only in the EC sales list).
 	 */

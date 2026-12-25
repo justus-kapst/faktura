@@ -13,6 +13,7 @@ use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Service\VatPaymentService;
 use OCA\Faktura\Service\VatReturnService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
@@ -22,7 +23,7 @@ use PHPUnit\Framework\TestCase;
 
 final class VatReturnServiceTest extends TestCase {
 	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
-		'faktura_customers', 'faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
+		'faktura_customers', 'faktura_expense_lines', 'faktura_expenses', 'faktura_vat_payments', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
 	private const USER = 'faktura-vatreturn-test';
 
 	private int $companyId = 0;
@@ -114,8 +115,58 @@ final class VatReturnServiceTest extends TestCase {
 		$this->assertSame(7500, $f['83']['tax']);
 	}
 
+	public function testWholeYearLessRecordedPayments(): void {
+		$this->setUpCompany('DE');
+		$year = (int)date('Y');
+		$payments = Server::get(VatPaymentService::class);
+		foreach ([['100', '01', $year, false], ['30', 'special', $year, true], ['25', 'year', $year, false], ['999', 'year', $year - 1, false]] as [$amount, $period, $vatYear, $refund]) {
+			$payments->create(self::USER, $this->companyId, ['paidOn' => $year . '-03-05', 'amount' => $amount, 'refund' => $refund, 'vatYear' => $vatYear, 'period' => $period]);
+		}
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, 'year');
+		$f = array_column($r['fields'], null, 'key');
+		$this->assertSame('USt 2 A', $r['form']);
+		$this->assertSame([$year . '-01-01', $year . '-12-31'], [$r['from'], $r['to']]);
+		$this->assertStringContainsString('Kz 177 ', $f['81']['label']);
+		$this->assertSame([100000, 19000], [$f['81']['base'], $f['81']['tax']]);
+		$this->assertSame(17000, $f['83']['tax']);
+		$this->assertSame(['country' => 'DE', 'advance' => 7000, 'final' => 2500, 'open' => 7500, 'recorded' => 3], $r['annual']);
+		$this->assertNull(Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $this->period())['annual']);
+	}
+
+	public function testAustriaReductionsForEarlierYearsGoIntoField090(): void {
+		$invoiceId = $this->setUpCompany('AT');
+		$year = (int)date('Y');
+		$documents = Server::get(DocumentService::class);
+		$service = Server::get(VatReturnService::class);
+		$documents->finalize(self::USER, $this->companyId, $documents->derive(self::USER, $this->companyId, $invoiceId, 'credit_note')->getId());
+
+		// Invoice and credit note in the same year cancel each other out
+		$same = $service->report(self::USER, $this->companyId, $year, 'year');
+		$this->assertSame([], $same['earlierYears']);
+		$this->assertArrayNotHasKey('090', array_column($same['fields'], null, 'key'));
+
+		$qb = Server::get(IDBConnection::class)->getQueryBuilder();
+		$qb->update('faktura_documents')->set('issue_date', $qb->createNamedParameter(($year - 1) . '-12-01'))
+			->where($qb->expr()->eq('id', $qb->createNamedParameter($invoiceId)))->executeStatement();
+		$r = $service->report(self::USER, $this->companyId, $year, 'year');
+		$f = array_column($r['fields'], null, 'key');
+		$this->assertSame('U 1', $r['form']);
+		$this->assertArrayNotHasKey('022', $f);
+		$this->assertArrayNotHasKey('000', $f, 'does not lower the turnover of this year');
+		$this->assertSame(-20000, $f['090']['tax']);
+		$this->assertSame(-22000, $f['095']['tax']);
+		$this->assertSame([[-100000, -20000]], array_map(static fn (array $e): array => [$e['base'], $e['tax']], $r['earlierYears']));
+	}
+
+	public function testGermanyShowsZeroLines(): void {
+		$this->setUpCompany('DE');
+		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y') - 3, '01');
+		$this->assertSame(['66', '83'], array_column($r['fields'], 'key'));
+	}
+
 	public function testRange(): void {
 		$this->assertSame(['2026-10-01', '2027-01-01'], VatReturnService::range(2026, 'Q4'));
 		$this->assertSame(['2026-02-01', '2026-03-01'], VatReturnService::range(2026, '02'));
+		$this->assertSame(['2026-01-01', '2027-01-01'], VatReturnService::range(2026, 'year'));
 	}
 }
