@@ -42,7 +42,6 @@ class VatReturnService {
 		private InputTax $inputTax,
 		private SmallBusinessMonitor $smallBusiness,
 		private InputTaxCorrections $inputTaxCorrections,
-		private SmallBusinessMonitor $smallBusiness,
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
