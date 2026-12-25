@@ -133,7 +133,7 @@ class CashLedger {
 	 * that is not in the book (paid before its start) moves no cash: the
 	 * opening balance was counted, so it has the mistake corrected already.
 	 *
-	 * @param list<ExpenseLine> $lines
+	 * @param list<ExpenseLine> $lines with those of a cash discount, which lower the amount paid
 	 * @param ?string $requestId see append()
 	 */
 	public function recordExpense(Expense $expense, array $lines, ?string $userId, bool $checkBalance = true, ?string $reason = null, ?string $requestId = null): ?CashEntry {
@@ -142,6 +142,7 @@ class CashLedger {
 		if ($expense->getPaymentMethod() !== 'cash' || $expense->getGrossTotal() === 0 || !$this->covers($companyId, $date)) {
 			return null;
 		}
+		$paid = array_sum(array_map(static fn (ExpenseLine $l): int => $l->getNet() + $l->getTax(), $lines));
 		$rows = array_map(static fn (ExpenseLine $l): array => ['rate_e6' => $l->getVatRateE6(), 'net' => $l->getNet(), 'tax' => $l->getTax()], $lines);
 		$reverses = $expense->getReversesId() !== null ? $this->entries->findByExpense($companyId, $expense->getReversesId()) : null;
 
@@ -153,7 +154,7 @@ class CashLedger {
 		$bought = implode(', ', array_unique(array_filter(array_map(static fn (ExpenseLine $l): string => trim((string)$l->getDescription()), $lines))));
 		// Before the goods, so that a long text never cuts it off
 		$vehicles = implode(', ', array_unique(array_filter(array_map(static fn (ExpenseLine $l): string => (string)$l->getVehicle(), $lines))));
-		$entry = $this->entry($companyId, $date, CashTypes::EXPENSE, -$expense->getGrossTotal(),
+		$entry = $this->entry($companyId, $date, CashTypes::EXPENSE, -$paid,
 			($reverses !== null ? 'Storno ' . $reverses->getNumber() . ' ' : ($expense->getGrossTotal() < 0 ? 'Erstattung ' : '')) . $expense->getSupplierName()
 			. ((string)$expense->getReceiptNumber() !== '' ? ' ' . $expense->getReceiptNumber() : '') . ($vehicles !== '' ? ', ' . $vehicles : '') . ($bought !== '' ? ': ' . $bought : ''));
 		$entry->setRequestKey($requestId);

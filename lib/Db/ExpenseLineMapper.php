@@ -69,4 +69,32 @@ class ExpenseLineMapper extends CompanyScopedMapper {
 		}
 		return $out;
 	}
+
+	/**
+	 * The lines of the cash discounts taken when paying: a discount has the
+	 * lines of its expense in the same order.
+	 *
+	 * @return array<int, ExpenseLine> by the id of the line they lower
+	 */
+	public function findDiscounts(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('d.*')
+			->selectAlias('l.id', 'lowers_id')
+			->from('faktura_expenses', 'e')
+			->innerJoin('e', $this->getTableName(), 'd', $qb->expr()->eq('d.expense_id', 'e.id'))
+			->innerJoin('e', $this->getTableName(), 'l', $qb->expr()->andX(
+				$qb->expr()->eq('l.expense_id', 'e.discount_of_id'),
+				$qb->expr()->eq('l.position', 'd.position'),
+			))
+			->where($qb->expr()->eq('e.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$out = [];
+		while ($row = $result->fetch()) {
+			$lowers = (int)$row['lowers_id'];
+			unset($row['lowers_id']);
+			$out[$lowers] = $this->mapRowToEntity($row);
+		}
+		$result->closeCursor();
+		return $out;
+	}
 }

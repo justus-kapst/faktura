@@ -13,7 +13,9 @@ use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AccountingExportService;
+use OCA\Faktura\Service\AssetService;
 use OCA\Faktura\Service\CashBasisService;
+use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\TaxHistory;
@@ -43,7 +45,7 @@ final class UnpaidExpenseTest extends TestCase {
 	protected function tearDown(): void {
 		$db = Server::get(IDBConnection::class);
 		foreach ($this->companies as $id) {
-			foreach (['faktura_expense_parts', 'faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users', 'faktura_creditors'] as $table) {
+			foreach (['faktura_expense_parts', 'faktura_assets', 'faktura_cash_entries', 'faktura_cash_books', 'faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users', 'faktura_creditors'] as $table) {
 				$qb = $db->getQueryBuilder();
 				$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($id)))->executeStatement();
 			}
@@ -162,7 +164,7 @@ final class UnpaidExpenseTest extends TestCase {
 		]]);
 		$id = (int)$expense->getId();
 		$pay = fn (array $more) => $this->expenses->pay(self::USER, $company, $id, $more + ['paidOn' => '2026-05-04']);
-		foreach ([['amount' => '1300'], ['amount' => '1300', 'discount' => true], ['amount' => '0', 'discount' => true], ['amount' => '1176', 'discount' => true, 'paymentMethod' => 'cash'], ['paidOn' => '2100-01-01']] as $refused) {
+		foreach ([['amount' => '1300'], ['amount' => '1300', 'discount' => true], ['amount' => '0', 'discount' => true], ['paidOn' => '2100-01-01']] as $refused) {
 			try {
 				$pay($refused);
 				self::fail('Accepted ' . json_encode($refused));
@@ -324,11 +326,91 @@ final class UnpaidExpenseTest extends TestCase {
 		self::assertSame($counted, $this->inputTax($company));
 	}
 
-	public function testDiscountOfAnAssetIsRefused(): void {
+	/** A machine of 3,600 with 600 VAT, and office supplies of 1,200 with 200 VAT */
+	private function machine(int $company, string $receiptDate = '2026-03-02'): Expense {
+		return $this->book($company, ['receiptDate' => $receiptDate, 'lines' => [
+			['category' => 'office', 'amount' => '1200', 'vatRate' => '20'], ['category' => 'depreciation', 'amount' => '3600', 'vatRate' => '20'],
+		]]);
+	}
+
+	/** @return array<string, mixed> the only asset, taken over from the receipt */
+	private function takeOver(int $company): array {
+		$assets = Server::get(AssetService::class);
+		[$line] = $assets->candidates(self::USER, $company);
+		return $assets->create(self::USER, $company, ['name' => 'Drucker', 'acquiredOn' => '2026-03-02', 'cost' => sprintf('%.2f', $line['cost'] / 100), 'usefulLifeYears' => 5, 'method' => 'linear', 'expenseLineId' => $line['expenseLineId']]);
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('countries')]
+	public function testDiscountLowersTheCostOfAnAsset(string $country, bool $whenPaid): void {
+		$company = $this->company($country, $whenPaid);
+		$assets = Server::get(AssetService::class);
+		$id = (int)$this->machine($company)->getId();
+		$asset = $this->takeOver($company);
+		self::assertSame(300000, $asset['cost']);
+		$cost = fn (): int => $assets->get(self::USER, $company, $asset['id'])['cost'];
+
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-04', 'amount' => '4656', 'discount' => true]);
+		self::assertSame([291000, 77600], [$cost(), array_sum($this->inputTax($company))]);
+		// Office supplies less 3 %, and the depreciation: AT half a year or a whole one, DE ten months
+		$year = Server::get(CashBasisService::class)->year(self::USER, $company, 2026);
+		$depreciation = $assets->register(self::USER, $company, 2026)['totals']['amount'];
+		self::assertSame($country === 'AT' ? 58200 : 48500, $depreciation);
+		// Export: the account of fixed assets follows, for DATEV with VAT
+		self::assertSame($country === 'AT' ? 291000 : 349200, array_sum(array_slice($this->balances($company, $country, $country === 'AT' ? '0600' : '490', '0490'), 4)));
+		self::assertSame(97000 + $depreciation, array_sum(array_column(array_filter($year['expenses'], static fn (array $e): bool => in_array($e['category'], ['office', 'depreciation'], true)), 'amount')));
+
+		$this->expenses->unpay(self::USER, $company, $id);
+		self::assertSame(300000, $cost());
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-04']);
+		self::assertSame(100000 + $assets->register(self::USER, $company, 2026)['totals']['amount'], array_sum(array_column(array_filter(Server::get(CashBasisService::class)->year(self::USER, $company, 2026)['expenses'], static fn (array $e): bool => in_array($e['category'], ['office', 'depreciation'], true)), 'amount')));
+	}
+
+	public function testAssetTakenOverAfterTheDiscountHasTheLowerCost(): void {
+		$company = $this->company('DE', false);
+		$id = (int)$this->machine($company)->getId();
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-04', 'amount' => '4656', 'discount' => true]);
+		$asset = $this->takeOver($company);
+		self::assertSame(291000, $asset['cost']);
+		$this->expenses->unpay(self::USER, $company, $id);
+		self::assertSame(300000, Server::get(AssetService::class)->get(self::USER, $company, $asset['id'])['cost']);
+	}
+
+	public function testDiscountOfAnAssetFromAnEarlierYearIsRefused(): void {
 		$company = $this->company('AT', false);
-		$expense = $this->book($company, ['lines' => [['category' => 'depreciation', 'amount' => '3000', 'vatRate' => '20']]]);
+		$expense = $this->machine($company, '2025-12-10');
 		$this->expectException(FinalizationException::class);
-		$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04', 'amount' => '2900', 'discount' => true]);
+		$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-01-04', 'amount' => '4656', 'discount' => true]);
+	}
+
+	/** @return array<string, array{bool}> */
+	public static function cashBooks(): array {
+		return ['entered in the cash book' => [true], 'taken over when it starts' => [false]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('cashBooks')]
+	public function testCashDiscountPaidInCash(bool $before): void {
+		$company = $this->company('AT', false);
+		$books = Server::get(CashBookService::class);
+		$start = fn () => $books->start(self::USER, $company, ['startDate' => '2026-05-01', 'openingBalance' => '1180']);
+		$id = (int)$this->book($company)->getId();
+		if ($before) {
+			$start();
+		}
+		// 1,200 would be more than there is
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-04', 'paymentMethod' => 'cash', 'amount' => '1176', 'discount' => true]);
+		if (!$before) {
+			$start();
+		}
+		$month = $books->month(self::USER, $company, '2026-05');
+		self::assertSame([-117600, 400], [$month['entries'][0]['amount'], $month['closingBalance']]);
+		self::assertSame(['office'], array_column($month['categories'], 'category'));
+		self::assertSame([[98000, 19600]], array_map(static fn (array $t): array => [$t['net'], $t['tax']], $month['taxes']));
+		self::assertSame([98000, 19600], [$this->spent($company), array_sum($this->inputTax($company))]);
+		self::assertSame(0, $this->balances($company, 'AT')['33000']);
+
+		$this->expenses->reverse(self::USER, $company, $id, '2026-05-04', 'Irrtum');
+		$month = $books->month(self::USER, $company, '2026-05');
+		self::assertSame([118000, 0, 0], [$month['closingBalance'], $this->spent($company), array_sum($this->inputTax($company))]);
 	}
 
 	/** @return array<string, array{string, bool}> */
@@ -414,8 +496,8 @@ final class UnpaidExpenseTest extends TestCase {
 	}
 
 	/** @return array<string, int> balances of the year on bank and creditors, cents */
-	private function balances(int $company, string $country): array {
-		$sum = ['2800' => 0, '33000' => 0, '1200' => 0, '70000' => 0];
+	private function balances(int $company, string $country, string ...$more): array {
+		$sum = array_fill_keys(['2800', '33000', '1200', '70000', ...$more], 0);
 		$cents = static fn (string $amount): int => (int)str_replace(',', '', $amount);
 		$service = Server::get(AccountingExportService::class);
 		if ($country === 'AT') {

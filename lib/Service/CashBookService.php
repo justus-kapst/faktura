@@ -859,6 +859,25 @@ class CashBookService {
 		return $reversal !== null && $reversal->getPaidOn() <= $e->getPaidOn();
 	}
 
+	/**
+	 * Lines of expenses with those of the cash discount, which was not paid.
+	 *
+	 * @param list<int> $expenseIds
+	 * @return array<int, list<ExpenseLine>> by expense
+	 */
+	private function paidLines(int $companyId, array $expenseIds): array {
+		$out = $this->expenseLines->findByExpenses($companyId, $expenseIds);
+		$discounts = $this->expenseLines->findDiscounts($companyId);
+		foreach ($out as $id => $lines) {
+			foreach ($lines as $line) {
+				if (isset($discounts[(int)$line->getId()])) {
+					$out[$id][] = $discounts[(int)$line->getId()];
+				}
+			}
+		}
+		return $out;
+	}
+
 	/** Takes over the cash payments and expenses recorded since the start. */
 	private function takeOver(CashBook $book, string $userId): void {
 		$companyId = $book->getCompanyId();
@@ -881,7 +900,7 @@ class CashBookService {
 		// A purchase that was taken back by the day it is dated never moved cash
 		$expenses = array_values(array_filter($this->expenses->findCashBetween($companyId, $from, $until),
 			fn (Expense $e): bool => $e->getReversesId() !== null || !$this->wasTakenBack($e)));
-		$lines = $this->expenseLines->findByExpenses($companyId, array_map(static fn (Expense $e): int => (int)$e->getId(), $expenses));
+		$lines = $this->paidLines($companyId, array_map(static fn (Expense $e): int => (int)$e->getId(), $expenses));
 		foreach ($expenses as $expense) {
 			$moves[] = [substr((string)$expense->getPaidOn(), 0, 10), $expense->getGrossTotal() < 0 ? 0 : 1, (int)$expense->getId(),
 				fn () => $this->ledger->recordExpense($expense, $lines[(int)$expense->getId()] ?? [], $userId, false,
@@ -995,7 +1014,7 @@ class CashBookService {
 		}
 		$taxes = ['in' => [], 'out' => []];
 		$found = $this->entries->findBetween($companyId, $from, $to);
-		$expenseLines = $this->expenseLines->findByExpenses($companyId, array_values(array_filter(array_map(static fn (CashEntry $e): ?int => $e->getExpenseId(), $found))));
+		$expenseLines = $this->paidLines($companyId, array_values(array_filter(array_map(static fn (CashEntry $e): ?int => $e->getExpenseId(), $found))));
 		$categories = [];
 		foreach ($found as $entry) {
 			$balance += $entry->getAmount();

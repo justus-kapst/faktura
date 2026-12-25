@@ -60,8 +60,13 @@ by a reversal.
 If less is paid because of a cash discount, the difference is booked as an
 entry of its own with negative amounts, split over the lines, on the day of the
 payment. This has to be confirmed (`discount: true`), an amount that differs
-is otherwise refused. Not possible for cash payments and for purchases in an
-asset category.
+is otherwise refused. Paid in cash, the cash book gets one entry with the
+amount paid. If a line is a fixed asset, the discount lowers the cost in the
+asset register (AT § 203 (2) UGB, DE § 255 (1) sentence 3 HGB, H 6.2 EStH), and
+its line does not count as an expense either; an asset taken over later starts
+with the lower cost. Taking the payment back raises the cost again. If the
+payment is in a later year than the purchase, the discount is refused: the cost
+would change from that year on, which the register cannot show.
 
 Less without a cash discount is a part payment (`faktura_expense_parts`: day,
 method, amount, bank transaction). What is left stays in the list; the last

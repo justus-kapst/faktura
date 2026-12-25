@@ -62,6 +62,7 @@ class ExpenseService {
 		private CashLedger $cash,
 		private VehicleService $vehicles,
 		private AssetMapper $assets,
+		private AssetService $register,
 		private BankEntryMapper $bankEntries,
 		private TurnOfYearService $turnOfYear,
 		private ExpensePartMapper $parts,
@@ -365,7 +366,9 @@ class ExpenseService {
 			$discount = $this->expenses->findDiscountOf($companyId, $id);
 			[$reversal, $lines] = $this->insertReversal($original, $userId, $date, $today, $reason);
 			if ($discount !== null) {
-				[$taken] = $this->insertReversal($discount, $userId, $date, $today, $reason);
+				[$taken, $less] = $this->insertReversal($discount, $userId, $date, $today, $reason);
+				// The cash book moved only what was really paid
+				array_push($lines, ...$less);
 				$taken->setDiscountOfId((int)$reversal->getId());
 				$this->expenses->update($taken);
 			}
@@ -424,7 +427,7 @@ class ExpenseService {
 		$expense = $this->payable($companyId, $id);
 		$this->preparePayment($companyId);
 		if ($method === 'cash') {
-			$this->cash->prepare($companyId, (string)$paidOn, -$expense->getGrossTotal());
+			$this->cash->prepare($companyId, (string)$paidOn, -($discount ? $amount ?? $expense->getGrossTotal() : $expense->getGrossTotal()));
 		}
 		return $this->atomic(function () use ($userId, $companyId, $id, $paidOn, $method, $amount, $discount): Expense {
 			$this->audit->lock($companyId);
@@ -465,14 +468,7 @@ class ExpenseService {
 			if (!$discount) {
 				return $this->recordPart($userId, $expense, $paidOn, $method, $open - $rest, $bankEntryId);
 			}
-			if ($method === 'cash') {
-				throw new ValidationException(['amount' => 'A cash discount cannot be recorded for a cash payment. Please reverse the expense and enter it again with the amount paid.']);
-			}
-			foreach ($lines as $line) {
-				if (in_array($line->getCategory(), AssetService::ASSET_CATEGORIES, true)) {
-					throw new FinalizationException('discount_asset', 'The cash discount lowers the cost of a fixed asset, which Faktura cannot do afterwards. Please reverse the expense and enter it again with the amount paid.');
-				}
-			}
+			$this->register->assertDiscount($expense, $lines, $paidOn);
 		}
 		$expense->setPaidOn($paidOn);
 		$expense->setPaymentMethod($method);
@@ -481,11 +477,15 @@ class ExpenseService {
 		$expense->setContentHash(hash('sha256', CanonicalJson::encode(self::hashedContent($expense, $lines))));
 		$expense = $this->expenses->update($expense);
 		$taken = $rest !== 0 ? $this->insertDiscount($expense, $lines, $rest, $userId) : null;
+		$less = $taken !== null ? $this->lines->findByExpense($companyId, (int)$taken->getId()) : [];
+		if ($taken !== null) {
+			$this->register->applyDiscount($userId, $expense, $lines, $less);
+		}
 		$this->audit->record($companyId, $userId, 'expense', $id, 'pay', [
 			'number' => $expense->getNumber(), 'paid_on' => $paidOn, 'method' => $method, 'amount' => $open - $rest,
 			'discount' => $taken?->getNumber(), 'content_hash' => $expense->getContentHash(),
 		]);
-		$this->cash->recordExpense($expense, $lines, $userId);
+		$this->cash->recordExpense($expense, [...$lines, ...$less], $userId);
 		return $expense;
 	}
 
@@ -595,6 +595,7 @@ class ExpenseService {
 			$discount = $this->expenses->findDiscountOf($companyId, $id);
 			if ($discount !== null) {
 				$this->insertReversal($discount, $userId, substr((string)$discount->getPaidOn(), 0, 10), $today, null);
+				$this->register->applyDiscount($userId, $expense, $this->lines->findByExpense($companyId, $id), $this->lines->findByExpense($companyId, (int)$discount->getId()), true);
 				// The expense may get another one with its next payment
 				$discount->setDiscountOfId(null);
 				$discount->setUpdatedAt($this->time->getTime());

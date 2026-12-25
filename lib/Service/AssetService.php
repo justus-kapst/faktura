@@ -21,6 +21,7 @@ use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\PastYearsException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\ExpenseCalculator;
@@ -133,7 +134,7 @@ class AssetService {
 			'entries' => $entries,
 			'proceeds' => $proceeds,
 			'warnings' => $warnings,
-			'linkedLines' => $this->assets->linkedLineIds($companyId),
+			'linkedLines' => $this->withDiscounts($companyId, $this->assets->linkedLineIds($companyId)),
 			'unregistered' => array_values(array_filter(
 				$this->openCandidates($companyId),
 				static fn (array $c): bool => $c['needsAsset'] && (int)substr((string)$c['paidOn'], 0, 4) === $year,
@@ -309,10 +310,93 @@ class AssetService {
 		return $this->openCandidates($companyId);
 	}
 
+	/**
+	 * Adds the lines of cash discounts to the lines they lower.
+	 *
+	 * @param list<int> $lineIds
+	 * @return list<int>
+	 */
+	public function withDiscounts(int $companyId, array $lineIds): array {
+		$discounts = $lineIds === [] ? [] : array_intersect_key($this->lines->findDiscounts($companyId), array_flip($lineIds));
+		return [...$lineIds, ...array_values(array_map(static fn (ExpenseLine $l): int => (int)$l->getId(), $discounts))];
+	}
+
+	/**
+	 * A cash discount lowers the cost of an asset when it is taken (DE § 255
+	 * Abs. 1 S. 3 HGB, H 6.2 EStH). In a later year than the purchase the
+	 * depreciation would have to change from then on, which the register cannot show.
+	 *
+	 * @param list<ExpenseLine> $lines of the expense
+	 * @throws FinalizationException
+	 */
+	public function assertDiscount(Expense $expense, array $lines, string $paidOn): void {
+		$needsAsset = array_column(array_filter($this->openCandidates($expense->getCompanyId()), static fn (array $c): bool => $c['needsAsset']), null, 'expenseLineId');
+		$assets = $this->ofLines($expense->getCompanyId(), $lines);
+		foreach ($lines as $line) {
+			$asset = $assets[(int)$line->getId()] ?? null;
+			$bought = $asset?->getAcquiredOn() ?? (isset($needsAsset[(int)$line->getId()]) ? (string)$expense->getReceiptDate() : null);
+			if ($bought !== null && substr($paidOn, 0, 4) > substr($bought, 0, 4)) {
+				throw new FinalizationException('discount_asset', 'The cash discount lowers the cost of a fixed asset bought in an earlier year, which Faktura cannot do afterwards. Please reverse the expense and enter it again with the amount paid.');
+			}
+		}
+	}
+
+	/**
+	 * Lowers the cost of the assets on the expense by a cash discount, or
+	 * raises it again. Within a transaction, after locking.
+	 *
+	 * @param list<ExpenseLine> $lines of the expense
+	 * @param list<ExpenseLine> $discount its lines, in the same order, negative
+	 */
+	public function applyDiscount(string $userId, Expense $expense, array $lines, array $discount, bool $undo = false): void {
+		$companyId = $expense->getCompanyId();
+		$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$this->companies->find($companyId)->getSmallBusiness());
+		$assets = $this->ofLines($companyId, $lines);
+		foreach ($lines as $i => $line) {
+			$asset = $assets[(int)$line->getId()] ?? null;
+			if ($asset === null || !isset($discount[$i])) {
+				continue;
+			}
+			$full = $line->getNet() + self::vatInCost($line, $withoutInputTax);
+			$less = $discount[$i]->getNet() + self::vatInCost($discount[$i], $withoutInputTax);
+			[$from, $to] = $undo ? [$full + $less, $full] : [$full, $full + $less];
+			// The asset may be only a part of the line, or cost more than it
+			$cost = $asset->getCost() >= $from ? $asset->getCost() + $to - $from : (int)round($asset->getCost() * $to / max($from, 1));
+			$before = self::audited($asset);
+			$asset->setCost(max($cost, 1));
+			$this->setRecognizedCost($asset, $this->rules($companyId));
+			$asset->setUpdatedAt($this->time->getTime());
+			$this->assets->update($asset);
+			$this->audit->record($companyId, $userId, 'asset', (int)$asset->getId(), 'update', ['changes' => AuditDiff::changes($before, self::audited($asset))]);
+		}
+	}
+
+	/**
+	 * @param list<ExpenseLine> $lines
+	 * @return array<int, Asset> by line id
+	 */
+	private function ofLines(int $companyId, array $lines): array {
+		$ids = array_map(static fn (ExpenseLine $l): int => (int)$l->getId(), $lines);
+		$out = [];
+		foreach ($this->assets->findByCompany($companyId) as $asset) {
+			if (in_array($asset->getExpenseLineId(), $ids, true)) {
+				$out[(int)$asset->getExpenseLineId()] = $asset;
+			}
+		}
+		return $out;
+	}
+
+	private function setRecognizedCost(Asset $a, DepreciationRules $rules): void {
+		$cars = $rules->cars;
+		$a->setRecognizedCost($cars === null || $a->getAssetType() === CarRules::OTHER ? null
+			: $cars->recognizedCost($a->getCost(), $this->isNetCost($a), $a->getNewPrice()));
+	}
+
 	/** @return list<array<string, mixed>> */
 	private function openCandidates(int $companyId): array {
 		$smallBusiness = (bool)$this->companies->find($companyId)->getSmallBusiness();
 		$linked = array_flip($this->assets->linkedLineIds($companyId));
+		$discounts = $this->lines->findDiscounts($companyId);
 		$rules = $this->rules($companyId);
 		$expenses = $this->expenses->findAllInCompany($companyId, 100000);
 		$booked = array_values(array_filter(
@@ -337,7 +421,9 @@ class AssetService {
 				if (isset($linked[(int)$line->getId()]) || !in_array($line->getCategory(), self::ASSET_CATEGORIES, true)) {
 					continue;
 				}
-				$cost = $line->getNet() + self::vatInCost($line, $withoutInputTax);
+				$discount = $discounts[(int)$line->getId()] ?? null;
+				$net = $line->getNet() + ($discount?->getNet() ?? 0);
+				$cost = $net + self::vatInCost($line, $withoutInputTax) + ($discount !== null ? self::vatInCost($discount, $withoutInputTax) : 0);
 				$out[] = [
 					'expenseId' => (int)$expense->getId(),
 					'expenseLineId' => (int)$line->getId(),
@@ -347,11 +433,12 @@ class AssetService {
 					'description' => $line->getDescription(),
 					'category' => $line->getCategory(),
 					'categoryLabel' => ExpenseCategories::label($line->getCategory()),
-					'net' => $line->getNet(),
+					// Without a cash discount taken when paying
+					'net' => $net,
 					'cost' => $cost,
 					'paidOn' => $expense->getPaidOn(),
 					// Counts in full as long as it is not in the register
-					'needsAsset' => $line->getCategory() === 'depreciation' || ($rules->lowValueNet ? $line->getNet() : $cost) > $rules->lowValueLimit,
+					'needsAsset' => $line->getCategory() === 'depreciation' || ($rules->lowValueNet ? $net : $cost) > $rules->lowValueLimit,
 					'privatePercent' => ScaledDecimal::toString($line->getPrivatePercentE6()),
 				];
 			}
@@ -505,9 +592,7 @@ class AssetService {
 		if ($method === Depreciation::IMMEDIATE && self::lowValueBasis($a) !== $before && $this->lowValueCost($a, $rules) > $rules->lowValueLimit) {
 			throw new ValidationException(['method' => 'Only for low-value assets']);
 		}
-		$cars = $rules->cars;
-		$a->setRecognizedCost($cars === null || $a->getAssetType() === CarRules::OTHER ? null
-			: $cars->recognizedCost($a->getCost(), $this->isNetCost($a), $a->getNewPrice()));
+		$this->setRecognizedCost($a, $rules);
 	}
 
 	/**

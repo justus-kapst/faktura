@@ -20,6 +20,7 @@ use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
+use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
@@ -59,6 +60,7 @@ class BookingCollector {
 	public function __construct(
 		private DocumentTaxMapper $taxes,
 		private ExpenseMapper $expenses,
+		private ExpenseLineMapper $expenseLines,
 		private ExpenseParts $expenseParts,
 		private PaymentMapper $payments,
 		private BankAccountMapper $bankAccounts,
@@ -155,6 +157,10 @@ class BookingCollector {
 			if ($asset->getExpenseLineId() !== null && ($asset->getCategory() !== 'low_value_assets' || $asset->getMethod() !== Depreciation::IMMEDIATE)) {
 				$assetLines[$asset->getExpenseLineId()] = true;
 			}
+		}
+		// A cash discount lowers their cost
+		foreach (array_intersect_key($this->expenseLines->findDiscounts($companyId), $assetLines) as $discount) {
+			$assetLines[(int)$discount->getId()] = true;
 		}
 		$cashStart = $this->cashBooks->findOfCompany($companyId)?->getStartDate();
 		// Receipt and payment on different days, one of them since the cash book began
