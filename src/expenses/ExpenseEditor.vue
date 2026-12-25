@@ -42,6 +42,14 @@
 				v-if="duplicate"
 				type="warning"
 				:text="t('faktura', 'Another expense with this supplier and receipt number exists. Please check before booking whether this receipt was entered twice.')" />
+			<span v-if="conflict" ref="conflictNote" />
+			<NcNoteCard v-if="conflict === 'gone'" type="warning" :text="t('faktura', 'This draft does not exist any more. It may have been deleted by someone else or in another window.')" />
+			<NcNoteCard v-else-if="conflict" type="warning">
+				<p>{{ t('faktura', 'This draft was changed in the meantime, by someone else or in another window. So that those changes are not overwritten, nothing is saved here any more. Loading the current version discards what was entered here since the last save.') }}</p>
+				<NcButton class="expense-editor__reload" :disabled="busy" @click="loadCurrent">
+					{{ t('faktura', 'Load the current version') }}
+				</NcButton>
+			</NcNoteCard>
 			<!-- What was read from the receipt arrives by itself, it must not scroll while something is typed -->
 			<NcNoteCard
 				v-if="message"
@@ -356,7 +364,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
 import TripDialog from './TripDialog.vue'
-import { api, errorText, hasFieldErrors } from '../api.js'
+import { answerLost, api, draftSaver, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
 import { expenseDateNotes, localToday } from '../documents.js'
@@ -472,6 +480,48 @@ const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (e
 
 /** first day of the cash book, null if none is kept */
 const cashBookStart = ref(null)
+/** state of the draft as read, see api.expenses.update */
+let revision
+const update = draftSaver((data) => api.expenses.update(props.companyId, expense.value.id, data))
+
+/** 'changed' or 'gone' when somebody else did something with the draft: saving again would overwrite that */
+const conflict = ref('')
+const conflictNote = ref(null)
+
+/** @param {Error} e API error */
+function isConflict(e) {
+	if (e.status === 404) {
+		conflict.value = 'gone'
+	} else if (e.status === 409 && ['changed', 'booked'].includes(e.code)) {
+		conflict.value = 'changed'
+	} else {
+		return false
+	}
+	message.value = null
+	showConflict()
+	return true
+}
+
+/** The note is at the top, the user may be far below */
+async function showConflict() {
+	await nextTick()
+	conflictNote.value?.scrollIntoView?.({ block: 'center' })
+}
+
+async function loadCurrent() {
+	busy.value = true
+	try {
+		fill(await api.expenses.get(props.companyId, expense.value.id))
+		message.value = null
+		errors.value = {}
+	} catch (e) {
+		if (!isConflict(e)) {
+			message.value = { type: 'error', text: errorText(e) }
+		}
+	} finally {
+		busy.value = false
+	}
+}
 
 /** the server found another expense with the same receipt number */
 const duplicate = ref(false)
@@ -498,6 +548,8 @@ function fill(data) {
 	reversedBy.value = data.reversedBy ?? null
 	reversibleFrom.value = data.reversibleFrom ?? null
 	cashBookStart.value = data.cashBookStart ?? null
+	revision = data.revision
+	conflict.value = ''
 	const e = data.expense
 	form.value = {
 		supplierName: e.supplierName ?? '',
@@ -576,6 +628,10 @@ function payload() {
  * @return {Promise<number|null>} id of the saved draft
  */
 async function save(quiet = false, thenBook = false) {
+	if (conflict.value) {
+		showConflict()
+		return null
+	}
 	const { companyId } = props
 	const { lines } = form.value
 	message.value = null
@@ -599,7 +655,7 @@ async function save(quiet = false, thenBook = false) {
 	try {
 		// Also with the address of a new expense it may have been saved already
 		const data = expense.value?.id
-			? await api.expenses.update(props.companyId, expense.value.id, payload())
+			? await update(payload(), revision)
 			: await api.expenses.create(props.companyId, payload())
 		fill(data)
 		if (!quiet) {
@@ -616,6 +672,13 @@ async function save(quiet = false, thenBook = false) {
 		}
 		return data.expense.id
 	} catch (e) {
+		if (answerLost(e)) {
+			// It may be stored: also going back to the text before has to be saved
+			savedJson.value = ''
+		}
+		if (expense.value?.id && isConflict(e)) {
+			return null
+		}
 		errors.value = Object.fromEntries(Object.entries(e.fields ?? {}).map(([field, text]) => [field.replace(/^lines\.(\d+)/, (_, i) => 'lines.' + (sent[i] ?? i)), text]))
 		message.value = { type: 'error', text: errorText(e) }
 		return null
@@ -642,11 +705,14 @@ async function doBook() {
 	confirm.value = null
 	busy.value = true
 	try {
-		fill(await api.expenses.book(props.companyId, expense.value.id))
+		fill(await api.expenses.book(props.companyId, expense.value.id, revision))
 		showSuccess(cashEntry.value
 			? t('faktura', 'Expense booked and entered in the cash book as {number}', { number: cashEntry.value.number })
 			: t('faktura', 'Expense booked'))
 	} catch (e) {
+		if (isConflict(e)) {
+			return
+		}
 		message.value = { type: 'error', text: e.missing?.length ? missingExpenseText(e.missing) : errorText(e) }
 	} finally {
 		busy.value = false
@@ -689,11 +755,13 @@ function remove() {
 async function doRemove() {
 	confirm.value = null
 	try {
-		await api.expenses.remove(props.companyId, expense.value.id)
+		await api.expenses.remove(props.companyId, expense.value.id, await update.settle(revision))
 		discarded = true
 		emit('close')
 	} catch (e) {
-		showError(errorText(e))
+		if (!isConflict(e)) {
+			showError(errorText(e))
+		}
 	}
 }
 
@@ -912,6 +980,10 @@ async function toFixedCost() {
 
 .expense-editor {
 	min-height: 100%;
+}
+
+.expense-editor__reload {
+	margin-top: 8px;
 }
 
 .expense-editor__loading {

@@ -108,6 +108,49 @@ final class ExpenseServiceTest extends TestCase {
 		self::assertSame(['booked', 180000], [$booked->getStatus(), $booked->getGrossTotal()]);
 	}
 
+	/** @param callable(): mixed $action */
+	private function assertChanged(callable $action): void {
+		try {
+			$action();
+			self::fail('Not refused');
+		} catch (FinalizationException $e) {
+			self::assertSame('changed', $e->reason);
+		}
+	}
+
+	/** Two windows with the same draft */
+	public function testRevisionPreventsLostUpdates(): void {
+		$draft = $this->expenses->create(self::USER, $this->companyId, $this->input());
+		$id = (int)$draft->getId();
+		$read = fn (): array => $this->expenses->get(self::USER, $this->companyId, $id);
+		$save = function (array $input) use ($id): void {
+			$expense = $this->expenses->update(self::USER, $this->companyId, $id, $this->input($input));
+			// A person needs longer than a test
+			$expense->setUpdatedAt($expense->getCreatedAt() + 60);
+			Server::get(ExpenseMapper::class)->update($expense);
+		};
+		$first = $read()['revision'];
+		$save(['note' => 'Neu', 'revision' => $first]);
+		$second = $read()['revision'];
+		self::assertNotSame($first, $second);
+
+		$this->assertChanged(fn () => $save(['note' => 'Alt', 'revision' => $first]));
+		$this->assertChanged(fn () => $this->expenses->delete(self::USER, $this->companyId, $id, $first));
+		$this->assertChanged(fn () => $this->expenses->book(self::USER, $this->companyId, $id, revision: $first));
+		self::assertSame(['Neu', 'draft'], [$read()['expense']->getNote(), $read()['expense']->getStatus()]);
+
+		// The answer was lost and the same is sent again: nothing to overwrite
+		$save(['note' => 'Neu', 'revision' => $first]);
+		self::assertSame($second, $read()['revision']);
+		// What the app notes about a fixed cost is no change; without a revision everything works as before
+		$expense = $read()['expense'];
+		$expense->setFixedCostState('review');
+		Server::get(ExpenseMapper::class)->update($expense);
+		self::assertSame($second, $read()['revision']);
+		$save(['note' => 'Neu']);
+		self::assertSame('booked', $this->expenses->book(self::USER, $this->companyId, $id, revision: $second)->getStatus());
+	}
+
 	public function testImpossibleYearsAreRefused(): void {
 		foreach (['0026-12-24', '2206-12-24'] as $date) {
 			try {
@@ -256,6 +299,7 @@ final class ExpenseServiceTest extends TestCase {
 			$task->setOutput(['output' => $answer]);
 			return new TaskSuccessfulEvent($task);
 		};
+		$seen = $this->expenses->get(self::USER, $this->companyId, (int)$draft->getId())['revision'];
 		Server::get(ReceiptAiListener::class)->handle($event((int)$draft->getId()));
 
 		$filled = $this->expenses->get(self::USER, $this->companyId, (int)$draft->getId());
@@ -264,6 +308,10 @@ final class ExpenseServiceTest extends TestCase {
 		$this->assertSame('From the inbox', $filled['expense']->getNote());
 		$this->assertSame(499, $filled['expense']->getGrossTotal());
 		$this->assertSame($filled['expense']->getCreatedAt(), $filled['expense']->getUpdatedAt(), 'still unchecked');
+		// Somebody had opened the draft before: his input counts, but only what he has seen is booked
+		$this->assertChanged(fn () => $this->expenses->book(self::USER, $this->companyId, (int)$draft->getId(), revision: $seen));
+		$saved = $this->expenses->update(self::USER, $this->companyId, (int)$draft->getId(), ['supplierName' => 'Drei', 'lines' => [], 'revision' => $seen]);
+		$this->assertSame('Drei', $saved->getSupplierName());
 
 		// Saved by a person later: the answer no longer applies
 		$touched = $this->expenses->create(self::USER, $this->companyId, ['supplierName' => 'Eigener Name', 'lines' => []]);

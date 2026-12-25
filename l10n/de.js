@@ -1435,7 +1435,7 @@ OC.L10N.register(
  "Before it was put into service": "Vor der Inbetriebnahme",
  "{rate} % is not a usual VAT rate in the country of your company. Please check it. It can be right on a receipt from another country, but foreign VAT is not deductible as input tax here.": "{rate} % ist im Land Ihrer Firma kein üblicher Steuersatz. Bitte prüfen. Auf einem Beleg aus einem anderen Land kann der Satz stimmen, ausländische Umsatzsteuer ist hier aber nicht als Vorsteuer abziehbar.",
  "Low-value assets up to {limit} without VAT can be written off at once ({law}). This also applies if you cannot deduct the VAT: then take over the receipt, so that the VAT in the price is known.": "Geringwertige Wirtschaftsgüter bis {limit} ohne Umsatzsteuer können sofort abgeschrieben werden ({law}). Das gilt auch, wenn die Umsatzsteuer nicht als Vorsteuer abziehbar ist: Übernehmen Sie dann den Beleg, damit die Umsatzsteuer im Preis bekannt ist.",
- "This expense was changed in the meantime. Please check it and book it again.": "Diese Ausgabe wurde zwischenzeitlich geändert. Bitte prüfen und erneut buchen.",
+ "This expense was changed in the meantime. Please reload and check it.": "Diese Ausgabe wurde inzwischen geändert. Bitte neu laden und prüfen.",
  "Quantity of line {n}": "Menge Zeile {n}",
  "Unit of line {n}": "Einheit Zeile {n}",
  "Unit price of line {n}": "Einzelpreis Zeile {n}",

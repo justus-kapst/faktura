@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoices: reminder fees and default interest paid with an invoice are shown apart from what was paid too much. Faktura takes what its reminders asked for, and the amount can be changed. MCP: `set_paid_charges`.
 - VAT return: what was paid too much is listed with its VAT.
 - Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.
+- Expenses have a `revision` in the API, like documents. Sent back when saving, deleting or booking, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
+- MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked.
 
 ### Fixed
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
@@ -47,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - VAT return, Germany: down payments for supplies (field 41) and services (field 21) to businesses in other EU countries are reported in full with the final invoice, as the guide to the UStVA 2026 asks for. Before, they were reported with the down payment invoice, which was too early. The same now applies to exports (field 43), which counted when paid.
 - RZL export: a cash discount comes before the payment and has the special code 99, as RZL needs it to clear the invoice. Before, the invoice stayed open in RZL.
 - RZL export: credit notes and their refunds have an open item number of their own (16 digits, starting with 9). Before, the credit note RK-2026-0001 had the same number as the invoice RE-2026-0001. If a credit note was exported before the update and is refunded afterwards, the tax advisor has to match the two by hand.
+- RZL export: when a down payment was paid back with a credit note, revenue and refund had different open item numbers, so both stayed open in RZL. Now they have the same one.
 - Cash book: the daily cash report (PDF) no longer shows a difference when money is taken to the bank, or otherwise moved, after the cash count on the same day. Such entries are listed separately, down to the closing balance. An entry that was missing at the count, such as a forgotten receipt, still explains its difference.
 - Direct debits: in the list of files, the invoices are shown below each other. After a returned collective debit, their texts covered the total and the status, and the "Download" button was cut off.
 - Phones: long headings such as "Anschaffungskosten" wrap instead of covering the value next to them.
@@ -71,6 +74,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Credit notes can no longer exceed their invoice by up to one cent per line. An invoice with 40 lines that was credited in full accepted another credit note of 0.36.
 - Cash-basis summary: the single entries (CSV and PDF) contain the input tax of a purchased asset, so they add up to the profit.
 - A receipt whose VAT cancels out, e.g. goods for 119.00 and a return of office supplies for 119.00, no longer counts as a receipt without input tax deduction in the cash-basis summary, the accounting export and the asset register.
+- Expense drafts: two windows or users no longer overwrite each other's changes without notice. The second one is told that the draft was changed and can load the current version, and only what is shown gets booked.
+- Documents: when the connection broke while a draft was saved, Faktura no longer claims at the next save or when deleting the draft that somebody else changed it. Before, what was entered since then was lost.
 
 ## [0.12.0] - 2026-12-25
 
