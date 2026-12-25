@@ -293,7 +293,7 @@ const offsetting = ref(null)
 const offsetTargets = computed(() => (state.value.offsetTargets ?? []).map((o) => ({
 	...o,
 	value: o.id,
-	label: t('faktura', '{number} · {amount} open', { number: o.number, amount: formatMoney(o.openAmount, props.document.currency) }, undefined, { escape: false }),
+	label: o.number + ' · ' + formatMoney(o.openAmount, props.document.currency),
 })))
 /** What the set-off does to both invoices */
 const offsetText = computed(() => {
@@ -636,6 +636,11 @@ onMounted(load)
 .payments__open,
 .payments__hint {
 	color: var(--color-text-maxcontrast);
+}
+
+.payments__target {
+	width: 100%;
+	margin-bottom: 12px;
 }
 
 .payments__actions {

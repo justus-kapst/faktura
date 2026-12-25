@@ -1023,7 +1023,6 @@
   "Set off against {number}": "Mit {number} verrechnet",
   "Set off on": "Verrechnet am",
   "Open invoice of this customer": "Offene Rechnung dieses Kunden",
-  "{number} · {amount} open": "{number} · {amount} offen",
   "Tell the customer about it, for example by e-mail. The day you tell them is the day of the set-off.": "Teile dem Kunden die Verrechnung mit, zum Beispiel per E-Mail. Der Tag dieser Mitteilung ist der Tag der Verrechnung.",
   "{amount} are set off. {rest} are then still open on {number}.": "{amount} werden verrechnet. Auf {number} sind danach noch {rest} offen.",
   "{amount} are set off. {number} is then paid, and {rest} are still paid too much here.": "{amount} werden verrechnet. {number} ist danach bezahlt, hier bleiben {rest} zu viel bezahlt.",
