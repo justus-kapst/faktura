@@ -69,10 +69,8 @@
 			</div>
 			<section v-if="report.downPayments?.choices.length" class="vat-return__choices">
 				<h3>{{ t('faktura', 'Down payments: please choose the month') }}</h3>
-				<NcNoteCard :type="undecided ? 'warning' : 'info'">
-					{{ report.form === 'U 30'
-						? t('faktura', 'For down payments on supplies to other EU countries (KZ 017) there is no clear official rule. The law names the month of the invoice for the supply, so the month of the final invoice is the most likely one. If in doubt, please ask the tax office. Without a choice the down payment is in no return.')
-						: t('faktura', 'For down payments on services to businesses outside the EU (Kz 45) there is no clear official rule. For other services abroad the total is reported when the service is performed, so the month of the final invoice is the most likely one. If in doubt, please ask the tax office. Without a choice the down payment is in no return.') }}
+				<NcNoteCard v-for="field in choiceFields" :key="field" :type="undecided ? 'warning' : 'info'">
+					{{ choiceHints[field] }} {{ t('faktura', 'If in doubt, please ask the tax office. Without a choice the down payment is in no return.') }}
 				</NcNoteCard>
 				<div v-for="d in report.downPayments.choices" :key="d.id" class="vat-return__choice">
 					<span>{{ d.number }} · {{ money(d.base) }}</span>
@@ -91,7 +89,7 @@
 			<template v-if="report.downPayments?.waiting.length">
 				<h3>{{ t('faktura', 'Down payments reported later') }}</h3>
 				<p class="muted">
-					{{ t('faktura', 'These down payments are reported in full with the final invoice that deducts them. Please issue it at the latest in the month after the supply or service.') }}
+					{{ t('faktura', 'These down payments are reported in full with the final invoice that deducts them. Please issue it in the month of the supply or service if possible.') }}
 				</p>
 				<ul>
 					<li v-for="d in report.downPayments.waiting" :key="d.id">
@@ -154,6 +152,13 @@ function money(cents) {
 const saving = ref(false)
 const canEdit = computed(() => currentCompany.value?.role !== 'viewer')
 const undecided = computed(() => report.value.downPayments.choices.some((d) => !d.month))
+
+const choiceFields = computed(() => [...new Set(report.value.downPayments.choices.map((d) => d.field))])
+const choiceHints = {
+	'017': t('faktura', 'For down payments on supplies to other EU countries (KZ 017) there is no clear official rule. The law names the month of the invoice for the supply, so the month of the final invoice is the most likely one.'),
+	'011': t('faktura', 'For down payments on exports (KZ 011) there is no clear official rule. The guide to the form includes received down payments in KZ 000 in general, which suggests the month of the payment, but it does not mention exports.'),
+	45: t('faktura', 'For down payments on services to businesses outside the EU (Kz 45) there is no clear official rule. For other services abroad the total is reported when the service is performed, so the month of the final invoice is the most likely one.'),
+}
 
 /**
  * From the invoice or its payment to today or the final invoice

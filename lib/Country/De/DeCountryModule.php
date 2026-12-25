@@ -106,6 +106,9 @@ final class DeCountryModule extends AbstractCountryModule {
 		return match (true) {
 			// § 18b S. 2 and 3 UStG; guide to the UStVA 2026, lines 19 and 35: the total when performed
 			$category === 'K', $category === 'AE' && $buyerCountry !== 'DE' && self::isEuCountry($buyerCountry) => 'final',
+			// Field 43: same guide, line 22, "Anzahlungen zu steuerfreien Umsätzen". Line 23 (field 48) says the same,
+			// but the only exempt invoices (E) are those of small businesses, which do not belong there
+			$category === 'G' => 'final',
 			// Field 45: the guide says nothing on down payments
 			$category === 'AE' && $buyerCountry !== 'DE' => 'ask',
 			// § 13 Abs. 1 Nr. 1 lit. a S. 4 UStG, for field 60 § 13b Abs. 4 S. 2 UStG

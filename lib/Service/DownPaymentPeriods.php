@@ -88,7 +88,7 @@ class DownPaymentPeriods {
 						$result['waiting'][] = ['base' => $open] + $entry;
 					}
 				} elseif (($chosen === null && $open !== 0 && $payments !== []) || ($chosen !== null && $chosen . '-01' >= $from && $chosen . '-01' < $to)) {
-					$result['choices'][] = ['base' => $base] + $entry;
+					$result['choices'][] = ['base' => $base, 'field' => $country->getVatReturnField($taxes[0]->getVatCategory(), $taxes[0]->getVatRateE6(), $buyerCountry)] + $entry;
 				}
 			}
 		}

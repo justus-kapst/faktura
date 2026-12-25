@@ -121,9 +121,9 @@ final class CountryModuleTest extends TestCase {
 
 	public function testPeriodOfDownPayments(): void {
 		$timings = static fn ($module): array => array_map(static fn (array $c): string => $module->getDownPaymentTiming(...$c),
-			[['S', 'DE'], ['AE', 'AT'], ['AE', 'DE'], ['AE', 'FR'], ['AE', 'CH'], ['K', 'FR']]);
-		self::assertSame(['payment', 'payment', 'final', 'final', 'final', 'ask'], $timings(new AtCountryModule()));
-		self::assertSame(['payment', 'final', 'payment', 'final', 'ask', 'final'], $timings(new DeCountryModule()));
+			[['S', 'DE'], ['AE', 'AT'], ['AE', 'DE'], ['AE', 'FR'], ['AE', 'CH'], ['K', 'FR'], ['G', 'CH'], ['E', 'DE']]);
+		self::assertSame(['payment', 'payment', 'final', 'final', 'final', 'ask', 'ask', 'payment'], $timings(new AtCountryModule()));
+		self::assertSame(['payment', 'final', 'payment', 'final', 'ask', 'final', 'final', 'payment'], $timings(new DeCountryModule()));
 	}
 
 	public function testKnownRatesIncludeFormerOnes(): void {

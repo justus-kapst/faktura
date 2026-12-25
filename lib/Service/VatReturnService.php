@@ -11,6 +11,7 @@ use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseMapper;
@@ -42,6 +43,7 @@ class VatReturnService {
 		private LateRecordMapper $late,
 		private DownPaymentPeriods $downPayments,
 		private DocumentMapper $documents,
+		private DocumentLineMapper $lines,
 		private AuditLogService $audit,
 		private ITimeFactory $time,
 		private IDBConnection $db,
@@ -69,12 +71,16 @@ class VatReturnService {
 		$fieldOf = static fn (array $r): ?string => $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
 		// Down payments that do not count when they are paid
 		$deferred = static fn (array $r): bool => ($r['prepayment'] ?? false) && $country->getDownPaymentTiming($r['category'], $r['buyer_country']) !== 'payment';
+		// Some fields follow the invoice date, also when the VAT is due on payment. So does the rest
+		// after a down payment that is reported with its final invoice: the total belongs in one return.
+		$deducting = $cash ? $this->lines->findAllDeducting($companyId) : [];
+		$byInvoiceDate = static fn (array $r): bool => in_array($fieldOf($r), $form['invoiceDateFields'], true)
+			|| (isset($deducting[$r['invoice_id']]) && $country->getDownPaymentTiming($r['category'], $r['buyer_country']) === 'final');
 		$downPayments = $this->downPayments->between($country, $companyId, $from, $to);
 		$rows = $downPayments['rows'];
 		foreach ($this->taxes->findIssuedForVatReturn($companyId, $from, $to) as $r) {
-			// Some fields follow the invoice date, also when the VAT is due on payment.
 			// The VAT of a down payment is always due when it is paid (AT § 19 Abs. 2, DE § 13 Abs. 1 Nr. 1a UStG).
-			if (!$deferred($r) && ((!$cash && !$r['prepayment']) || in_array($fieldOf($r), $form['invoiceDateFields'], true))) {
+			if (!$deferred($r) && ((!$cash && !$r['prepayment']) || $byInvoiceDate($r))) {
 				$sign = $r['type'] === 'credit_note' ? -1 : 1;
 				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
 			}
@@ -82,16 +88,16 @@ class VatReturnService {
 		foreach ($this->taxes->findDiscounts($companyId, $from, $to) as $discount) {
 			// Lowers what the invoice reported, on the day the customer took it (AT § 16, DE § 17 UStG)
 			foreach (PaidTaxes::discountTaxes($discount['taxes'], $discount['amount']) as $t) {
-				$r = ['type' => 'discount', 'number' => $discount['number'], 'date' => $discount['date'], 'buyer_country' => (string)($discount['customer']['country_code'] ?? ''),
+				$r = ['type' => 'discount', 'invoice_id' => $discount['document_id'], 'number' => $discount['number'], 'date' => $discount['date'], 'buyer_country' => (string)($discount['customer']['country_code'] ?? ''),
 					'base' => -$t['base'], 'tax' => -$t['tax']] + $t;
-				if (!$cash || in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+				if (!$cash || $byInvoiceDate($r)) {
 					$rows[] = $r;
 				}
 			}
 		}
 		foreach ($this->paidTaxes->between($companyId, $from, $to) as $r) {
 			// Paid beyond the invoice (dunning fee, overpayment): no turnover
-			if (!$deferred($r) && ($cash || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+			if (!$deferred($r) && ($cash || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !$byInvoiceDate($r)) {
 				$rows[] = $r;
 			}
 		}

@@ -48,6 +48,22 @@ class DocumentLineMapper extends CompanyScopedMapper {
 		return $ids;
 	}
 
+	/** @return array<int, true> ids of all documents that deduct a down payment */
+	public function findAllDeducting(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->selectDistinct('document_id')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('deducts_document_id'));
+		$result = $qb->executeQuery();
+		$ids = [];
+		while (($id = $result->fetchOne()) !== false) {
+			$ids[(int)$id] = true;
+		}
+		$result->closeCursor();
+		return $ids;
+	}
+
 	public function deleteByDocument(int $companyId, int $documentId): void {
 		$qb = $this->db->getQueryBuilder();
 		$qb->delete($this->getTableName())

@@ -132,6 +132,8 @@ final class AtCountryModule extends AbstractCountryModule {
 		return match (true) {
 			// Art. 21 Abs. 7 and 11 UStG name the invoice for the supply; nothing official on down payments
 			$category === 'K' => 'ask',
+			// Exports (KZ 011): U 1a no. 1 has received down payments in KZ 000 in general, but does not name exports
+			$category === 'G' => 'ask',
 			// Not in the U 30, and in the EC sales list only when performed (BMF 10.3.2010, SZK-010219/0059-USt/2010)
 			$category === 'AE' && $buyerCountry !== 'AT' => 'final',
 			// § 19 Abs. 2 Z 1 lit. a UStG; domestic reverse charge (KZ 021) "einschließlich Anzahlungen" (U 1a, no. 3)

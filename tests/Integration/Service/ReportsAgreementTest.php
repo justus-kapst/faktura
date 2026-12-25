@@ -496,6 +496,8 @@ final class ReportsAgreementTest extends TestCase {
 		yield 'DE service to the EU' => ['DE', 'FR', 'reverse_charge', '21', $total];
 		yield 'DE domestic reverse charge' => ['DE', 'DE', 'reverse_charge', '60', $payment];
 		yield 'DE service outside the EU' => ['DE', 'CH', 'reverse_charge', '45', $rest];
+		yield 'DE export' => ['DE', 'CH', 'export', '43', $total];
+		yield 'AT export' => ['AT', 'CH', 'export', '011', $rest];
 		yield 'AT supply to the EU' => ['AT', 'FR', 'intra_community', '017', $rest];
 		yield 'AT service to the EU' => ['AT', 'FR', 'reverse_charge', null, $total];
 		yield 'AT domestic reverse charge' => ['AT', 'AT', 'reverse_charge', '021', $payment];
@@ -532,7 +534,7 @@ final class ReportsAgreementTest extends TestCase {
 		$id = (int)$down->getId();
 		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $id, ['amount' => '300', 'paidOn' => '2026-10-05']);
 		$deferred = $expected['11'] === 100000;
-		$ask = in_array($field, ['45', '017'], true);
+		$ask = in_array($field, ['45', '017', '011'], true);
 		self::assertSame($deferred ? [$id] : [], array_column($report('10')['downPayments']['waiting'], 'id'));
 		$final = $issue($documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'invoice'), '2026-11-20');
 		self::assertSame(70000, $final->getNetTotal());
@@ -556,6 +558,28 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame($expected, $months());
 		$this->expectException(ValidationException::class);
 		$service->chooseMonth(self::USER, $this->companyId, $id, '2026-13');
+	}
+
+	/** Cash-basis VAT: the total of an export stands in the month of the final invoice, its payment and a credit note's refund change nothing. */
+	public function testExportAfterADownPaymentWithCashBasis(): void {
+		$this->change(static function ($c): void {
+			$c->setVatCashBasis(true);
+			$c->setCountryCode('DE');
+		});
+		$documents = Server::get(DocumentService::class);
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $this->customer('CH'), 'lines' => [
+			['name' => 'Ware', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'export'],
+		]]);
+		$down = $documents->finalize(self::USER, $this->companyId, (int)$documents->downPayment(self::USER, $this->companyId, (int)$quote->getId(), ['percent' => '30'])->getId());
+		$this->pay((int)$down->getId(), '300');
+		$field = fn (): int => $this->vatReturn()['fields']['43']['base'] ?? 0;
+		self::assertSame(0, $field());
+		$final = $documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'invoice')->getId());
+		self::assertSame(100000, $field());
+		$this->pay((int)$final->getId(), '700');
+		self::assertSame(100000, $field());
+		$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, (int)$final->getId(), 'credit_note')->getId());
+		self::assertSame(0, $field());
 	}
 
 	/** The final invoice is taken back in full: so is the down payment it reported, until it is deducted again. */

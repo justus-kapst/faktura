@@ -234,6 +234,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 			$snapshot = json_decode((string)$row['customer_snapshot'], true);
 			$rows[] = [
 				'document_id' => (int)$row['document_id'], 'type' => (string)$row['type'], 'number' => (string)$row['number'],
+				'invoice_id' => $row['type'] === 'credit_note' ? (int)$row['referenced_document_id'] : (int)$row['document_id'],
 				'date' => substr((string)$row['issue_date'], 0, 10),
 				'buyer_country' => is_array($snapshot) ? (string)($snapshot['country_code'] ?? '') : '',
 				'prepayment' => (bool)$row['prepayment'] || isset($prepayments[(int)$row['referenced_document_id']]),
