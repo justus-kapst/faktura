@@ -198,13 +198,13 @@ class DocumentTools implements ToolProvider {
 						'validUntil' => $doc->getValidUntil() !== null ? substr($doc->getValidUntil(), 0, 10) : null,
 						'referencedDocumentId' => $doc->getReferencedDocumentId(),
 						// Do not write back old values over a change made meanwhile
-						'revision' => DocumentFinalizer::revision($doc, $current['lines']),
+						'revision' => $a->optString('revision') ?? DocumentFinalizer::revision($doc, $current['lines']),
 					];
 					// The end was filled in from a single service date: it moves with it
 					if (array_key_exists('serviceDateFrom', $a->input()) && $doc->getServiceDateTo() === $doc->getServiceDateFrom()) {
 						$input['serviceDateTo'] = null;
 					}
-					$this->documents->update($u, $companyId, $id, array_merge($input, $a->input(['companyId', 'id', 'type'])));
+					$this->documents->update($u, $companyId, $id, array_merge($input, $a->input(['companyId', 'id', 'type', 'revision'])));
 					return DocumentController::presentFull($this->documents->get($u, $companyId, $id));
 				}, idempotent: true),
 			new Tool('check_document', 'drafts', 'Check draft',
@@ -246,9 +246,9 @@ class DocumentTools implements ToolProvider {
 				}, idempotent: true),
 			new Tool('delete_draft', 'documents', 'Delete draft',
 				'Deletes a draft document. Finalized documents cannot be deleted.',
-				Schema::company($id, ['id']),
+				Schema::company($id + ['revision' => Schema::string('"revision" of get_document: deletes only if the draft was not changed since')], ['id']),
 				function (Args $a, string $u): array {
-					$this->documents->delete($u, $a->companyId(), $a->int('id'));
+					$this->documents->delete($u, $a->companyId(), $a->int('id'), $a->optString('revision'));
 					return ['deleted' => true];
 				}, destructive: true, idempotent: true),
 
@@ -319,7 +319,7 @@ class DocumentTools implements ToolProvider {
 		if ($create) {
 			return Schema::company(['type' => Schema::string('Document type', ['quote', 'order_confirmation', 'delivery_note', 'invoice'])] + $properties, ['type', 'customerId', 'lines']);
 		}
-		return Schema::company(['id' => Schema::int('ID of the draft')] + $properties, ['id']);
+		return Schema::company(['id' => Schema::int('ID of the draft'), 'revision' => Schema::string('"revision" of get_document: changes only if the draft was not changed since')] + $properties, ['id']);
 	}
 
 	/** @return array{total: int, documents: list<array<string, mixed>>} */

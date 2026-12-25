@@ -52,12 +52,14 @@ class ExpenseTools implements ToolProvider {
 					$companyId = $a->companyId();
 					$id = $a->int('id');
 					$stored = $this->expenses->get($u, $companyId, $id);
-					// Do not write back old values over a change made meanwhile
-					$current = ['revision' => $stored['revision']] + $stored['expense']->jsonSerialize();
+					$current = $stored['expense']->jsonSerialize();
 					foreach (['receiptDate', 'paidOn'] as $date) {
 						$current[$date] = $current[$date] !== null ? substr((string)$current[$date], 0, 10) : null;
 					}
-					$this->expenses->update($u, $companyId, $id, array_merge($current, $a->input()));
+					$this->expenses->update($u, $companyId, $id, array_merge($current, $a->input(), [
+						// Do not write back old values over a change made meanwhile
+						'revision' => $a->optString('revision') ?? $stored['revision'],
+					]));
 					return $this->expenses->get($u, $companyId, $id);
 				}, idempotent: true),
 			new Tool('book_expense', 'expenses', 'Book expense',
@@ -72,9 +74,10 @@ class ExpenseTools implements ToolProvider {
 				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today; for a cash expense in the cash book the first possible day while its month is open. Not before the receipt date or the payment date ("reversibleFrom" of get_expense) and not in the future. The VAT return counts the reversal on this day, or on the receipt date if that is still to come'), 'reason' => Schema::string('Why it is reversed; required for a cash expense that is in the cash book')], ['id']),
 				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->reverse($u, $a->companyId(), $a->int('id'), $a->optString('date'), $a->optString('reason'))->getId()),
 				destructive: true),
-			new Tool('delete_expense', 'expenses', 'Delete expense', 'Deletes a draft expense.', $id,
+			new Tool('delete_expense', 'expenses', 'Delete expense', 'Deletes a draft expense.',
+				Schema::company(['id' => Schema::int('ID of the expense'), 'revision' => Schema::string('"revision" of get_expense: deletes only if the draft was not changed since')], ['id']),
 				function (Args $a, string $u): array {
-					$this->expenses->delete($u, $a->companyId(), $a->int('id'));
+					$this->expenses->delete($u, $a->companyId(), $a->int('id'), $a->optString('revision'));
 					return ['deleted' => true];
 				}, destructive: true, idempotent: true),
 			new Tool('calculate_travel_allowance', 'expenses', 'Calculate travel allowance',
@@ -122,6 +125,6 @@ class ExpenseTools implements ToolProvider {
 		];
 		return $create
 			? Schema::company($properties, ['lines'])
-			: Schema::company(['id' => Schema::int('ID of the draft expense')] + $properties, ['id']);
+			: Schema::company(['id' => Schema::int('ID of the draft expense'), 'revision' => Schema::string('"revision" of get_expense: changes only if the draft was not changed since')] + $properties, ['id']);
 	}
 }
