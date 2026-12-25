@@ -310,6 +310,8 @@ function assetWarning(w) {
 	return {
 		kind: t('faktura', '{name}: please enter whether it was sold, taken for private use, scrapped or destroyed. The line of the tax form depends on it.', { name: w.asset }),
 		proceeds: t('faktura', '{name}: the sale price or the current value is missing.', { name: w.asset }),
+		private_since: t('faktura', '{name}: at least half of its use is private in this year. In Austria it then becomes private property as a rule. Please enter it as taken for private use, with the day and the current value. An investment allowance of the last four years is added back then. Business use after that counts as an expense of its own, for cars for example as kilometre allowance.', { name: w.asset }),
+		private_always: t('faktura', '{name}: at least half of its use was private from the start. In Austria it then is private property as a rule, and its book value and sale price do not count for tax. Faktura includes both here, please check.', { name: w.asset }),
 		income: t('faktura', '{name}: the sale price is higher than the income of the year. Probably the invoice or the cash income for the sale is missing.', { name: w.asset }),
 	}[w.reason]
 }

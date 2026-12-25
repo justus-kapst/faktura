@@ -103,7 +103,40 @@
 			<NcTextField
 				v-model="form.privatePercent"
 				inputmode="decimal"
-				:label="t('faktura', 'Private %')" />
+				:label="t('faktura', 'Private %')"
+				:error="!!errors.privatePercent"
+				:helperText="form.privateByYear.length ? t('faktura', 'From the purchase on') : ''" />
+			<div v-if="form.method !== 'immediate'" class="asset-dialog__wide">
+				<div v-for="(share, i) in form.privateByYear" :key="i" class="asset-dialog__share">
+					<NcTextField
+						v-model="share.year"
+						inputmode="numeric"
+						:label="t('faktura', 'From year')"
+						:error="!!errors[`privateByYear.${i}.year`]"
+						:helperText="errors[`privateByYear.${i}.year`] ? t('faktura', errors[`privateByYear.${i}.year`]) : ''" />
+					<NcTextField
+						v-model="share.percent"
+						inputmode="decimal"
+						:label="t('faktura', 'Private %')"
+						:error="!!errors[`privateByYear.${i}.percent`]"
+						:helperText="errors[`privateByYear.${i}.percent`] ? t('faktura', errors[`privateByYear.${i}.percent`]) : ''" />
+					<NcButton
+						variant="tertiary"
+						:aria-label="t('faktura', 'Remove')"
+						:title="t('faktura', 'Remove')"
+						@click="form.privateByYear.splice(i, 1)">
+						<template #icon>
+							<NcIconSvgWrapper :path="mdiClose" />
+						</template>
+					</NcButton>
+				</div>
+				<NcButton variant="tertiary" @click="form.privateByYear.push(nextPrivateShare(form, new Date().getFullYear()))">
+					{{ t('faktura', 'Other private share later') }}
+				</NcButton>
+				<p v-if="errors.privateByYear" class="asset-dialog__error">
+					{{ t('faktura', errors.privateByYear) }}
+				</p>
+			</div>
 			<NcSelect
 				v-if="allowance"
 				v-model="form.allowance"
@@ -140,6 +173,9 @@
 			</template>
 			<NcTextField v-model="form.note" class="asset-dialog__wide" :label="t('faktura', 'Note')" />
 		</div>
+		<p v-if="becomesPrivate" class="asset-dialog__hint">
+			{{ t('faktura', 'When at least half of the use is private, the asset becomes private property in Austria as a rule. Then please enter it as taken for private use, with the day and the current value.') }}
+		</p>
 		<p class="asset-dialog__hint">
 			{{ hint }}
 		</p>
@@ -174,10 +210,12 @@
 </template>
 
 <script setup>
-import { mdiTrashCanOutline } from '@mdi/js'
+import { mdiClose, mdiTrashCanOutline } from '@mdi/js'
 import { n, t } from '@nextcloud/l10n'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import NcButton from '@nextcloud/vue/components/NcButton'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
+import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
@@ -189,7 +227,7 @@ import { formatMoney } from '../dunning.js'
 import { formatDate } from '../format.js'
 import { parseAmount, sendDecimal } from '../money.js'
 import { vReveal } from '../reveal.js'
-import { allowanceRates, applyCandidate, assetToForm, disposalOptions, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, typeOptions } from './assets.js'
+import { allowanceRates, applyCandidate, assetToForm, disposalOptions, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, nextPrivateShare, typeOptions } from './assets.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -226,6 +264,14 @@ const allowances = computed(() => allowance.value
 			{ id: 'none', label: t('faktura', 'Do not claim') },
 		]
 	: [])
+
+/** Austria: used mostly in the business first, later no longer */
+const becomesPrivate = computed(() => {
+	const limit = props.rules.privatePropertyFrom
+	const share = (value) => Number(parseAmount(value)) || 0
+	return !!limit && share(form.value.privatePercent) < limit && !form.value.disposedOn
+		&& form.value.privateByYear.some((p) => share(p.percent) >= limit)
+})
 
 const priceLabel = computed(() => {
 	if (form.value.disposalKind === 'withdrawn') {
@@ -293,7 +339,7 @@ async function save() {
 	}
 	saving.value = true
 	try {
-		const data = { ...form.value, ...optional, cost, decliningRate: sendDecimal(form.value.decliningRate), privatePercent: sendDecimal(form.value.privatePercent), usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
+		const data = { ...form.value, ...optional, cost, decliningRate: sendDecimal(form.value.decliningRate), privatePercent: sendDecimal(form.value.privatePercent), privateByYear: form.value.privateByYear.map((p) => ({ year: p.year, percent: sendDecimal(p.percent) })), usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
 		const saved = props.asset
 			? await updateAsset(data)
 			: await api.assets.create(props.companyId, data)
@@ -328,6 +374,9 @@ async function updateAsset(data) {
 			lines: [
 				t('faktura', 'The depreciation of years that are over changes:'),
 				...e.body.years.map((y) => t('faktura', '{year}: {before} → {after}', { year: y.year, before: formatMoney(y.before, 'EUR'), after: formatMoney(y.after, 'EUR') })),
+				...(sendDecimal(form.value.privatePercent) !== sendDecimal(assetToForm(props.asset).privatePercent)
+					? [t('faktura', 'If only the private share of later years is different, go back and choose "Other private share later".')]
+					: []),
 				t('faktura', 'If the tax return of such a year was already filed, it no longer matches. The useful life may usually not be changed afterwards.'),
 			],
 			action: t('faktura', 'Change past years'),
@@ -395,6 +444,26 @@ onMounted(async () => {
 
 .asset-dialog__grid > * {
 	margin: 0 !important;
+}
+
+.asset-dialog__grid :deep(.v-select.select) {
+	/* its own minimum width is wider than a column on phones */
+	min-width: 0;
+	width: 100%;
+}
+
+@media (max-width: 600px) {
+	.asset-dialog__grid {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+.asset-dialog__share {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+	gap: 8px 16px;
+	align-items: start;
+	margin-bottom: 8px;
 }
 
 .asset-dialog__wide {

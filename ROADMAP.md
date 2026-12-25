@@ -70,6 +70,7 @@
 - [ ] AI reading (experimental): verify the direct Claude API connection with a real API key, try more local models (llm2) and extend the test receipts
 - [x] Asset register (Bookkeeping → Fixed assets): linear, declining balance and immediate write-off by the country rules, taken over from booked receipts; depreciation replaces the receipt in the cash-basis summary
 - [x] Warnings before figures are wrong: purchases missing in the asset register, expense drafts of the period, changes of past years' depreciation; Austrian limits for cars (8 years, EUR 40,000, no declining balance with CO₂ emissions)
+- [x] Private share of an asset by year; AT warning when it becomes private property
 - [x] Disposal of assets: sold, taken for private use, scrapped or destroyed, with proceeds and book value in their own form fields; AT KZ 9134 for declining balance; additions and disposals in the register
 - [x] Austria: investment allowance (§ 11 EStG) and basic profit allowance (§ 10 EStG) below the profit of the summary and the year-end report
 - [x] Germany: depreciation of electric vehicles with 75 % in the first year (§ 7 Abs. 2a EStG)

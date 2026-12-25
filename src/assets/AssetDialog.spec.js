@@ -57,3 +57,18 @@ it('takes the receipt line over it was opened for', async () => {
 	await wrapper.findComponent(AppDialog).props('buttons').at(-1).callback()
 	expect(api.assets.create).toHaveBeenCalledWith(1, expect.objectContaining({ name: 'Kombi', expenseLineId: 7, acquiredOn: '2026-02-03' }))
 })
+
+it('sends the private shares of later years', async () => {
+	const AppDialog = { name: 'AppDialog', props: ['buttons'], template: '<div><slot /></div>' }
+	const asset = { id: 3, name: 'E-Auto', cost: 4000000, acquiredOn: '2026-03-01', inServiceOn: '2026-03-01', usefulLifeYears: 8, method: 'linear', decliningRate: '0', privatePercent: '20', privateByYear: [{ year: 2027, percent: '35.5' }], assetType: 'car_zero', disposedOn: null, note: null }
+	api.assets.update.mockReset()
+	api.assets.update.mockResolvedValueOnce({ id: 3 })
+	const wrapper = mount(AssetDialog, { props: { companyId: 1, asset, rules }, global: { stubs: { AppDialog } } })
+	await flushPromises()
+	await wrapper.findAll('button').find((b) => b.text().includes('Other private share')).trigger('click')
+	await wrapper.findComponent(AppDialog).props('buttons').at(-1).callback()
+	expect(api.assets.update).toHaveBeenCalledWith(1, 3, expect.objectContaining({
+		privatePercent: '20',
+		privateByYear: [{ year: '2027', percent: '35.5' }, { year: '2028', percent: '35.5' }],
+	}))
+})

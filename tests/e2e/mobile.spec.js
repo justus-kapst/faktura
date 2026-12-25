@@ -59,3 +59,15 @@ test('tab bars keep their labels', async ({ page }) => {
 		expect(cut).toBe(false)
 	}
 })
+
+test('the dialog for a fixed asset fits the screen', async ({ page }) => {
+	await page.goto(app + '#/assets')
+	await page.getByRole('button', { name: 'Neues Anlagegut' }).click()
+	const dialog = page.getByRole('dialog', { name: 'Neues Anlagegut' })
+	await expect(dialog.getByText('Art des Anlageguts')).toBeVisible()
+	const width = page.viewportSize().width
+	for (const field of await dialog.locator('.v-select, input:visible').all()) {
+		const box = await field.boundingBox()
+		expect(box.x + box.width).toBeLessThanOrEqual(width - 16)
+	}
+})

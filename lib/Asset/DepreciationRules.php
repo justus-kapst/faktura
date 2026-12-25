@@ -26,6 +26,7 @@ final class DepreciationRules {
 	 * @param ?CarRules $cars limits for cars, null when the country has none
 	 * @param bool $decliningNewOnly declining balance is not allowed for used assets
 	 * @param ?array{from: string, to: string, law: string} $electric purchase dates for which Depreciation::ELECTRIC is allowed, null when the country has none
+	 * @param ?int $privatePropertyFrom percent of private use from which an asset belongs to the private property, null when use alone does not decide
 	 */
 	public function __construct(
 		public readonly int $lowValueLimit,
@@ -37,6 +38,7 @@ final class DepreciationRules {
 		public readonly ?CarRules $cars = null,
 		public readonly bool $decliningNewOnly = false,
 		public readonly ?array $electric = null,
+		public readonly ?int $privatePropertyFrom = null,
 	) {
 	}
 
