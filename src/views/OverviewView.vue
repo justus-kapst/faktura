@@ -88,6 +88,19 @@
 			</section>
 
 			<div class="overview__lists">
+				<section v-if="overpaid.length">
+					<h3>{{ t('faktura', 'Overpaid') }}</h3>
+					<ul class="list">
+						<li v-for="o in overpaid.slice(0, 5)" :key="o.id">
+							<a :href="'#/invoices/' + o.id" @click.prevent="$emit('go', 'invoices', o.id)">{{ o.number }}</a>
+							<span>{{ o.customerName }}</span>
+							<span class="list__amount">{{ money(o.overpaid, o.currency) }}</span>
+						</li>
+					</ul>
+					<p v-if="overpaid.length > 5" class="muted">
+						{{ n('faktura', '%n more in the list of invoices', '%n more in the list of invoices', overpaid.length - 5) }}
+					</p>
+				</section>
 				<section>
 					<h3>{{ t('faktura', 'Past due') }}</h3>
 					<ul v-if="overdue.length" class="list">
@@ -259,6 +272,8 @@ const months = computed(() => {
 
 const drafts = computed(() => [...invoices.value, ...quotes.value].filter((d) => d.status === 'draft'))
 const pendingQuotes = computed(() => quotes.value.filter((q) => q.type === 'quote' && q.status === 'sent'))
+/** Invoices with more money received than they ask for */
+const overpaid = computed(() => issued.value.filter((d) => d.overpaid > 0))
 const recent = computed(() => issued.value
 	.filter((d) => d.type === 'invoice')
 	.sort((a, b) => (b.finalizedAt ?? 0) - (a.finalizedAt ?? 0))

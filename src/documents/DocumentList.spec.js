@@ -41,6 +41,23 @@ describe('DocumentList', () => {
 		expect(wrapper.text()).toContain('Invoices of all years are shown here')
 	})
 
+	it('marks overpaid invoices of all years, and offers the filter only then', async () => {
+		api.documents.list.mockResolvedValue([invoice({ paymentStatus: 'paid', paidTotal: 10000, overpaid: 0 })])
+		const plain = mount(DocumentList, { props: { companyId: 1, kind: 'invoices' } })
+		await flushPromises()
+		expect(plain.findAll('.chip').some((c) => c.text().startsWith('Overpaid'))).toBe(false)
+
+		api.documents.list.mockResolvedValue([invoice(), { ...lastYear, paymentStatus: 'paid', paidTotal: 53000, overpaid: 3000 }])
+		const wrapper = mount(DocumentList, { props: { companyId: 1, kind: 'invoices' } })
+		await flushPromises()
+		const chip = wrapper.findAll('.chip').find((c) => c.text().startsWith('Overpaid'))
+		expect(chip.find('.chip__count').text()).toBe('1')
+		await chip.trigger('click')
+		expect(wrapper.find('tbody').text()).toContain('RE-OLD')
+		expect(wrapper.find('tbody').text().replace(',', '.')).toContain('30.00 EUR')
+		expect(wrapper.find('tbody').text()).not.toContain('RE-1')
+	})
+
 	it('asks before a draft is deleted', async () => {
 		const draft = invoice({ status: 'draft', number: null, revision: 'r1' })
 		api.documents.list.mockResolvedValue([draft])
