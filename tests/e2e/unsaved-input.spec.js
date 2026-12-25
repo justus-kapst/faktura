@@ -159,6 +159,42 @@ for (const phone of [false, true]) {
 			await expect(page.getByRole('button', { name: 'Neuer Artikel' }).first()).toBeVisible()
 		})
 
+		test('company data, reminder settings and design are not lost without a question', async ({ page }) => {
+			const question = page.getByRole('dialog', { name: 'Eingaben verwerfen?' })
+			const tab = (name) => page.locator('.company-settings__tabs').getByRole('link', { name, exact: true })
+			await page.goto(app + '#/settings/company')
+			const phoneNumber = page.getByRole('textbox', { name: 'Telefon' })
+			await phoneNumber.fill('0123')
+			await press(tab('Rechnungsdesign'))
+			await question.getByRole('button', { name: 'Abbrechen' }).click()
+			await expect(page).toHaveURL(/#\/settings\/company$/)
+			await expect(phoneNumber).toHaveValue('0123')
+			await press(tab('Rechnungsdesign'))
+			await question.getByRole('button', { name: 'Verwerfen' }).click()
+
+			const footer = page.locator('.design textarea').first()
+			await footer.fill('Danke')
+			await press(tab('Mahnungen'))
+			await question.getByRole('button', { name: 'Verwerfen' }).click()
+
+			await press(page.getByRole('button', { name: 'Stufe hinzufügen' }))
+			await press(tab('Firma'))
+			await question.getByRole('button', { name: 'Verwerfen' }).click()
+			await expect(phoneNumber).toHaveValue('')
+
+			// Saved: no question
+			await phoneNumber.fill('0456')
+			await press(page.getByRole('button', { name: 'Speichern', exact: true }))
+			await expect(page.getByText('Gespeichert').first()).toBeVisible()
+			await press(tab('Rechnungsdesign'))
+			await expect(footer).toBeVisible()
+			await expect(question).toHaveCount(0)
+			await page.goto(app + '#/settings/company')
+			await phoneNumber.fill('')
+			await press(page.getByRole('button', { name: 'Speichern', exact: true }))
+			await expect(page.getByText('Gespeichert').first()).toBeVisible()
+		})
+
 		test('the question before deleting goes away with its view', async ({ page }) => {
 			await page.goto(app + '#/overview')
 			await page.goto(app + '#/customers')

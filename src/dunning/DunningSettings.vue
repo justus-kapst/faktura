@@ -144,6 +144,7 @@ import { formatDate, localToday } from '../documents.js'
 import { inputDecimal } from '../format.js'
 import { parseAmount, sendDecimal } from '../money.js'
 import { currentCompany } from '../store.js'
+import { guardInput } from '../unsaved.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -154,6 +155,7 @@ const form = ref(null)
 const errors = ref({})
 const message = ref(null)
 const busy = ref(false)
+const savedJson = ref('')
 const lastRun = ref(null)
 const mailServer = ref(null)
 
@@ -195,6 +197,15 @@ function toForm(settings) {
 	}
 }
 
+/** @param {object} settings settings from the server */
+function apply(settings) {
+	const loaded = toForm(settings)
+	savedJson.value = JSON.stringify(loaded)
+	form.value = loaded
+}
+
+guardInput(() => form.value !== null && JSON.stringify(form.value) !== savedJson.value, () => busy.value)
+
 function addLevel() {
 	const last = form.value.levels[form.value.levels.length - 1]
 	form.value.levels.push({ name: '', days: '14', fee: last?.fee ?? '0', deadlineDays: '7', text: '' })
@@ -211,7 +222,7 @@ async function save() {
 			levels: form.value.levels.map((l) => ({ ...l, fee: parseAmount(l.fee) ?? String(l.fee ?? ''), text: l.text === '' ? null : l.text })),
 			auto: { ...form.value.auto, maxLevel: form.value.auto.maxLevel >= form.value.levels.length ? 0 : form.value.auto.maxLevel },
 		}
-		form.value = toForm(await api.dunning.updateSettings(props.companyId, data))
+		apply(await api.dunning.updateSettings(props.companyId, data))
 		message.value = { type: 'success', text: t('faktura', 'Saved') }
 	} catch (e) {
 		errors.value = e.fields ?? {}
@@ -223,7 +234,7 @@ async function save() {
 
 onMounted(async () => {
 	try {
-		form.value = toForm(await api.dunning.settings(props.companyId))
+		apply(await api.dunning.settings(props.companyId))
 	} catch (e) {
 		message.value = { type: 'error', text: errorText(e) }
 	}

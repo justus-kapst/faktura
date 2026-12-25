@@ -80,6 +80,7 @@ import { api, errorText } from '../api.js'
 import { companyFields, defaultCompanyCountry } from '../fields.js'
 import { vReveal } from '../reveal.js'
 import { selectCompany, upsertCompany } from '../store.js'
+import { guardInput } from '../unsaved.js'
 
 const props = defineProps({
 	/** null to create a new company */
@@ -104,6 +105,8 @@ const tabs = [
 
 const fields = companyFields()
 const form = ref({})
+/** The data the form started with */
+let stored = {}
 const errors = ref({})
 const saving = ref(false)
 const message = ref(null)
@@ -114,11 +117,26 @@ const activeTab = computed(() => (tabs.some((tab) => tab.value === props.tab) ? 
 const taxChange = computed(() => !isNew.value && ['smallBusiness', 'vatCashBasis'].some((key) => !!form.value[key] !== !!props.company[key]))
 const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 
-watch(() => props.company, (company) => {
-	form.value = company ? { ...company } : { countryCode: defaultCompanyCountry(), currency: 'EUR', smallBusiness: false, cashBook: true }
+function reset() {
+	stored = props.company ? { ...props.company } : { countryCode: defaultCompanyCountry(), currency: 'EUR', smallBusiness: false, cashBook: true }
+	form.value = { ...stored }
 	errors.value = {}
 	message.value = null
-}, { immediate: true })
+}
+
+watch(() => props.company, reset, { immediate: true })
+// The form is part of this view, not of its tab: what was discarded must not come back with the tab
+watch(activeTab, reset)
+
+/** @param {string|number|boolean|null|undefined} value of a field; empty and switched off are the same as never set */
+function comparable(value) {
+	return value === null || value === undefined || value === false ? '' : String(value)
+}
+
+guardInput(
+	() => (isNew.value || activeTab.value === 'company') && fields.some(({ key }) => comparable(form.value[key]) !== comparable(stored[key])),
+	() => saving.value,
+)
 
 /**
  *

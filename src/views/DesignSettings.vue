@@ -158,6 +158,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcTextArea from '@nextcloud/vue/components/NcTextArea'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText, hasFieldErrors } from '../api.js'
+import { guardInput } from '../unsaved.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -208,6 +209,8 @@ const previewLoading = ref(false)
 
 const dirty = computed(() => form.value !== null && JSON.stringify(settings()) !== saved.value)
 const logoSrc = computed(() => api.companies.logoUrl(props.companyId) + '?v=' + logoVersion.value)
+
+guardInput(() => dirty.value, () => busy.value)
 
 /** The editable settings, without server-only fields. */
 function settings() {

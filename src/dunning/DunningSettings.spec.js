@@ -5,8 +5,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import DunningSettings from './DunningSettings.vue'
 import { api } from '../api.js'
+import { confirmAction } from '../confirm.js'
+import { canLeave } from '../store.js'
 
 vi.mock('@nextcloud/l10n', async (original) => ({ ...await original(), getCanonicalLocale: () => 'de-DE' }))
+vi.mock('../confirm.js', () => ({ confirmAction: vi.fn(() => Promise.resolve(false)) }))
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
@@ -29,4 +32,26 @@ it('shows and sends the fee as it is understood', async () => {
 		await flushPromises()
 		expect(api.dunning.updateSettings.mock.lastCall[1].levels[0].fee, text).toBe(sent)
 	}
+})
+
+it('asks before reminder settings are left that are not saved', async () => {
+	confirmAction.mockClear()
+	const settings = { interestRate: '4.5', smallRest: '5', levels: [{ name: 'Mahnung', days: 7, fee: '5.5', deadlineDays: 7, text: null }], auto: null }
+	api.dunning.settings.mockResolvedValue(settings)
+	const wrapper = mount(DunningSettings, { props: { companyId: 1, canEdit: true } })
+	await flushPromises()
+	const press = (text) => wrapper.findAll('button').find((b) => b.text() === text).trigger('click')
+	window.dispatchEvent(new Event('pointerdown'))
+	expect(await canLeave()).toBe(true)
+
+	await press('Add level')
+	expect(await canLeave()).toBe(false)
+
+	// the server may answer with other values than were typed
+	api.dunning.updateSettings.mockResolvedValue({ ...settings, levels: [...settings.levels, { name: 'Zweite', days: 14, fee: '5.5', deadlineDays: 7, text: null }] })
+	await press('Save reminder settings')
+	await flushPromises()
+	expect(await canLeave()).toBe(true)
+	expect(confirmAction).toHaveBeenCalledTimes(1)
+	wrapper.unmount()
 })

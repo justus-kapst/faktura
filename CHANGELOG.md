@@ -6,6 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- Company data, reminder settings and invoice design: Faktura asks before unsaved input is lost, as in the other forms.
+
 ## [0.12.0] - 2026-12-25
 
 **Please note when updating**
