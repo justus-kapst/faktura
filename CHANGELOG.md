@@ -34,7 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - VAT return, cash-basis summary and accounting export: a note names the invoices for which this update changed the figures of a past period, so they can be compared with what was filed. The API and MCP return them as `changed`.
 - Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.
 - Expenses have a `revision` in the API, like documents. Sent back when saving, deleting or booking, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
-- MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked.
+- MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked. So do `update_document_draft`, `update_expense`, `delete_draft` and `delete_expense`, so changes made by a person in the meantime are not overwritten or deleted.
 
 ### Fixed
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
