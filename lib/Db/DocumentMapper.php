@@ -220,19 +220,21 @@ class DocumentMapper extends CompanyScopedMapper {
 	}
 
 	/**
-	 * Sum of finalized invoices minus finalized credit notes issued in the
-	 * given year, in cents.
+	 * Net sum of finalized invoices minus finalized credit notes for supplies
+	 * made in the given year, in cents. Without a date of supply on the
+	 * document, its own date counts.
 	 */
-	public function sumFinalForYear(int $companyId, int $year): int {
+	public function sumSuppliedInYear(int $companyId, int $year): int {
 		$qb = $this->db->getQueryBuilder();
+		$supplied = $qb->createFunction('COALESCE(' . $qb->getColumnName('service_date_to') . ', ' . $qb->getColumnName('service_date_from') . ', ' . $qb->getColumnName('issue_date') . ')');
 		$qb->select('type')
-			->selectAlias($qb->func()->sum('gross_total'), 'total')
+			->selectAlias($qb->func()->sum('net_total'), 'total')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
 			->andWhere($qb->expr()->in('type', $qb->createNamedParameter(['invoice', 'credit_note'], IQueryBuilder::PARAM_STR_ARRAY)))
-			->andWhere($qb->expr()->gte('issue_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
-			->andWhere($qb->expr()->lt('issue_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
+			->andWhere($qb->expr()->gte($supplied, $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
+			->andWhere($qb->expr()->lt($supplied, $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
 			->groupBy('type');
 		$result = $qb->executeQuery();
 		$sum = 0;

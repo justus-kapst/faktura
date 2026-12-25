@@ -47,10 +47,14 @@ interface CountryModule {
 	 * Turnover limits of the small business scheme in EUR (decimal strings):
 	 * "previous" for the previous calendar year, "current" for the current
 	 * one. Above "current" the scheme ends with the turnover that crosses it.
+	 * "founding" is the limit of the year the business starts, null: "current".
 	 *
-	 * @return array{previous: string, current: string, note: string}
+	 * @return array{previous: string, current: string, founding: ?string, note: string}
 	 */
 	public function getSmallBusinessLimits(): array;
+
+	/** Whether the turnover for these limits is what was received in the year, instead of what was supplied. */
+	public function countsSmallBusinessTurnoverWhenPaid(): bool;
 
 	/**
 	 * Tax form field for each expense category of the cash-basis summary

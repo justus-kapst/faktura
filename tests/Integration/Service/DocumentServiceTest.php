@@ -18,13 +18,16 @@ use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\LocalDate;
+use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\SmallBusinessMonitor;
+use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
 use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 final class DocumentServiceTest extends TestCase {
-	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_articles', 'faktura_expenses',
+	private const TABLES = ['faktura_document_lines', 'faktura_document_taxes', 'faktura_payments', 'faktura_documents', 'faktura_articles', 'faktura_expenses',
 		'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
 
 	private DocumentService $documents;
@@ -135,6 +138,84 @@ final class DocumentServiceTest extends TestCase {
 		}
 		$this->documents->finalize('alice', $company->getId(), $invoice('10500')->getId());
 		self::assertNull($monitor->status('alice', $this->setUpCompany()[0]->getId()));
+	}
+
+	/** Runs the finalization and returns the reason it is refused for, null if it is not. */
+	private function refusal(Company $company, int $id): ?string {
+		try {
+			$this->documents->finalize('alice', $company->getId(), $id);
+			return null;
+		} catch (FinalizationException $e) {
+			return $e->reason;
+		}
+	}
+
+	/** Above the limit last year: VAT from 1 January, but not on what was supplied before (AT UStR Rz 996). */
+	public function testSmallBusinessAboveTheLimitOfThePreviousYear(): void {
+		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
+		$monitor = Server::get(SmallBusinessMonitor::class);
+		$year = (int)substr(LocalDate::today(Server::get(ITimeFactory::class)), 0, 4);
+		$last = $year - 1;
+		$invoice = fn (string $price, array $dates): int => (int)$this->documents->create('alice', $company->getId(), $dates + [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => [['name' => 'Projekt', 'quantity' => '1', 'unitPrice' => $price]],
+		])->getId();
+		self::assertNull($this->refusal($company, $invoice('54000', ['issueDate' => $last . '-12-01'])));
+		self::assertNull($this->refusal($company, $invoice('100', [])), 'within the limit');
+		// Invoiced this year, supplied last year: counts there
+		self::assertNull($this->refusal($company, $invoice('2000', ['serviceDateFrom' => $last . '-12-20'])));
+		$status = $monitor->status('alice', $company->getId());
+		self::assertSame([5600000, 10000, 'exceeded', 'previous'], [$status['previousTurnover'], $status['turnover'], $status['level'], $status['exceeded']]);
+
+		$next = $invoice('100', []);
+		self::assertSame(SmallBusinessMonitor::PREVIOUS, $this->refusal($company, $next));
+		self::assertNull($this->refusal($company, $invoice('100', ['serviceDateFrom' => $last . '-12-28', 'serviceDateTo' => $last . '-12-31'])), 'supplied before the change');
+
+		// The user knows that some of it does not count
+		self::assertSame(['year' => $year, 'reason' => SmallBusinessMonitor::PREVIOUS], $monitor->confirm('alice', $company->getId(), $next));
+		self::assertNull($this->refusal($company, $next));
+		self::assertSame(['ok', null], [$monitor->status('alice', $company->getId())['level'], $monitor->status('alice', $company->getId())['exceeded']]);
+		// Only this limit was confirmed
+		self::assertSame(SmallBusinessMonitor::CURRENT, $this->refusal($company, $invoice('61000', [])));
+	}
+
+	/** DE § 19 Abs. 2 UStG: what was received counts, not what was invoiced. */
+	public function testGermanSmallBusinessTurnoverCountsWhenPaid(): void {
+		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
+		$companies = Server::get(CompanyService::class);
+		$setting = static fn (array $change) => $companies->update('alice', $company->getId(), $change + $companies->get('alice', $company->getId())->jsonSerialize());
+		$setting(['countryCode' => 'DE']);
+		$monitor = Server::get(SmallBusinessMonitor::class);
+		$today = LocalDate::today(Server::get(ITimeFactory::class));
+		$last = (int)substr($today, 0, 4) - 1;
+		$invoice = fn (string $price, array $dates = []): int => (int)$this->documents->create('alice', $company->getId(), $dates + [
+			'type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => [['name' => 'Projekt', 'quantity' => '1', 'unitPrice' => $price]],
+		])->getId();
+		$pay = static fn (int $id, string $amount, string $day) => Server::get(PaymentService::class)->add('alice', $company->getId(), $id, ['amount' => $amount, 'paidOn' => $day, 'method' => 'transfer']);
+
+		// 25,700 invoiced last year, 23,800 of it paid
+		$old = $invoice('25700', ['issueDate' => $last . '-06-01']);
+		self::assertNull($this->refusal($company, $old));
+		$pay($old, '23800', $last . '-07-01');
+		$first = $invoice('60000');
+		self::assertNull($this->refusal($company, $first));
+		$pay($old, '1900', $today);
+		$status = $monitor->status('alice', $company->getId());
+		self::assertSame([2380000, 190000, 'ok', true], [$status['previousTurnover'], $status['turnover'], $status['level'], $status['countsWhenPaid']]);
+
+		$second = $invoice('60000');
+		self::assertNull($this->refusal($company, $second), 'not paid yet');
+		$pay($first, '60000', $today);
+		$third = $invoice('40000');
+		self::assertSame(SmallBusinessMonitor::WHEN_PAID, $this->refusal($company, $third));
+		$monitor->confirm('alice', $company->getId(), $third);
+		self::assertNull($this->refusal($company, $third));
+		$pay($second, '60000', $today);
+		self::assertSame(SmallBusinessMonitor::CURRENT, $this->refusal($company, $invoice('1')));
+
+		// The year the business starts: EUR 25,000
+		$setting(['businessStart' => $last . '-03-01']);
+		self::assertSame(2500000, $monitor->yearStatus($companies->get('alice', $company->getId()), $last)['limit']);
+		self::assertSame(10000000, $monitor->yearStatus($companies->get('alice', $company->getId()), $last + 1)['limit']);
 	}
 
 	public function testAustrianInvoiceAboveTenThousandNeedsBuyerVatId(): void {

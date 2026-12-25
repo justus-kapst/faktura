@@ -81,21 +81,6 @@ class CashEntryMapper extends CompanyScopedMapper {
 			static fn (CashEntry $e): bool => in_array($e->getType(), [CashTypes::INCOME, CashTypes::DIFFERENCE], true)));
 	}
 
-	/** Cash income without an invoice in the year, gross in cents. */
-	public function sumIncomeForYear(int $companyId, int $year): int {
-		$qb = $this->db->getQueryBuilder();
-		$qb->select($qb->func()->sum('amount'))
-			->from($this->getTableName())
-			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter(CashTypes::INCOME)))
-			->andWhere($qb->expr()->gte('entry_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
-			->andWhere($qb->expr()->lt('entry_date', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))));
-		$result = $qb->executeQuery();
-		$sum = (int)$result->fetchOne();
-		$result->closeCursor();
-		return $sum;
-	}
-
 	public function countAll(int $companyId): int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select($qb->func()->count('*', 'n'))

@@ -134,7 +134,7 @@ class CompanyService {
 
 	/**
 	 * Full replacement: fields missing from the input are cleared, except
-	 * cashBook, which stays as it is.
+	 * cashBook and businessStart, which stay as they are.
 	 *
 	 * @param array<string, mixed> $input
 	 */
@@ -167,6 +167,9 @@ class CompanyService {
 		$c->setShowVatReturn($v->bool('showVatReturn'));
 		if (array_key_exists('cashBook', $input)) {
 			$c->setCashBook($v->bool('cashBook'));
+		}
+		if (array_key_exists('businessStart', $input)) {
+			$c->setBusinessStart($v->date('businessStart'));
 		}
 		$currency = strtoupper((string)($v->string('currency', false, 3) ?? 'EUR'));
 		if (preg_match('/^[A-Z]{3}$/', $currency) !== 1) {

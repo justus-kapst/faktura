@@ -24,6 +24,7 @@ use OCA\Faktura\Service\DocumentMailService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\DownPayments;
+use OCA\Faktura\Service\SmallBusinessMonitor;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -50,6 +51,7 @@ class DocumentController extends Controller {
 		private DocumentPreviewService $preview,
 		private DocumentMailService $mail,
 		private DownPayments $downPayments,
+		private SmallBusinessMonitor $smallBusiness,
 		private EbInterfaceExporter $ebInterface,
 		private UblExporter $ubl,
 		private CustomerMapper $customers,
@@ -113,6 +115,13 @@ class DocumentController extends Controller {
 		return $this->handle(function () use ($companyId, $id): array {
 			return ['ok' => true] + $this->documents->check($this->userId(), $companyId, $id);
 		});
+	}
+
+	/** The user has checked that this invoice may be issued without VAT although Faktura counts a turnover above the limit. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/small-business-checked')]
+	public function smallBusinessChecked(int $companyId, int $id): Response {
+		return $this->handle(fn (): array => $this->smallBusiness->confirm($this->userId(), $companyId, $id));
 	}
 
 	/**
