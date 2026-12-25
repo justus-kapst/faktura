@@ -30,14 +30,14 @@ class OpenItems {
 	}
 
 	/**
-	 * @param list<Document>|null $documents null: all unpaid documents of the company
+	 * @param list<Document>|null $documents null: all unpaid documents of the company, also written off ones
 	 * @return array<int, OpenItem> keyed by document id; with all documents also the invoices that were paid too much
 	 */
 	public function find(int $companyId, ?array $documents = null): array {
 		$ibans = $this->ibans($companyId);
 		$items = [];
-		foreach ($documents ?? $this->documents->findUnpaid($companyId) as $document) {
-			if (PaymentService::openAmount($document) <= 0 || $document->getNumber() === null) {
+		foreach ($documents ?? [...$this->documents->findUnpaid($companyId), ...$this->documents->findWrittenOff($companyId)] as $document) {
+			if (self::claim($document) <= 0 || $document->getNumber() === null) {
 				continue;
 			}
 			$items[(int)$document->getId()] = self::of($document, $ibans[(int)$document->getCustomerId()] ?? []);
@@ -68,18 +68,23 @@ class OpenItems {
 		return $ibans;
 	}
 
+	/** Cents the customer still owes: what is written off can be paid all the same */
+	public static function claim(Document $document): int {
+		return PaymentService::openAmount($document) + $document->getWrittenOff();
+	}
+
 	/**
 	 * @param list<string> $ibans known IBANs of the customer
 	 * @param ?int $overpaid cents to be paid back to the customer; null: the document is to be paid
 	 */
 	public static function of(Document $document, array $ibans = [], ?int $overpaid = null): OpenItem {
 		$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
-		$discount = CashDiscount::amount($document);
+		$discount = $document->getWrittenOff() > 0 ? 0 : CashDiscount::amount($document);
 		return new OpenItem(
 			documentId: (int)$document->getId(),
 			documentNumber: (string)$document->getNumber(),
 			// confirm() books on fully paid documents too (overpayment); the matcher needs a positive amount
-			openAmount: Money::ofMinor($overpaid ?? max(1, PaymentService::openAmount($document)), $document->getCurrency()),
+			openAmount: Money::ofMinor($overpaid ?? max(1, self::claim($document)), $document->getCurrency()),
 			type: $overpaid !== null ? OpenItem::TYPE_OVERPAID : ($document->getType() === 'credit_note' ? OpenItem::TYPE_CREDIT_NOTE : OpenItem::TYPE_INVOICE),
 			customerNames: array_values(array_filter([$snapshot['name'] ?? null, $snapshot['contact_name'] ?? null])),
 			customerIbans: array_values(array_unique($ibans)),

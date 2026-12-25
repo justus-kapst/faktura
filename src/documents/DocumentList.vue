@@ -243,7 +243,7 @@ const newTypes = computed(() => {
 	return isMobile.value && rows.value.length > 0 ? ['invoice'] : []
 })
 /** What is still to be paid, or paid back, does not end with the year: these filters ignore it */
-const ALL_YEARS = ['open', 'overdue', 'overpaid']
+const ALL_YEARS = ['open', 'overdue', 'overpaid', 'written_off']
 
 /** Rows with their display status, newest first as delivered by the API */
 const decorated = computed(() => rows.value.map((row) => ({ ...row, listStatus: listStatus(row, today.value) })))
@@ -269,14 +269,15 @@ function rowsFor(key) {
 	return (ALL_YEARS.includes(key) ? decorated.value : inYear.value).filter((row) => matches(row, key))
 }
 
-/** Rare, so the filter only shows up when there is something behind it */
-const overpaidChip = computed(() => filter.value === 'overpaid' || rowsFor('overpaid').length > 0)
+/** Rare, so these filters only show up when there is something behind them */
+const rareChips = computed(() => [['overpaid', t('faktura', 'Overpaid')], ['written_off', t('faktura', 'Written off')]]
+	.filter(([key]) => filter.value === key || rowsFor(key).length > 0))
 
 const chipDefs = computed(() => props.kind === 'quotes'
 	? [['all', t('faktura', 'All')], ['draft', statusLabel('draft')], ['sent', statusLabel('sent')], ['accepted', statusLabel('accepted')], ['rejected', statusLabel('rejected')]]
 	: props.kind === 'orders'
 		? [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['sent', statusLabel('sent')]]
-		: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')], ...(overpaidChip.value ? [['overpaid', t('faktura', 'Overpaid')]] : [])])
+		: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')], ...rareChips.value])
 
 /**
  * @param {object} row decorated row

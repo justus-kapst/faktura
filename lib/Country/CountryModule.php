@@ -108,9 +108,10 @@ interface CountryModule {
 	/**
 	 * Advance VAT return form (AT: U 30, DE: UStVA): fields in form order
 	 * and the special fields. Labels carry the field number. The
-	 * invoiceDateFields follow the invoice date also with cash basis.
+	 * invoiceDateFields follow the invoice date also with cash basis. The
+	 * writeOffField repeats what uncollectible invoices took off the fields.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string, writeOffField?: string}
 	 */
 	public function getVatReturnForm(): array;
 
@@ -122,7 +123,7 @@ interface CountryModule {
 	 * - earlierYearsField: VAT of reductions (credit notes, cash discounts) of
 	 *   what was taxed in earlier years; null if they lower the turnover
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string, writeOffField?: string}
 	 */
 	public function getVatAnnualForm(int $year): array;
 

@@ -312,6 +312,7 @@ export const api = {
 		remove: (companyId, documentId, id) => request('delete', `/companies/${companyId}/documents/${documentId}/payments/${id}`),
 		charges: (companyId, documentId, amount) => request('put', `/companies/${companyId}/documents/${documentId}/paid-charges`, { amount }),
 		keepOverpaid: (companyId, documentId, keep) => request('put', `/companies/${companyId}/documents/${documentId}/overpaid-kept`, { keep }),
+		writeOff: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/write-off`, data),
 		setOff: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/set-off`, data),
 		reverse: (companyId, documentId, paymentId, reason) => request('post', `/companies/${companyId}/documents/${documentId}/payments/${paymentId}/reverse`, { reason }),
 	},

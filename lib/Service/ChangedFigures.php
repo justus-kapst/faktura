@@ -52,7 +52,8 @@ class ChangedFigures {
 			}
 			$credits = array_values(array_filter($credits, $old));
 			$ids = [$invoice['id'], ...array_column($credits, 'id')];
-			$payments = array_values(array_filter($payments, static fn (array $p): bool => $old($p) && in_array($p['document_id'], $ids, true)));
+			// Version 0.12 did not know write-offs, so nothing can have changed there
+			$payments = array_values(array_filter($payments, static fn (array $p): bool => $old($p) && !($p['write_off'] ?? false) && in_array($p['document_id'], $ids, true)));
 			$whenPaid = static fn (array $r): bool => $invoice['prepayment'] || $byInvoice === null || !$byInvoice($r);
 			$before = [
 				...array_filter(PaidTaxesUntil012::rows($invoice, $credits, $payments), $whenPaid),

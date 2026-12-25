@@ -99,7 +99,17 @@ class PaymentController extends Controller {
 		});
 	}
 
-	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, overpaid: array{surplus: int, charges: int}, chargesChosen: bool, overpaidKept: int, offsetTargets: list<array{id: int, number: string, issueDate: ?string, openAmount: int}>, discountAmount: int, discountUntil: ?string} */
+	/** Writes off what is still open, because the customer will not pay it. Undone by deleting the entry. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/write-off')]
+	public function writeOff(int $companyId, int $id): Response {
+		return $this->handle(function () use ($companyId, $id): array {
+			$this->payments->writeOff($this->userId(), $companyId, $id, $this->request->getParams());
+			return $this->state($companyId, $id);
+		}, Http::STATUS_CREATED);
+	}
+
+	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, writtenOff: int, overpaid: array{surplus: int, charges: int}, chargesChosen: bool, overpaidKept: int, offsetTargets: list<array{id: int, number: string, issueDate: ?string, openAmount: int}>, discountAmount: int, discountUntil: ?string} */
 	private function state(int $companyId, int $id): array {
 		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
 		return [
@@ -110,6 +120,7 @@ class PaymentController extends Controller {
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),
+			'writtenOff' => $document->getWrittenOff(),
 			'overpaid' => $this->payments->overpaid($document),
 			'chargesChosen' => $document->getPaidCharges() !== null,
 			'overpaidKept' => $document->getOverpaidKept(),

@@ -40,12 +40,12 @@ final class RzlWriter {
 		// Revenue lines of one document form one (split) booking
 		$groups = [];
 		foreach ($bookings as $b) {
-			$key = in_array($b->kind, ['invoice', 'credit_note', 'discount'], true) ? $b->kind . ':' . $b->number . ':' . $b->date . ($b->kind === 'discount' ? ':' . (int)$b->debit : '') : spl_object_id($b);
+			$key = in_array($b->kind, ['invoice', 'credit_note', 'discount', 'write_off'], true) ? $b->kind . ':' . $b->number . ':' . $b->date . (in_array($b->kind, ['discount', 'write_off'], true) ? ':' . (int)$b->debit : '') : spl_object_id($b);
 			$groups[$key][] = $b;
 		}
 		foreach ($groups as $group) {
 			$first = $group[0];
-			if (in_array($first->kind, ['invoice', 'credit_note', 'discount'], true)) {
+			if (in_array($first->kind, ['invoice', 'credit_note', 'discount', 'write_off'], true)) {
 				array_push($lines, ...$this->revenue($group));
 			} elseif (in_array($first->kind, ['payment', 'offset', 'expense_payment'], true)) {
 				array_push($lines, ...$this->payment($first));
@@ -73,7 +73,7 @@ final class RzlWriter {
 		$op = self::opNumber($first->number, $first->kind === 'credit_note' || $first->creditNote);
 		$lines = [];
 
-		$discount = $first->kind === 'discount';
+		$discount = in_array($first->kind, ['discount', 'write_off'], true);
 		$keys = array_map(static fn (Booking $b): array => $discount ? self::discountKeys($b) : self::revenueKeys($b), $group);
 		$sameKeys = count(array_unique(array_map('serialize', $keys))) === 1;
 		$debtor = self::line(

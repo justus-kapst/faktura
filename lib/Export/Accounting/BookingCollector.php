@@ -118,20 +118,25 @@ class BookingCollector {
 			);
 		}
 
-		// Cash discounts go back on the revenue account of the invoice, with their VAT
+		// Cash discounts go back on the revenue account of the invoice, with their VAT. So does what
+		// was written off without VAT, as the VAT return takes it off the same field.
 		foreach ($this->paidTaxes->discounts($companyId, $from, $to) as $t) {
 			$case = $t['category'] === 'E' ? 'small_business' : self::revenueCase($t['category'], $t['buyer_country'], $company);
 			$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', ScaledDecimal::toString($t['rate_e6'])) : 'revenue_' . $case;
+			if ($t['write_off']) {
+				$loss = $case === 'standard' ? str_replace('revenue_', 'bad_debts_', $key) : ($t['category'] === 'E' ? 'bad_debts_0' : $key);
+				$key = isset($accounts[$loss]) ? $loss : $key;
+			}
 			$gross = $t['base'] + $t['tax'];
 			if ($gross === 0 || !isset($accounts[$key])) {
 				continue; // a missing account is reported with the invoice
 			}
 			$bookings[] = new Booking(
-				kind: 'discount', date: $t['date'], number: $t['number'],
+				kind: $t['write_off'] ? 'write_off' : 'discount', date: $t['date'], number: $t['number'],
 				account: $debtor($t['customer_id']), contraAccount: $accounts[$key],
 				debit: $gross < 0, amount: abs($gross), net: abs($t['base']), tax: abs($t['tax']),
 				rateE6: $t['rate_e6'], taxType: $t['tax'] !== 0 ? Booking::OUTPUT_TAX : Booking::NO_TAX, vatCase: $case,
-				text: 'Skonto ' . ($t['customer']['name'] ?? ''),
+				text: ($t['write_off'] ? 'Forderungsausfall ' : 'Skonto ') . ($t['customer']['name'] ?? ''),
 				vatId: in_array($case, ['ic_supply', 'rc_eu', 'rc_domestic'], true) ? self::vatId($t['customer']['vat_id'] ?? null) : null,
 				reference: $t['number'], creditNote: $t['document_id'] !== $t['invoice_id'],
 			);
@@ -292,7 +297,7 @@ class BookingCollector {
 			}
 		}
 		foreach ($this->payments->findForExport($companyId, $from, $to) as $p) {
-			if ($p['amount'] === 0 || $p['method'] === Payment::DISCOUNT) {
+			if ($p['amount'] === 0 || in_array($p['method'], Payment::NO_MONEY, true)) {
 				continue;
 			}
 			$bookings[] = new Booking(
@@ -375,6 +380,6 @@ class BookingCollector {
 
 	/** A cash discount comes before its payment: RZL only clears the invoice in this order. */
 	private static function order(string $kind): int {
-		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'discount' => 4, 'payment' => 5, 'offset' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
+		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'discount' => 4, 'write_off' => 4, 'payment' => 5, 'offset' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
 	}
 }

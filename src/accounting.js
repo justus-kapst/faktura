@@ -19,7 +19,10 @@ export function accountGroups(accounts, categories) {
 		{ title: t('faktura', 'Tax keys'), items: [] },
 	]
 	for (const key of Object.keys(accounts)) {
-		if (key.startsWith('revenue_')) {
+		if (key.startsWith('bad_debts_')) {
+			const rate = key.slice(10).replace('_', ',')
+			groups[2].items.push({ key, label: rate === '0' ? t('faktura', 'Uncollectible invoices without VAT') : t('faktura', 'Uncollectible invoices {rate} %', { rate }) })
+		} else if (key.startsWith('revenue_')) {
 			groups[1].items.push({ key, label: revenueLabel(key.slice(8)) })
 		} else if (key === 'fixed_assets') {
 			groups[2].items.push({ key, label: t('faktura', 'Fixed assets (from the asset register)') })

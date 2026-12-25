@@ -197,14 +197,14 @@ class LateRecordMapper {
 
 	/**
 	 * @param array<string, mixed> $row of the table or of the log
-	 * @return array{id: int, document_id: int, amount: int, date: string, discount: bool} see DocumentTaxMapper::findSettlements()
+	 * @return array{id: int, document_id: int, amount: int, date: string, discount: bool, write_off: bool} see DocumentTaxMapper::findSettlements()
 	 */
 	private static function payment(int $id, array $row, int $documentId): array {
-		return ['id' => $id, 'document_id' => $documentId, 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10), 'discount' => ($row['method'] ?? null) === Payment::DISCOUNT];
+		return ['id' => $id, 'document_id' => $documentId, 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10), 'discount' => in_array($row['method'] ?? null, Payment::NO_MONEY, true), 'write_off' => ($row['method'] ?? null) === Payment::WRITE_OFF];
 	}
 
 	private function changesAccrualVat(int $companyId, Document $document, ?string $method): bool {
-		return $method === Payment::DISCOUNT || $document->getPrepayment()
+		return in_array($method, Payment::NO_MONEY, true) || $document->getPrepayment()
 			|| ($document->getReferencedDocumentId() !== null && $this->documents->findInCompany($companyId, $document->getReferencedDocumentId())->getPrepayment());
 	}
 }

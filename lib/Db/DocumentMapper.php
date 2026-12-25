@@ -279,8 +279,26 @@ class DocumentMapper extends CompanyScopedMapper {
 	}
 
 	/**
+	 * Invoices with nothing left to pay because the rest was written off: the
+	 * customer may still pay.
+	 *
+	 * @return list<Document>
+	 */
+	public function findWrittenOff(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('payment_status', $qb->createNamedParameter('paid')))
+			->andWhere($qb->expr()->gt('written_off', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
+	/**
 	 * Issued invoices and credit notes with nothing left to pay, only with
-	 * the columns the bank matching needs.
+	 * the columns the bank matching needs. Without what was written off.
 	 *
 	 * @return list<Document>
 	 */
@@ -292,6 +310,7 @@ class DocumentMapper extends CompanyScopedMapper {
 			->andWhere($qb->expr()->in('type', $qb->createNamedParameter(['invoice', 'credit_note'], IQueryBuilder::PARAM_STR_ARRAY)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
 			->andWhere($qb->expr()->eq('payment_status', $qb->createNamedParameter('paid')))
+			->andWhere($qb->expr()->eq('written_off', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
 			->orderBy('id', 'ASC');
 		return $this->findEntities($qb);
 	}

@@ -20,7 +20,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setAmount(int $amount)
  * @method string getPaidOn() date "Y-m-d"
  * @method void setPaidOn(string $paidOn)
- * @method string getMethod() transfer | cash | card | paypal | direct_debit | other | discount | offset
+ * @method string getMethod() transfer | cash | card | paypal | direct_debit | other | discount | offset | write_off
  * @method void setMethod(string $method)
  * @method ?string getReference()
  * @method void setReference(?string $reference)
@@ -30,7 +30,7 @@ use OCP\AppFramework\Db\Entity;
  * @method void setBankAccountId(?int $bankAccountId)
  * @method ?int getReversesId() cash payment taken back by this one
  * @method void setReversesId(?int $reversesId)
- * @method ?int getDiscountOf() payment a cash discount was granted with
+ * @method ?int getDiscountOf() payment a cash discount was granted with, or that changed what is written off
  * @method void setDiscountOf(?int $discountOf)
  * @method ?int getOffsetOf() payment on the overpaid invoice whose money settles this document
  * @method void setOffsetOf(?int $offsetOf)
@@ -54,6 +54,16 @@ class Payment extends Entity implements \JsonSerializable {
 	 * same day, negative on the overpaid invoice and positive on the other one.
 	 */
 	public const OFFSET = 'offset';
+
+	/**
+	 * Written off as uncollectible: like a cash discount it is no money, settles
+	 * the invoice and lowers its turnover and VAT. Negative, with discountOf, when
+	 * the customer has paid after all.
+	 */
+	public const WRITE_OFF = 'write_off';
+
+	/** Methods that settle an invoice without money */
+	public const NO_MONEY = [self::DISCOUNT, self::WRITE_OFF];
 
 	protected int $companyId = 0;
 	protected int $documentId = 0;

@@ -350,7 +350,7 @@ class DocumentTools implements ToolProvider {
 				'customerId' => $d->getCustomerId(), 'customerName' => $customerName, 'title' => $d->getTitle(),
 				'issueDate' => $issueDate, 'dueDate' => $d->getDueDate() !== null ? substr($d->getDueDate(), 0, 10) : null,
 				'currency' => $d->getCurrency(), 'netTotal' => $d->getNetTotal(), 'grossTotal' => $d->getGrossTotal(),
-				'paidTotal' => $d->getPaidTotal(), 'paymentStatus' => $d->getPaymentStatus(), 'sentAt' => $d->getSentAt(),
+				'paidTotal' => $d->getPaidTotal(), 'paymentStatus' => $d->getPaymentStatus(), 'writtenOff' => $d->getWrittenOff(), 'sentAt' => $d->getSentAt(),
 			];
 		}
 		return ['total' => count($result), 'documents' => array_slice($result, max(0, $a->optInt('offset') ?? 0), max(1, $a->optInt('limit') ?? 100))];
@@ -429,6 +429,7 @@ class DocumentTools implements ToolProvider {
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),
 		] + ($overpaid['surplus'] > 0 ? ['overpaidAmount' => $overpaid['surplus'], 'overpaidKept' => $document->getOverpaidKept() >= $overpaid['surplus']] : [])
+			+ ($document->getWrittenOff() > 0 ? ['writtenOff' => $document->getWrittenOff()] : [])
 			+ ($overpaid['charges'] > 0 ? ['paidCharges' => $overpaid['charges']] : []);
 	}
 

@@ -70,7 +70,10 @@ final class DeCountryModule extends AbstractCountryModule {
 				'60' => 'Kz 60 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
 				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
 				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
+				'50' => 'Kz 50 Ergänzende Angabe: Minderung der Bemessungsgrundlage durch uneinbringliche Forderungen (oben schon abgezogen)',
 			],
+			// Guide to the UStVA 2026, line 51: only what became uncollectible, in addition to the fields above
+			'writeOffField' => '50',
 			'totalField' => null,
 			// The UStVA accepts negative tax bases
 			'correctionField' => null,
@@ -82,9 +85,9 @@ final class DeCountryModule extends AbstractCountryModule {
 	}
 
 	public function getVatAnnualForm(int $year): array {
-		// USt 2 A of 2025, 2026 and 2027. The numbers are not those of the UStVA; the lines move. Review every year.
+		// USt 2 A of 2025, 2026 and 2027 (Kz 650: line only checked for 2025). The numbers are not those of the UStVA; the lines move. Review every year.
 		$lines = match (true) {
-			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '83' => '118'],
+			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '83' => '118', '50' => '78'],
 			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '83' => '124'],
 			default => [],
 		};
@@ -103,6 +106,7 @@ final class DeCountryModule extends AbstractCountryModule {
 			'60' => 'Kz 209 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
 			'66' => 'Kz 320 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
 			'83' => 'Kz 816 Verbleibende Umsatzsteuer (+) / Überschuss (−)',
+			'50' => 'Kz 650 Ergänzende Angabe: Minderung der Bemessungsgrundlage durch uneinbringliche Forderungen (oben schon abgezogen)',
 		];
 		foreach ($lines as $key => $line) {
 			$fields[$key] = 'Zeile ' . $line . ', ' . $fields[$key];

@@ -116,6 +116,11 @@ class VatReturnService {
 			if (!$whenRefunded($r) && (!$cash || $byInvoiceDate($r))) {
 				$rows[] = ['type' => 'discount', 'base' => -$r['base'], 'tax' => -$r['tax']] + $r;
 			}
+			if ($r['write_off'] && $r['base'] > 0 && $r['category'] === 'S' && $r['document_id'] === $r['invoice_id'] && (!$cash || $byInvoiceDate($r))
+				&& ($form['writeOffField'] ?? null) !== null) {
+				// For information only, it is part of the fields above
+				$fields[$form['writeOffField']]['base'] += $r['base'];
+			}
 		}
 		foreach ($this->paidTaxes->between($companyId, $from, $to) as $r) {
 			// Reminder fees and interest are no turnover, what was paid by mistake is

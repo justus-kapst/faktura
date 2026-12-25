@@ -46,6 +46,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setOverpaid(int $overpaid)
  * @method int getOverpaidKept() cents of it that are kept: up to this amount the invoice is not shown as overpaid
  * @method void setOverpaidKept(int $overpaidKept)
+ * @method int getWrittenOff() cents written off as uncollectible and not paid after all; part of paidTotal
+ * @method void setWrittenOff(int $writtenOff)
  * @method ?int getPaidCharges() cents of the money paid beyond the total that are reminder fees and default interest, as chosen by the user; null: what the reminders asked for
  * @method void setPaidCharges(?int $paidCharges)
  * @method ?int getSourceDocumentId() quote or order confirmation this document was made from
@@ -128,6 +130,7 @@ class Document extends Entity implements \JsonSerializable {
 	protected ?string $vatMonth = null;
 	protected int $overpaid = 0;
 	protected int $overpaidKept = 0;
+	protected int $writtenOff = 0;
 	protected ?int $paidCharges = null;
 	protected ?int $sourceDocumentId = null;
 	protected string $currency = '';
@@ -177,6 +180,7 @@ class Document extends Entity implements \JsonSerializable {
 		$this->addType('vatMonth', 'string');
 		$this->addType('overpaid', 'integer');
 		$this->addType('overpaidKept', 'integer');
+		$this->addType('writtenOff', 'integer');
 		$this->addType('paidCharges', 'integer');
 		$this->addType('sourceDocumentId', 'integer');
 		$this->addType('currency', 'string');

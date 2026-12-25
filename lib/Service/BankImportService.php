@@ -424,7 +424,7 @@ class BankImportService {
 	}
 
 	/**
-	 * Unpaid documents, and invoices paid too much, for assigning an entry by hand.
+	 * Unpaid and written off documents, and invoices paid too much, for assigning an entry by hand.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
@@ -437,12 +437,13 @@ class BankImportService {
 				'id' => $d->getId(), 'type' => $d->getType(), 'number' => $d->getNumber(),
 				'customerName' => $snapshot['name'] ?? '', 'issueDate' => substr((string)$d->getIssueDate(), 0, 10),
 				'dueDate' => $d->getDueDate() !== null ? substr($d->getDueDate(), 0, 10) : null,
-				'grossTotal' => $d->getGrossTotal(), 'openAmount' => $refund ? $d->getOverpaid() : PaymentService::openAmount($d), 'currency' => $d->getCurrency(),
+				'grossTotal' => $d->getGrossTotal(), 'openAmount' => $refund ? $d->getOverpaid() : OpenItems::claim($d), 'currency' => $d->getCurrency(),
 				// Paid too much: the amount can be paid back
 				'refund' => $refund,
-				'discountAmount' => CashDiscount::amount($d), 'discountUntil' => CashDiscount::until($d),
+				'writtenOff' => $d->getWrittenOff(),
+				'discountAmount' => $d->getWrittenOff() > 0 ? 0 : CashDiscount::amount($d), 'discountUntil' => CashDiscount::until($d),
 			];
-		}, [...$this->documents->findUnpaid($companyId), ...$this->documents->findOverpaid($companyId)]);
+		}, [...$this->documents->findUnpaid($companyId), ...$this->documents->findWrittenOff($companyId), ...$this->documents->findOverpaid($companyId)]);
 	}
 
 	/**

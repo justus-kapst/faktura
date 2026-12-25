@@ -65,7 +65,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	 * Invoices whose payments, credit notes or refunds fall into [from, to),
 	 * each with all its credit notes and all payments before $to.
 	 *
-	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool, booked_at: int}>}> see Service\PaidTaxes::rows()
+	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool, write_off: bool, booked_at: int}>}> see Service\PaidTaxes::rows()
 	 */
 	public function findSettlements(int $companyId, string $from, string $to): array {
 		$roots = [];
@@ -99,7 +99,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	/**
 	 * @param list<int> $roots ids of the invoices
 	 * @param ?string $to day after the last day of the payments; null: all
-	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool, booked_at: int}>}>
+	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool, write_off: bool, booked_at: int}>}>
 	 */
 	private function settlements(int $companyId, array $roots, ?string $to): array {
 		$groups = [];
@@ -164,7 +164,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 				}
 				$result = $qb->executeQuery();
 				while ($row = $result->fetch()) {
-					$groups[$rootOf[(int)$row['document_id']]]['payments'][] = ['id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10), 'discount' => $row['method'] === Payment::DISCOUNT, 'booked_at' => (int)$row['created_at']];
+					$groups[$rootOf[(int)$row['document_id']]]['payments'][] = ['id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10), 'discount' => in_array($row['method'], Payment::NO_MONEY, true), 'write_off' => $row['method'] === Payment::WRITE_OFF, 'booked_at' => (int)$row['created_at']];
 				}
 				$result->closeCursor();
 			}

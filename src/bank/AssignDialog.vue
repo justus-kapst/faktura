@@ -30,7 +30,7 @@
 						v-model="row.document"
 						:inputLabel="t('faktura', 'Document')"
 						:options="candidates"
-						:getOptionLabel="(d) => d.number + ' · ' + d.customerName + ' · ' + (d.refund ? t('faktura', 'Paid too much: {amount}', { amount: formatMoney(d.openAmount, d.currency) }) : formatMoney(d.openAmount, d.currency))"
+						:getOptionLabel="(d) => d.number + ' · ' + d.customerName + ' · ' + (d.refund ? t('faktura', 'Paid too much: {amount}', { amount: formatMoney(d.openAmount, d.currency) }) : formatMoney(d.openAmount, d.currency)) + (d.writtenOff > 0 ? ' · ' + t('faktura', 'Written off') : '')"
 						@update:modelValue="(d) => onDocument(row, d)" />
 					<AmountField v-model="row.amount" :currency="entry.currency" :label="t('faktura', 'Amount')" />
 					<NcButton
