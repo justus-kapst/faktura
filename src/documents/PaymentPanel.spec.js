@@ -10,7 +10,7 @@ import { confirmAction } from '../confirm.js'
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		payments: { list: vi.fn(), create: vi.fn(), charges: vi.fn() },
+		payments: { list: vi.fn(), create: vi.fn(), charges: vi.fn(), setOff: vi.fn() },
 		dunning: { history: vi.fn(async () => []) },
 		bank: { accounts: vi.fn(async () => []) },
 	},
@@ -87,6 +87,31 @@ describe('PaymentPanel', () => {
 		expect(wrapper.find('form').exists()).toBe(false)
 		expect(wrapper.find('.payments__excess').exists()).toBe(false)
 		expect(wrapper.text()).toContain('Paid back')
+	})
+
+	it('sets a surplus off against the oldest open invoice of the customer', async () => {
+		const plain = await open(state(0, 11900, 5000))
+		expect(plain.findAll('.payments__actions nc-button-stub')).toHaveLength(2)
+
+		const wrapper = await open({ ...state(0, 11900, 5000), offsetTargets: [{ id: 8, number: 'RE-2', openAmount: 8000 }, { id: 9, number: 'RE-3', openAmount: 100 }] })
+		await wrapper.findAll('.payments__actions nc-button-stub')[1].trigger('click')
+		expect(wrapper.vm.offsetText.replace(',', '.')).toMatch(/50\.00.*30.*RE-2/)
+		api.payments.setOff.mockRejectedValueOnce(Object.assign(new Error('x'), { fields: { paidOn: 'On this day it was not yet paid too much' } }))
+		const dialog = wrapper.findComponent('confirm-dialog-stub')
+		await dialog.vm.$attrs.buttons[1].callback()
+		await flushPromises()
+		expect(wrapper.vm.offsetting.errors.paidOn).toBeTruthy()
+
+		const done = state(0, 11900, 5000, -5000)
+		done.payments[2] = { ...done.payments[2], method: 'offset', reference: 'RE-2' }
+		api.payments.setOff.mockResolvedValue(done)
+		dialog.vm.$attrs.buttons[1].callback()
+		await flushPromises()
+		expect(api.payments.setOff.mock.calls[1].slice(0, 2)).toEqual([1, 7])
+		expect(api.payments.setOff.mock.calls[1][2]).toMatchObject({ targetId: 8 })
+		expect(wrapper.find('confirm-dialog-stub').exists()).toBe(false)
+		expect(wrapper.find('table').text()).toMatch(/Set-off\s*RE-2/)
+		expect(wrapper.text()).not.toContain('Paid back')
 	})
 
 	it('shows reminder fees apart from what was paid too much', async () => {

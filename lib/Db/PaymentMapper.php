@@ -123,6 +123,18 @@ class PaymentMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** The other payment of a set-off */
+	public function findOffsetPartner(Payment $payment): ?Payment {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($payment->getCompanyId(), IQueryBuilder::PARAM_INT)))
+			->andWhere($payment->getOffsetOf() !== null
+				? $qb->expr()->eq('id', $qb->createNamedParameter($payment->getOffsetOf(), IQueryBuilder::PARAM_INT))
+				: $qb->expr()->eq('offset_of', $qb->createNamedParameter((int)$payment->getId(), IQueryBuilder::PARAM_INT)));
+		return $this->findEntities($qb)[0] ?? null;
+	}
+
 	/** The payment made by a request, if it got through before. */
 	public function findByRequest(int $companyId, string $requestId): ?Payment {
 		$qb = $this->db->getQueryBuilder();

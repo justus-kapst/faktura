@@ -74,6 +74,9 @@
 				<NcButton v-if="!refunding" :disabled="busy" @click="startRefund">
 					{{ t('faktura', 'Record refund') }}
 				</NcButton>
+				<NcButton v-if="offsetTargets.length && !refunding" :disabled="busy" @click="startOffset">
+					{{ t('faktura', 'Set off against another invoice') }}
+				</NcButton>
 				<NcButton variant="tertiary" :disabled="busy" @click="editCharges">
 					{{ charges > 0 ? t('faktura', 'Change fees and interest') : t('faktura', 'These are reminder fees or interest') }}
 				</NcButton>
@@ -174,6 +177,35 @@
 				:helperText="reversing.error ? t('faktura', reversing.error) : ''" />
 		</ConfirmDialog>
 		<ConfirmDialog
+			v-if="offsetting"
+			:name="t('faktura', 'Set off against another invoice')"
+			:input="offsetting.target?.value"
+			:busy="busy"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { offsetting = null } },
+				{ label: t('faktura', 'Set off'), variant: 'primary', disabled: busy || !offsetting.target, callback: () => { setOff(); return false } },
+			]"
+			@update:open="(open) => { if (!open) offsetting = null }">
+			<NcSelect
+				v-model="offsetting.target"
+				class="payments__target"
+				:inputLabel="t('faktura', 'Open invoice of this customer')"
+				:options="offsetTargets"
+				:clearable="false" />
+			<NcTextField
+				v-model="offsetting.paidOn"
+				type="date"
+				:label="t('faktura', 'Set off on')"
+				:error="!!offsetting.errors.paidOn"
+				:helperText="offsetting.errors.paidOn ? t('faktura', offsetting.errors.paidOn) : ''" />
+			<p v-if="offsetting.target">
+				{{ offsetText }}
+			</p>
+			<p class="payments__hint">
+				{{ t('faktura', 'Tell the customer about it, for example by e-mail. The day you tell them is the day of the set-off.') }}
+			</p>
+		</ConfirmDialog>
+		<ConfirmDialog
 			v-if="charging"
 			:name="t('faktura', 'Reminder fees and interest')"
 			:input="charging.amount"
@@ -256,6 +288,25 @@ const excess = computed(() => state.value.overpaid?.surplus ?? 0)
 const charges = computed(() => state.value.overpaid?.charges ?? 0)
 /** The form records money paid back on an invoice */
 const refunding = ref(false)
+/** open dialog for the set-off: { target, paidOn, errors } */
+const offsetting = ref(null)
+const offsetTargets = computed(() => (state.value.offsetTargets ?? []).map((o) => ({
+	...o,
+	value: o.id,
+	label: o.number + ' · ' + formatMoney(o.openAmount, props.document.currency),
+})))
+/** What the set-off does to both invoices */
+const offsetText = computed(() => {
+	const { number, openAmount } = offsetting.value.target
+	const amount = Math.min(excess.value, openAmount)
+	const values = { amount: formatMoney(amount, props.document.currency), number, rest: formatMoney(Math.abs(openAmount - excess.value), props.document.currency) }
+	if (openAmount > excess.value) {
+		return t('faktura', '{amount} are set off. {rest} are then still open on {number}.', values, undefined, { escape: false })
+	}
+	return openAmount < excess.value
+		? t('faktura', '{amount} are set off. {number} is then paid, and {rest} are still paid too much here.', values, undefined, { escape: false })
+		: t('faktura', '{amount} are set off. {number} is then paid.', values, undefined, { escape: false })
+})
 /** open dialog for the fees and interest: { amount, error } */
 const charging = ref(null)
 const overdue = computed(() => !!props.document.dueDate && props.document.dueDate.slice(0, 10) < today())
@@ -392,6 +443,33 @@ function startRefund() {
 	form.value.amount = inputDecimal(centsToDecimal(excess.value || charges.value))
 }
 
+/** Opens the dialog with the oldest open invoice */
+function startOffset() {
+	offsetting.value = { target: offsetTargets.value[0], paidOn: today(), errors: {} }
+}
+
+async function setOff() {
+	const open = offsetting.value
+	open.errors = {}
+	busy.value = true
+	try {
+		apply(await api.payments.setOff(props.companyId, props.document.id, { targetId: open.target.id, paidOn: open.paidOn }))
+		offsetting.value = null
+		showSuccess(t('faktura', 'Set off against {number}', { number: open.target.number }, undefined, { escape: false }))
+	} catch (e) {
+		if (e.fields?.paidOn) {
+			open.errors = e.fields
+			return
+		}
+		offsetting.value = null
+		showError(hasFieldErrors(e) ? t('faktura', Object.values(e.fields)[0]) : errorText(e))
+		// Somebody else may have changed one of the invoices, or the answer was lost
+		load()
+	} finally {
+		busy.value = false
+	}
+}
+
 /** Asks how much of the money are fees and interest */
 function editCharges() {
 	charging.value = { amount: inputDecimal(centsToDecimal(charges.value || excess.value)), error: '' }
@@ -435,7 +513,9 @@ async function remove(payment) {
 		lines: [t('faktura', '{number} then has an open amount of {amount}.', {
 			number: props.document.number,
 			amount: formatMoney(openAfter, props.document.currency),
-		}, undefined, { escape: false })],
+		}, undefined, { escape: false }), ...(payment.method === 'offset'
+			? [t('faktura', 'The set-off is undone on {number} as well.', { number: payment.reference }, undefined, { escape: false })]
+			: [])],
 		action: t('faktura', 'Delete payment'),
 		icon: mdiTrashCanOutline,
 		destructive: true,
@@ -464,7 +544,7 @@ function referenceText(payment) {
 
 /** @param {object} payment payment of the list: money the customer got back, neither a returned debit nor a reversal */
 function isRefund(payment) {
-	return props.document.type === 'invoice' && payment.amount < 0 && !payment.reversesId && payment.method !== 'discount' && !payment.reference?.startsWith('SEPA return ')
+	return props.document.type === 'invoice' && payment.amount < 0 && !payment.reversesId && !['discount', 'offset'].includes(payment.method) && !payment.reference?.startsWith('SEPA return ')
 }
 
 /** @param {object} payment payment of the list */
@@ -556,6 +636,11 @@ onMounted(load)
 .payments__open,
 .payments__hint {
 	color: var(--color-text-maxcontrast);
+}
+
+.payments__target {
+	width: 100%;
+	margin-bottom: 12px;
 }
 
 .payments__actions {

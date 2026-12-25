@@ -175,6 +175,78 @@ class PaymentService {
 		}, $this->db);
 	}
 
+	/**
+	 * Open invoices of the same customer that a surplus can be set off against, oldest first
+	 *
+	 * @return list<array{id: int, number: string, issueDate: ?string, openAmount: int}>
+	 */
+	public function offsetTargets(Document $document): array {
+		if ($document->getOverpaid() <= 0 || $document->getCustomerId() === null) {
+			return [];
+		}
+		$targets = array_filter($this->documents->findUnpaid($document->getCompanyId()), static fn (Document $d): bool => self::canOffset($document, $d));
+		usort($targets, static fn (Document $a, Document $b): int => [$a->getIssueDate(), $a->getId()] <=> [$b->getIssueDate(), $b->getId()]);
+		return array_map(static fn (Document $d): array => [
+			'id' => (int)$d->getId(), 'number' => (string)$d->getNumber(), 'issueDate' => $d->getIssueDate() !== null ? substr($d->getIssueDate(), 0, 10) : null, 'openAmount' => self::openAmount($d),
+		], $targets);
+	}
+
+	private static function canOffset(Document $from, Document $to): bool {
+		return $to->getType() === 'invoice' && $to->getStatus() === 'final' && $to->getId() !== $from->getId() && self::openAmount($to) > 0
+			&& $from->getCustomerId() !== null && $to->getCustomerId() === $from->getCustomerId() && $to->getCurrency() === $from->getCurrency();
+	}
+
+	/**
+	 * Settles another invoice of the customer with what was paid too much on
+	 * this one. For the VAT and the profit the money is paid back on the day of
+	 * the set-off and paid again for the other invoice.
+	 *
+	 * @param array<string, mixed> $input targetId, paidOn, amount (decimal string; default: as much as possible)
+	 */
+	public function offset(string $userId, int $companyId, int $documentId, array $input): void {
+		$this->access->requireEditor($userId, $companyId);
+		$v = new Validator($input);
+		$targetId = (int)$v->int('targetId', 1);
+		if ($targetId === 0) {
+			$v->addError('targetId', 'Required');
+		}
+		$paidOn = (string)$v->date('paidOn', true);
+		$amount = ($input['amount'] ?? '') !== '' ? $v->cents('amount', 1) : null;
+		$v->throwIfInvalid();
+		$this->atomic(function () use ($userId, $companyId, $documentId, $targetId, $paidOn, $amount): void {
+			$this->audit->lock($companyId);
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			/** @var Document $target */
+			$target = $this->documents->findInCompany($companyId, $targetId);
+			$surplus = $this->overpaid($document)['surplus'];
+			if ($surplus <= 0) {
+				throw new ValidationException(['amount' => 'Nothing was paid too much on this invoice']);
+			}
+			if (!self::canOffset($document, $target)) {
+				throw new ValidationException(['targetId' => 'Only an open invoice of the same customer in the same currency']);
+			}
+			$amount ??= min($surplus, self::openAmount($target));
+			if ($amount > $surplus) {
+				throw new ValidationException(['amount' => 'More than was paid too much']);
+			}
+			if ($amount > self::openAmount($target)) {
+				throw new ValidationException(['amount' => 'More than is open on the other invoice']);
+			}
+			$later = array_sum(array_map(
+				static fn (Payment $p): int => substr($p->getPaidOn(), 0, 10) > $paidOn ? $p->getAmount() : 0,
+				$this->payments->findByDocument($companyId, $documentId),
+			));
+			if ($amount > $surplus - max(0, $later)) {
+				throw new ValidationException(['paidOn' => 'On this day it was not yet paid too much']);
+			}
+			$from = $this->record($companyId, $documentId, -$amount, $paidOn, Payment::OFFSET, $target->getNumber(), null, $userId, refund: true);
+			$to = $this->record($companyId, $targetId, $amount, $paidOn, Payment::OFFSET, $document->getNumber(), null, $userId);
+			$to->setOffsetOf((int)$from->getId());
+			$this->payments->update($to);
+		}, $this->db);
+	}
+
 	private function recordDiscount(Payment $payment, int $amount, ?string $userId): void {
 		$discount = new Payment();
 		$discount->setCompanyId($payment->getCompanyId());
@@ -294,12 +366,16 @@ class PaymentService {
 					'method' => Payment::DISCOUNT, 'created_at' => $discount->getCreatedAt(),
 				]);
 			}
-			$this->payments->delete($payment);
-			$this->audit->record($companyId, $userId, 'document', $payment->getDocumentId(), 'payment_delete', [
-				'payment_id' => $paymentId, 'amount' => $payment->getAmount(), 'paid_on' => substr($payment->getPaidOn(), 0, 10),
-				'method' => $payment->getMethod(), 'created_at' => $payment->getCreatedAt(),
-			]);
-			$this->recalculate($companyId, $payment->getDocumentId());
+			// A set-off is undone on both invoices, or money would appear or vanish
+			$partner = $payment->getMethod() === Payment::OFFSET ? $this->payments->findOffsetPartner($payment) : null;
+			foreach (array_filter([$payment, $partner]) as $deleted) {
+				$this->payments->delete($deleted);
+				$this->audit->record($companyId, $userId, 'document', $deleted->getDocumentId(), 'payment_delete', [
+					'payment_id' => $deleted->getId(), 'amount' => $deleted->getAmount(), 'paid_on' => substr($deleted->getPaidOn(), 0, 10),
+					'method' => $deleted->getMethod(), 'created_at' => $deleted->getCreatedAt(),
+				]);
+				$this->recalculate($companyId, $deleted->getDocumentId());
+			}
 		}, $this->db);
 	}
 

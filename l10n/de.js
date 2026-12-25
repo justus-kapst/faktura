@@ -1018,6 +1018,20 @@ OC.L10N.register(
   "%n Rechnungen"
  ],
  "Overpaid": "Zu viel bezahlt",
+ "Set off": "Verrechnen",
+ "Set-off": "Verrechnung",
+ "Set off against another invoice": "Mit anderer Rechnung verrechnen",
+ "Set off against {number}": "Mit {number} verrechnet",
+ "Set off on": "Verrechnet am",
+ "Open invoice of this customer": "Offene Rechnung dieses Kunden",
+ "Tell the customer about it, for example by e-mail. The day you tell them is the day of the set-off.": "Teile dem Kunden die Verrechnung mit, zum Beispiel per E-Mail. Der Tag dieser Mitteilung ist der Tag der Verrechnung.",
+ "{amount} are set off. {rest} are then still open on {number}.": "{amount} werden verrechnet. Auf {number} sind danach noch {rest} offen.",
+ "{amount} are set off. {number} is then paid, and {rest} are still paid too much here.": "{amount} werden verrechnet. {number} ist danach bezahlt, hier bleiben {rest} zu viel bezahlt.",
+ "{amount} are set off. {number} is then paid.": "{amount} werden verrechnet. {number} ist danach bezahlt.",
+ "The set-off is undone on {number} as well.": "Die Verrechnung wird auch auf {number} aufgehoben.",
+ "Only an open invoice of the same customer in the same currency": "Nur mit einer offenen Rechnung desselben Kunden in derselben Währung",
+ "More than is open on the other invoice": "Mehr, als auf der anderen Rechnung offen ist",
+ "On this day it was not yet paid too much": "An diesem Tag war noch nicht zu viel bezahlt",
  "_%n more in the list of invoices_::_%n more in the list of invoices_": [
   "%n weitere in der Rechnungsliste",
   "%n weitere in der Rechnungsliste"

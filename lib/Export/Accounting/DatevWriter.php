@@ -132,6 +132,7 @@ final class DatevWriter {
 	private static function bookingText(Booking $b): string {
 		return match ($b->kind) {
 			'payment' => 'Zahlung ' . $b->number . ' ' . $b->text,
+			'offset' => 'Verrechnung ' . $b->number . ' ' . $b->text,
 			'expense_payment' => 'Zahlung ' . $b->text . ($b->reference !== null && $b->reference !== '' ? ' ' . $b->reference : ''),
 			'private' => 'Privatanteil ' . $b->text,
 			'cash' => 'Kasse ' . $b->text,
