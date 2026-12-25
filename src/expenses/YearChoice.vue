@@ -25,8 +25,11 @@ import { api, errorText } from '../api.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
-	expenseId: { type: Number, required: true },
-	/** {paidYear, otherYear, countYear, suggestedYear} from the server */
+	/** An expense, or a payment received for a document */
+	expenseId: { type: Number, default: null },
+	paymentId: { type: Number, default: null },
+	documentId: { type: Number, default: null },
+	/** {paidYear, otherYear, countYear, suggestedYear} from the server; payments also byDueDate */
 	choice: { type: Object, required: true },
 	disabled: { type: Boolean, default: false },
 })
@@ -35,14 +38,21 @@ const emit = defineEmits(['saved'])
 const saving = ref(false)
 const options = computed(() => [props.choice.paidYear, props.choice.otherYear].sort().map((year) => ({
 	value: year,
-	label: year === props.choice.suggestedYear ? t('faktura', '{year} (due in this year)', { year }) : String(year),
+	label: year === props.choice.suggestedYear ? suggested(year) : String(year),
 })))
+
+/** @param {number} year that the facts Faktura knows speak for */
+function suggested(year) {
+	return props.choice.byDueDate === false ? t('faktura', '{year} (service in this year)', { year }) : t('faktura', '{year} (due in this year)', { year })
+}
 
 /** @param {number|null} year null goes back to the year of the payment, not chosen */
 async function save(year) {
 	saving.value = true
 	try {
-		emit('saved', await api.expenses.setYear(props.companyId, props.expenseId, year ?? null))
+		emit('saved', props.paymentId === null
+			? await api.expenses.setYear(props.companyId, props.expenseId, year ?? null)
+			: await api.payments.setYear(props.companyId, props.documentId, props.paymentId, year ?? null))
 	} catch (e) {
 		showError(errorText(e))
 	} finally {

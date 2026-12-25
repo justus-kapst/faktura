@@ -2577,7 +2577,14 @@ OC.L10N.register(
  "Counts in the year": "Zählt im Jahr",
  "Not chosen, {year} so far": "Nicht gewählt, bisher {year}",
  "{year} (due in this year)": "{year} (in diesem Jahr fällig)",
- "Due according to the fixed cost: {date}": "Laut Fixkosten fällig am {date}",
+ "{year} (service in this year)": "{year} (Leistung in diesem Jahr)",
+ "Service: {period}": "Leistung: {period}",
+ "The same rule applies to regular income such as maintenance contracts, hosting or rent. Faktura asks about customers who pay about the same amount regularly.": "Für regelmäßige Einnahmen wie Wartungsverträge, Hosting oder Miete gilt dieselbe Regel. Faktura fragt bei Kunden nach, die regelmäßig etwa gleich viel zahlen.",
+ "_Show %n other payment received_::_Show %n other payments received_": [
+  "%n weitere erhaltene Zahlung zeigen",
+  "%n weitere erhaltene Zahlungen zeigen"
+ ],
+ "The year can only be chosen for payments received for an invoice shortly before or after the turn of the year.": "Das Jahr lässt sich nur für Zahlungen zu einer Rechnung wählen, die kurz vor oder nach dem Jahreswechsel eingegangen sind.",
  "{amount}, due {due}, paid {paid}": "{amount}, fällig am {due}, bezahlt am {paid}",
  "{amount}, paid {paid}": "{amount}, bezahlt am {paid}",
  "The year can only be chosen for booked expenses paid shortly before or after the turn of the year.": "Das Jahr lässt sich nur bei gebuchten Ausgaben wählen, die kurz vor oder nach dem Jahreswechsel bezahlt wurden.",

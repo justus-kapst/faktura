@@ -366,8 +366,8 @@ negative (checks and XSD for the annual returns 2026).
 
 ## Payments around the turn of the year
 
-Regularly recurring expenses paid shortly before or after 1 January may count
-in the other year. The rules differ, and Faktura does not know the facts they
+Regularly recurring expenses and income paid shortly before or after 1 January
+may count in the other year. The rules differ, and Faktura does not know the facts they
 depend on. So it asks and changes nothing by itself.
 
 | | AT | DE |
@@ -387,7 +387,22 @@ is not part of the content hash, because neither the receipt nor the payment
 changes. A reversal in the year of the payment counts in the same year as its
 original. Without an answer the year of the payment counts.
 
-The VAT return and the booking export keep their dates. Income is not covered.
+For invoices booked before they were paid, "To pay by" is the due date.
+
+Income follows the same rules (AT § 19 Abs. 1 Z 2, DE § 11 Abs. 1 S. 2 EStG).
+`IncomeTurnOfYearService` lists in `turnOfYear.income` the payments received
+for invoices in the window. `asked` are those of customers who pay about the
+same amount regularly and whose invoice was due in the window; the others are
+shown on request. Suggested is in Austria the year of the due date, in Germany
+that of the service period. The answer is stored in
+`faktura_payments.count_year` (`PUT
+/companies/{id}/documents/{id}/payments/{id}/count-year`); the VAT in the
+payment moves along, which only matters for the gross method (DE). If the bank
+returns the money in the same year, both count in the year chosen. Not covered:
+income entered in the cash book without an invoice.
+
+The VAT return, the turnover for the small business limits and the booking
+export keep the date of the payment.
 
 ## Yearly summary
 

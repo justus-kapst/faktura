@@ -44,6 +44,7 @@ class CashBasisService {
 		private VatPaymentMapper $vatPayments,
 		private ChangedFigures $changed,
 		private TurnOfYearService $turnOfYear,
+		private IncomeTurnOfYearService $incomeTurn,
 	) {
 	}
 
@@ -59,7 +60,7 @@ class CashBasisService {
 	 *   allowances: ?array<string, mixed>,
 	 *   drafts: array{count: int, gross: int},
 	 *   changed: ?array{since: int, documents: list<array{invoice: string, creditNotes: list<string>}>},
-	 *   turnOfYear: array{days: int, byDueDate: bool, open: int, expenses: list<array<string, mixed>>},
+	 *   turnOfYear: array{days: int, byDueDate: bool, open: int, expenses: list<array<string, mixed>>, income: list<array<string, mixed>>},
 	 *   unregisteredAssets: list<array<string, mixed>>,
 	 *   assetWarnings: list<array{reason: string, asset: string}>,
 	 *   assetProceeds: list<array{name: string, kind: string, date: string, amount: int, counted: int}>,
@@ -71,7 +72,12 @@ class CashBasisService {
 		$this->access->requireMember($userId, $companyId);
 		$company = $this->companies->find($companyId);
 		$country = $this->countries->get($company->getCountryCode());
-		$paid = $this->paidTaxes->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1));
+		$countYears = $this->payments->findCountYears($companyId);
+		// Payments for which the user chose the year before or after bring their VAT along
+		$paid = array_values(array_filter(
+			$this->paidTaxes->between($companyId, sprintf('%04d-%s', $countYears === [] ? $year : $year - 1, '01-01'), sprintf('%04d-01-01', $year + ($countYears === [] ? 1 : 2))),
+			static fn (array $t): bool => ($countYears[$t['payment_id'] ?? 0] ?? (int)substr($t['date'], 0, 4)) === $year,
+		));
 		// VAT of invoices from before the company became a small business has its own fields
 		$oldVat = TaxHistory::since($company, TaxHistory::SMALL_BUSINESS) !== null && array_filter(array_column($paid, 'tax')) !== [];
 		$small = TaxHistory::smallBusinessAllYear($company, $year);
@@ -124,7 +130,8 @@ class CashBasisService {
 			$tax = array_sum($split[$p['id']]['tax'] ?? []);
 			// Without any VAT all of it is tax-free, whatever the rounding says
 			$taxFree = isset($split[$p['id']]['tax']) ? array_sum($split[$p['id']]['free'] ?? []) : $amount;
-			$add($p['paid_on'], (string)$p['number'], $amount - $tax - $taxFree, $taxFree, $tax, isset($asSmall[$p['id']]));
+			$reference = $p['number'] . ((int)substr($p['paid_on'], 0, 4) !== $year ? ' (zählt zu ' . $year . ')' : '');
+			$add($p['paid_on'], $reference, $amount - $tax - $taxFree, $taxFree, $tax, isset($asSmall[$p['id']]));
 		}
 
 		// Cash book: income without an invoice, differences of cash counts
@@ -256,6 +263,10 @@ class CashBasisService {
 		$expenseTotal = array_sum(array_column($categories, 'amount'));
 		usort($entries, static fn (array $a, array $b): int => [$a['date'], $a['kind']] <=> [$b['date'], $b['kind']]);
 
+		$turn = $this->turnOfYear->forYear($companyId, $year);
+		$turn['income'] = $this->incomeTurn->forYear($companyId, $year);
+		$turn['open'] += count(array_filter($turn['income'], static fn (array $r): bool => $r['asked'] && $r['countYear'] === null));
+
 		$profit = $income['net'] - $expenseTotal;
 		if ($gross) {
 			// Gross method: received VAT is income, paid input tax an expense
@@ -278,7 +289,7 @@ class CashBasisService {
 			'allowances' => $this->allowances($company, $year, $profit),
 			'drafts' => $this->drafts->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1), false),
 			'changed' => $this->changed->find($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year), null),
-			'turnOfYear' => $this->turnOfYear->forYear($companyId, $year),
+			'turnOfYear' => $turn,
 			'unregisteredAssets' => $depreciation['unregistered'],
 			'assetWarnings' => $assetWarnings,
 			'assetProceeds' => $assetProceeds,

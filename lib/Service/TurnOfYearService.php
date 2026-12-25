@@ -149,7 +149,8 @@ class TurnOfYearService {
 			return null;
 		}
 		$paidYear = (int)substr($paidOn, 0, 4);
-		$due = $e->getFixedCostDue() !== null ? substr($e->getFixedCostDue(), 0, 10) : null;
+		$due = $e->getFixedCostDue() ?? $e->getDueOn();
+		$due = $due !== null && $due !== '' ? substr($due, 0, 10) : null;
 		// Austria: the year of the due day decides, if that is close to the turn of the year too
 		$suggested = $rules['turnOfYearByDueDate'] && $due !== null && TurnOfYear::otherYear($due, $rules['turnOfYearDays']) !== null
 			&& in_array((int)substr($due, 0, 4), [$paidYear, $other], true) ? (int)substr($due, 0, 4) : null;
@@ -164,10 +165,12 @@ class TurnOfYearService {
 	 * @param array{turnOfYearDays: int, turnOfYearByDueDate: bool} $rules
 	 */
 	private function mayRecur(Expense $e, array $lines, array $choice, array $rules): bool {
-		if ($choice['due'] !== null) {
-			// Due at another time of the year: the payment counts when it is made
-			return TurnOfYear::otherYear($choice['due'], $rules['turnOfYearDays']) !== null
-				&& $choice['suggestedYear'] !== $choice['paidYear'];
+		// Due at another time of the year: the payment counts when it is made
+		if ($choice['due'] !== null && (TurnOfYear::otherYear($choice['due'], $rules['turnOfYearDays']) === null || $choice['suggestedYear'] === $choice['paidYear'])) {
+			return false;
+		}
+		if ($e->getFixedCostDue() !== null) {
+			return true;
 		}
 		if (array_filter($lines, static fn (ExpenseLine $l): bool => in_array($l->getCategory(), self::REGULAR_CATEGORIES, true)) !== []) {
 			return true;

@@ -55,6 +55,16 @@ class PaymentService {
 	) {
 	}
 
+	/** Money that goes back in the year it was received counts in the year chosen for it. */
+	private function countYearOf(int $companyId, int $documentId, int $amount, string $paidOn): ?int {
+		foreach ($this->payments->findByDocument($companyId, $documentId) as $p) {
+			if ($p->getCountYear() !== null && $p->getAmount() === $amount && substr($p->getPaidOn(), 0, 4) === substr($paidOn, 0, 4)) {
+				return $p->getCountYear();
+			}
+		}
+		return null;
+	}
+
 	/** @return list<Payment> */
 	public function list(string $userId, int $companyId, int $documentId): array {
 		$this->access->requireMember($userId, $companyId);
@@ -158,6 +168,7 @@ class PaymentService {
 			$payment->setTransactionFingerprint($fingerprint);
 			$payment->setBankAccountId($bankAccountId);
 			$payment->setReversesId($reversesId);
+			$payment->setCountYear($amount < 0 ? $this->countYearOf($companyId, $documentId, -$amount, $paidOn) : null);
 			$payment->setRequestKey($requestId);
 			$payment->setWithDiscount($requestId !== null ? $withDiscount : null);
 			$payment->setCreatedBy($userId);

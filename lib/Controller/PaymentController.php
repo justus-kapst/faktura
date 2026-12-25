@@ -10,6 +10,7 @@ namespace OCA\Faktura\Controller;
 use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\IncomeTurnOfYearService;
 use OCA\Faktura\Service\PaymentService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
@@ -29,6 +30,7 @@ class PaymentController extends Controller {
 	public function __construct(
 		IRequest $request,
 		private PaymentService $payments,
+		private IncomeTurnOfYearService $turnOfYear,
 		private DocumentService $documents,
 		private IUserSession $session,
 	) {
@@ -67,6 +69,16 @@ class PaymentController extends Controller {
 			$this->payments->reverse($this->userId(), $companyId, $id, $paymentId, $date, $reason ?: null);
 			return $this->state($companyId, $id);
 		}, Http::STATUS_CREATED);
+	}
+
+	/** Year in which a payment around the turn of the year counts as income, null to go back to the year of the payment. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/documents/{id}/payments/{paymentId}/count-year')]
+	public function countYear(int $companyId, int $id, int $paymentId, ?int $year = null): Response {
+		return $this->handle(function () use ($companyId, $id, $paymentId, $year): array {
+			$this->turnOfYear->choose($this->userId(), $companyId, $id, $paymentId, $year);
+			return $this->state($companyId, $id);
+		});
 	}
 
 	/** Settles another open invoice of the customer with what was paid too much on this one. */

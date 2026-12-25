@@ -38,6 +38,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setRequestKey(?string $requestKey)
  * @method ?bool getWithDiscount() whether the request asked for the cash discount, also if nothing was left to deduct
  * @method void setWithDiscount(?bool $withDiscount)
+ * @method ?int getCountYear() year a payment around the turn of the year counts in as income, null: the year of the payment
+ * @method void setCountYear(?int $countYear)
  * @method ?string getCreatedBy()
  * @method void setCreatedBy(?string $createdBy)
  * @method int getCreatedAt()
@@ -78,6 +80,7 @@ class Payment extends Entity implements \JsonSerializable {
 	protected ?int $offsetOf = null;
 	protected ?string $requestKey = null;
 	protected ?bool $withDiscount = null;
+	protected ?int $countYear = null;
 	protected ?string $createdBy = null;
 	protected int $createdAt = 0;
 
@@ -95,6 +98,7 @@ class Payment extends Entity implements \JsonSerializable {
 		$this->addType('offsetOf', 'integer');
 		$this->addType('requestKey', 'string');
 		$this->addType('withDiscount', 'boolean');
+		$this->addType('countYear', 'integer');
 		$this->addType('createdBy', 'string');
 		$this->addType('createdAt', 'integer');
 	}
@@ -103,7 +107,7 @@ class Payment extends Entity implements \JsonSerializable {
 		return [
 			'id' => $this->getId(), 'documentId' => $this->documentId, 'amount' => $this->amount,
 			'paidOn' => substr($this->paidOn, 0, 10), 'method' => $this->method, 'reference' => $this->reference,
-			'bankAccountId' => $this->bankAccountId, 'reversesId' => $this->reversesId, 'discountOf' => $this->discountOf, 'offsetOf' => $this->offsetOf, 'createdBy' => $this->createdBy, 'createdAt' => $this->createdAt,
+			'bankAccountId' => $this->bankAccountId, 'reversesId' => $this->reversesId, 'discountOf' => $this->discountOf, 'offsetOf' => $this->offsetOf, 'countYear' => $this->countYear, 'createdBy' => $this->createdBy, 'createdAt' => $this->createdAt,
 		];
 	}
 }

@@ -311,6 +311,7 @@ export const api = {
 		list: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/payments`),
 		create: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/payments`, data),
 		remove: (companyId, documentId, id) => request('delete', `/companies/${companyId}/documents/${documentId}/payments/${id}`),
+		setYear: (companyId, documentId, id, year) => request('put', `/companies/${companyId}/documents/${documentId}/payments/${id}/count-year`, { year }),
 		charges: (companyId, documentId, amount) => request('put', `/companies/${companyId}/documents/${documentId}/paid-charges`, { amount }),
 		keepOverpaid: (companyId, documentId, keep) => request('put', `/companies/${companyId}/documents/${documentId}/overpaid-kept`, { keep }),
 		writeOff: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/write-off`, data),

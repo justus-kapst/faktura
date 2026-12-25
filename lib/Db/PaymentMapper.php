@@ -30,7 +30,8 @@ class PaymentMapper extends CompanyScopedMapper {
 	}
 
 	/**
-	 * Payments received in the year with their document's totals (cash basis),
+	 * Payments that count in the year with their document's totals (cash basis):
+	 * received in it, unless the user chose the year before or after,
 	 * without cash discounts and what was written off: they are no money.
 	 *
 	 * @return list<array{id: int, document_id: int, amount: int, paid_on: string, type: string, number: ?string, net_total: int, tax_total: int, gross_total: int}>
@@ -44,8 +45,14 @@ class PaymentMapper extends CompanyScopedMapper {
 				$qb->expr()->eq('d.company_id', 'p.company_id'),
 			))
 			->where($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
-			->andWhere($qb->expr()->gte('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
-			->andWhere($qb->expr()->lt('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->eq('p.count_year', $qb->createNamedParameter($year, IQueryBuilder::PARAM_INT)),
+				$qb->expr()->andX(
+					$qb->expr()->isNull('p.count_year'),
+					$qb->expr()->gte('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year))),
+					$qb->expr()->lt('p.paid_on', $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))),
+				),
+			))
 			->andWhere($qb->expr()->notIn('p.method', $qb->createNamedParameter(Payment::NO_MONEY, IQueryBuilder::PARAM_STR_ARRAY)))
 			->orderBy('p.paid_on', 'ASC')->addOrderBy('p.id', 'ASC');
 		$result = $qb->executeQuery();
@@ -60,6 +67,48 @@ class PaymentMapper extends CompanyScopedMapper {
 		}
 		$result->closeCursor();
 		return $rows;
+	}
+
+	/** @return array<int, int> year chosen by the user, by payment id */
+	public function findCountYears(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id', 'count_year')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->isNotNull('count_year'));
+		$result = $qb->executeQuery();
+		$out = [];
+		while ($row = $result->fetch()) {
+			$out[(int)$row['id']] = (int)$row['count_year'];
+		}
+		$result->closeCursor();
+		return $out;
+	}
+
+	/**
+	 * Money received for invoices in [from, to), of one customer or all.
+	 *
+	 * @return list<Payment>
+	 */
+	public function findReceived(int $companyId, string $from, string $to, ?int $customerId = null): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('p.*')
+			->from($this->getTableName(), 'p')
+			->innerJoin('p', 'faktura_documents', 'd', $qb->expr()->andX(
+				$qb->expr()->eq('d.id', 'p.document_id'),
+				$qb->expr()->eq('d.company_id', 'p.company_id'),
+			))
+			->where($qb->expr()->eq('p.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('d.type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->in('p.method', $qb->createNamedParameter(Payment::METHODS, IQueryBuilder::PARAM_STR_ARRAY)))
+			->andWhere($qb->expr()->gt('p.amount', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->gte('p.paid_on', $qb->createNamedParameter($from)))
+			->andWhere($qb->expr()->lt('p.paid_on', $qb->createNamedParameter($to)))
+			->orderBy('p.paid_on', 'ASC')->addOrderBy('p.id', 'ASC');
+		if ($customerId !== null) {
+			$qb->andWhere($qb->expr()->eq('d.customer_id', $qb->createNamedParameter($customerId, IQueryBuilder::PARAM_INT)));
+		}
+		return $this->findEntities($qb);
 	}
 
 	/**

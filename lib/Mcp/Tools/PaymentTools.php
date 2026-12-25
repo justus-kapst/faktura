@@ -14,12 +14,14 @@ use OCA\Faktura\Mcp\Tool;
 use OCA\Faktura\Mcp\ToolProvider;
 use OCA\Faktura\Mcp\ToolResult;
 use OCA\Faktura\Service\DunningService;
+use OCA\Faktura\Service\IncomeTurnOfYearService;
 use OCA\Faktura\Service\PaymentService;
 
 /** Payments and reminders (dunning). */
 class PaymentTools implements ToolProvider {
 	public function __construct(
 		private PaymentService $payments,
+		private IncomeTurnOfYearService $turnOfYear,
 		private DunningService $dunning,
 		private DocumentTools $documents,
 	) {
@@ -46,6 +48,14 @@ class PaymentTools implements ToolProvider {
 					$this->payments->add($u, $companyId, $a->int('id'), $a->input());
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}),
+			new Tool('set_payment_year', 'payments', 'Set year of a payment',
+				'Year in which regularly recurring income (rent received, maintenance contract, hosting) counts in the cash-basis summary that was paid shortly before or after the turn of the year. "turnOfYear.income" of the cash-basis report lists payments with the years to choose from, "asked" for those that look regular: with "byDueDate" (Austria) the year in which it was due counts, otherwise (Germany) the year it is for, if it was also due within these days. Ask the user, do not guess. The VAT return does not change.',
+				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)'), 'year' => Schema::int('Year; leave it out to go back to the year of the payment')], ['id', 'paymentId']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->turnOfYear->choose($u, $companyId, $a->int('id'), $a->int('paymentId'), $a->optInt('year'));
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}, idempotent: true),
 			new Tool('set_paid_charges', 'payments', 'Set paid fees and interest',
 				'Says how much of the money paid beyond an invoice are reminder fees and default interest (paidCharges in list_payments). They have no VAT, unlike what was paid by mistake (overpaidAmount). By itself Faktura takes what the reminders asked for.',
 				Schema::company($document + ['amount' => Schema::decimal('Fees and interest in the document currency, "0" for none. Leave out to go back to what the reminders asked for.')], ['id']),

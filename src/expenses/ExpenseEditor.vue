@@ -121,7 +121,7 @@
 				<h3>{{ t('faktura', 'Paid around the turn of the year') }}</h3>
 				<p>{{ turnOfYearText(turnOfYear) }}</p>
 				<p v-if="turnOfYear.due">
-					{{ t('faktura', 'Due according to the fixed cost: {date}', { date: formatDate(turnOfYear.due) }) }}
+					{{ t('faktura', 'Due on {date}', { date: formatDate(turnOfYear.due) }) }}
 				</p>
 				<YearChoice
 					:companyId="companyId"

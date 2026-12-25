@@ -16,8 +16,10 @@ use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\IncomeTurnOfYearService;
 use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\TurnOfYearService;
+use OCA\Faktura\Service\VatReturnService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -239,6 +241,99 @@ final class CashBasisServiceTest extends TestCase {
 			$found = $this->rent((int)substr($paid, 0, 4))['turn']['expenses'];
 			$this->assertSame($asked ? [$suggested] : [], array_column($found, 'suggestedYear'), $country . ' ' . $due . ' ' . $paid);
 		}
+	}
+
+	public function testTheDueDayOfASupplierInvoiceDecidesWhetherToAsk(): void {
+		$expenses = Server::get(ExpenseService::class);
+		// [country, due, asked, suggested], paid on 5 January
+		foreach ([
+			['AT', '2025-12-31', true, 2025],
+			['AT', '2026-01-05', false, null],
+			['DE', '2026-01-05', true, null],
+			['DE', '2025-12-15', false, null],
+		] as [$country, $due, $asked, $suggested]) {
+			if (isset($this->companyId)) {
+				$this->tearDown();
+			}
+			$this->setUpCompany($country);
+			$id = $expenses->create(self::USER, $this->companyId, ['supplierName' => 'Vermieter', 'receiptDate' => '2025-12-20', 'dueOn' => $due, 'lines' => [['category' => 'rent', 'amount' => '500', 'vatRate' => '0']]])->getId();
+			$expenses->book(self::USER, $this->companyId, $id, unpaid: true);
+			$expenses->pay(self::USER, $this->companyId, $id, ['paidOn' => '2026-01-05']);
+			$found = $this->rent(2026)['turn']['expenses'];
+			$this->assertSame($asked ? [[$due, $suggested]] : [], array_map(static fn (array $e): array => [$e['due'], $e['suggestedYear']], $found), $country . ' ' . $due);
+		}
+	}
+
+	/** Issues an invoice of 100 net and records its payment. */
+	private function hosting(int $customer, string $issued, string $due, string $paid, array $more = []): array {
+		$documents = Server::get(DocumentService::class);
+		$draft = $documents->create(self::USER, $this->companyId, $more + [
+			'type' => 'invoice', 'customerId' => $customer, 'issueDate' => $issued, 'dueDate' => $due,
+			'lines' => [['name' => 'Hosting', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
+		]);
+		$invoice = $documents->finalize(self::USER, $this->companyId, $draft->getId());
+		$payment = Server::get(PaymentService::class)->add(self::USER, $this->companyId, $invoice->getId(), ['amount' => sprintf('%.2f', $invoice->getGrossTotal() / 100), 'paidOn' => $paid]);
+		return [(int)$invoice->getId(), (int)$payment->getId()];
+	}
+
+	/** @return array<string, array{string, int}> */
+	public static function incomeCountries(): array {
+		return ['AT' => ['AT', 12000], 'DE' => ['DE', 11900]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('incomeCountries')]
+	public function testRegularIncomeCountsInTheYearChosen(string $country, int $gross): void {
+		$this->setUpCompany($country);
+		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Abo GmbH', 'countryCode' => $country, 'street' => 'Ring 6', 'city' => 'Linz', 'postalCode' => '4020'])->getId();
+		$service = static fn (string $month): array => ['serviceDateFrom' => $month . '-01', 'serviceDateTo' => $month . '-28'];
+		$this->hosting($customer, '2025-11-01', '2025-11-08', '2025-11-05', $service('2025-10'));
+		$this->hosting($customer, '2025-12-01', '2025-12-08', '2025-12-05', $service('2025-11'));
+		[$document, $payment] = $this->hosting($customer, '2025-12-24', '2025-12-31', '2026-01-05', $service('2025-12'));
+		// Once only
+		[, $other] = $this->hosting($customer, '2025-12-24', '2025-12-31', '2026-01-04', $service('2025-12') + ['lines' => [['name' => 'Domain', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '15', 'vatRateKey' => 'standard']]]);
+
+		$report = fn (int $year): array => Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year);
+		$vat = fn (): array => array_map(fn (string $p): int => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $p === '12' ? 2025 : 2026, $p)['payable'], ['12', '01']);
+		$income = static fn (int $year): array => [$report($year)['income']['gross'], $report($year)['income']['tax']];
+		$ofCustomer = static fn (array $income): array => array_values(array_filter($income, static fn (array $p): bool => $p['customerName'] === 'Abo GmbH'));
+		$turn = $report(2026)['turnOfYear'];
+		$this->assertSame([[$other, false, 2025], [$payment, true, 2025]], array_map(static fn (array $p): array => [$p['id'], $p['asked'], $p['suggestedYear']], $ofCustomer($turn['income'])));
+		$this->assertSame(1, $turn['open']);
+		$small = $country === 'AT' ? 1800 : 1785;
+		$tax = $gross - 10000;
+		$this->assertSame([[2 * $gross, 2 * $tax], 60000 + $gross + $small], [$income(2025), $income(2026)[0]]);
+		$taxOf2026 = $income(2026)[1];
+		$before = $vat();
+
+		$years = Server::get(IncomeTurnOfYearService::class);
+		$years->choose(self::USER, $this->companyId, $document, $payment, 2025);
+		$this->assertSame([3 * $gross, 3 * $tax], $income(2025));
+		$this->assertSame([60000 + $small, $taxOf2026 - $tax], $income(2026));
+		$this->assertSame([0, $before], [$report(2025)['turnOfYear']['open'], $vat()]);
+		$this->assertStringContainsString('(zählt zu 2025)', Server::get(CashBasisService::class)->csv(self::USER, $this->companyId, 2025));
+
+		// Returned by the bank a few days later: nothing is left in either year
+		Server::get(PaymentService::class)->record($this->companyId, $document, -$gross, '2026-01-09', 'transfer', null, null, self::USER);
+		$this->assertSame([2 * $gross, 60000 + $small], [$income(2025)[0], $income(2026)[0]]);
+		$this->assertSame([$other], array_column($ofCustomer($report(2026)['turnOfYear']['income']), 'id'));
+		$this->expectException(FinalizationException::class);
+		$years->choose(self::USER, $this->companyId, $document, $payment, 2026);
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('incomeCountries')]
+	public function testYearOfIncomeCanBeTakenBack(string $country, int $gross): void {
+		$this->setUpCompany($country);
+		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Abo GmbH', 'countryCode' => $country, 'street' => 'Ring 6', 'city' => 'Linz', 'postalCode' => '4020'])->getId();
+		// Paid before the turn of the year for the next one
+		[$document, $payment] = $this->hosting($customer, '2025-12-20', '2026-01-01', '2025-12-30', ['serviceDateFrom' => '2026-01-01', 'serviceDateTo' => '2026-01-31']);
+		$income = fn (int $year): int => Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year)['income']['gross'];
+		$years = Server::get(IncomeTurnOfYearService::class);
+		$years->choose(self::USER, $this->companyId, $document, $payment, 2026);
+		$this->assertSame([0, 60000 + $gross], [$income(2025), $income(2026)]);
+		$years->choose(self::USER, $this->companyId, $document, $payment, null);
+		$this->assertSame([$gross, 60000], [$income(2025), $income(2026)]);
+		$this->expectException(ValidationException::class);
+		$years->choose(self::USER, $this->companyId, $document, $payment, 2024);
 	}
 
 	public function testYearCannotBeChosenAtOtherTimes(): void {
