@@ -18,7 +18,7 @@
 - **Gap-free numbering** and immutable finalized documents with an audit hash chain (GoBD / BAO)
 - **Recurring invoices** (subscriptions) as drafts, finalized or sent automatically
 - **Sending by e-mail** from Nextcloud, **dunning** with reminder levels and fees, optionally automatic (with or without approval before sending)
-- Two PDF layouts with your logo, colours and fonts, payment QR code (EPC / GiroCode)
+- Five PDF layouts with your logo, colours and fonts, payment QR code (EPC / GiroCode)
 - Reverse charge, intra-community supplies, small business exemption (Kleinunternehmer) with threshold monitoring, EU VAT ID check (VIES)
 
 ### Payments
@@ -51,7 +51,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **Lückenlose Nummernkreise**, festgeschriebene Belege sind unveränderbar und über eine Hash-Kette abgesichert (GoBD / BAO)
 - **Abo-Rechnungen** als Entwurf, festgeschrieben oder automatisch versendet
 - **Versand per E-Mail** aus Nextcloud, **Mahnwesen** mit Mahnstufen und Gebühren, auf Wunsch automatisch (mit oder ohne Freigabe vor dem Versand)
-- Zwei PDF-Layouts mit Logo, Farben und Schrift, Zahlungs-QR-Code (EPC / GiroCode)
+- Fünf PDF-Layouts mit Logo, Farben und Schrift, Zahlungs-QR-Code (EPC / GiroCode)
 - Reverse Charge, innergemeinschaftliche Lieferungen, Kleinunternehmerregelung mit Umsatzgrenzen-Überwachung, UID-Prüfung (VIES)
 
 ### Zahlungen

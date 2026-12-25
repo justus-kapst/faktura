@@ -3,7 +3,7 @@
 Invoicing and simple bookkeeping for freelancers and small businesses in
 Austria and Germany, as a Nextcloud app. Licensed under AGPL-3.0-or-later.
 
-> **Status:** beta (0.3). Test it with your own data and keep backups;
+> **Status:** beta. Test it with your own data and keep backups;
 > check the generated invoices before you send them.
 
 AI assistants such as Claude can work with Faktura through its built-in
@@ -24,7 +24,13 @@ data from `build-tools/demo-data.py`).
 Requirements: Nextcloud 34 or 35, PHP 8.2 or newer with the extensions
 Nextcloud needs anyway (including `zip`, `gd`, `intl`), SQLite, PostgreSQL or
 MySQL/MariaDB. Background jobs should run via cron (recurring invoices,
-audit anchors).
+fixed costs, reminders, receipt inbox, bank sync, backups, audit anchors).
+
+**From the App Store:** open Apps in your Nextcloud as an admin, search for
+"Faktura" and install it, or run `sudo -u www-data php occ app:install faktura`.
+See [Faktura in the App Store](https://apps.nextcloud.com/apps/faktura).
+
+**By hand:**
 
 1. Download `faktura-<version>.tar.gz` from the
    [releases](https://github.com/k-fischer/faktura/releases) (the source code
@@ -35,7 +41,7 @@ audit anchors).
    server user the files:
 
    ```sh
-   tar -xzf faktura-0.4.0.tar.gz -C /var/www/nextcloud/custom_apps
+   tar -xzf faktura-<version>.tar.gz -C /var/www/nextcloud/custom_apps
    chown -R www-data:www-data /var/www/nextcloud/custom_apps/faktura
    ```
 
@@ -43,15 +49,17 @@ audit anchors).
    interface under Apps → Disabled apps. Without shell access the tarball
    can be uploaded with any tool that can write into `custom_apps`.
 
-**Update:** make a backup of the database, replace the `faktura` folder with
-the new one, then run `sudo -u www-data php occ upgrade` (or open Nextcloud
-in the browser and confirm the update). Faktura's migrations only add
+**Update:** make a backup of the database first and read the notes in the
+[changelog](CHANGELOG.md). An app from the App Store is updated under Apps →
+Updates or with `sudo -u www-data php occ app:update faktura`. By hand,
+replace the `faktura` folder with the new one, then run
+`sudo -u www-data php occ upgrade` (or open Nextcloud in the browser and
+confirm the update). Faktura's migrations only add
 tables and columns; issued invoices and the audit log stay unchanged.
 
 **Uninstall:** disabling the app keeps all data. Issued invoices and their
 PDF/XML files in the archive folder must be kept for the legal retention
 period (AT 7 years, DE 8 or 10 years) even if you stop using Faktura.
-
 
 ## Development
 
@@ -96,7 +104,7 @@ import them as `OCA\Faktura\Vendor\...`.
 
 Work happens on `develop`; `main` holds released code only. Releases are
 merged from `develop` into `main` and tagged `vx.y.z`, which publishes the
-GitHub release. See [CONTRIBUTING.md](CONTRIBUTING.md).
+release on GitHub and in the Nextcloud App Store. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Architecture
 
