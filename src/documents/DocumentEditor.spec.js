@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { showError } from '@nextcloud/dialogs'
+import { register } from '@nextcloud/l10n'
 import { spawnDialog } from '@nextcloud/vue/functions/dialog'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +15,7 @@ vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() 
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf' },
+		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf', xmlUrl: () => '/xml' },
 		customers: { list: vi.fn(() => Promise.resolve([])), create: vi.fn() },
 		articles: { list: vi.fn(() => Promise.resolve([])) },
 	},
@@ -238,6 +239,16 @@ describe('DocumentEditor', () => {
 		expect(wrapper.findAll('.linegrid__line').map((l) => l.findAll('.invalid').length)).toEqual([0, 1])
 		expect(wrapper.text()).toContain('Please check the highlighted fields.')
 		expect(spawnDialog.mock.lastCall[1].lines[0]).toContain('Please check the highlighted fields.')
+	})
+
+	it('translates the warning when the files could not be stored', async () => {
+		register('faktura', { '"{1}" exists but is not a folder.': '„{1}“ ist kein Ordner.' })
+		await open()
+		api.documents.finalize.mockResolvedValue(draft({ status: 'final', number: 'RE-1', warning: '"Rechnungen" exists but is not a folder.' }))
+		await click('Finalize')
+		wrapper.findComponent({ name: 'NcDialog' }).props('buttons').find((b) => b.label === 'Finalize only').callback()
+		await flushPromises()
+		expect(wrapper.text()).toContain('„Rechnungen“ ist kein Ordner.')
 	})
 
 	it('says that an invoice without items cannot be finalized', async () => {

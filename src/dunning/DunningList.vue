@@ -150,7 +150,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from '../documents/SendMailDialog.vue'
-import { api, errorText } from '../api.js'
+import { api, errorText, withValues } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
@@ -281,7 +281,7 @@ async function approve() {
 			showSuccess(n('faktura', '%n reminder sent', '%n reminders sent', sent))
 		}
 		for (const f of failed) {
-			showError((f.number ? f.number + ': ' : '') + t('faktura', f.error ?? ''))
+			showError((f.number ? f.number + ': ' : '') + t('faktura', withValues(f.error ?? '')))
 		}
 	} catch (e) {
 		showError(errorText(e))

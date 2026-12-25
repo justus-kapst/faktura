@@ -38,7 +38,7 @@
 			<div class="backup__status">
 				<h4>{{ t('faktura', 'Status') }}</h4>
 				<p v-if="data.state.lastError" class="backup__error">
-					{{ t('faktura', 'The last backup on {time} failed: {error}', { time: formatTime(data.state.lastRunAt), error: data.state.lastError }) }}
+					{{ t('faktura', 'The last backup on {time} failed: {error}', { time: formatTime(data.state.lastRunAt), error: t('faktura', withValues(data.state.lastError)) }) }}
 				</p>
 				<p v-if="data.state.lastSuccessAt">
 					{{ t('faktura', 'Last backup: {time}, {size}', { time: formatTime(data.state.lastSuccessAt), size: formatSize(data.state.lastSize) }) }}
@@ -86,7 +86,7 @@
 									{{ verifySummary(checks[b.fileId]) }}
 									<ul v-if="checks[b.fileId].errors.length || checks[b.fileId].warnings.length" class="backup__issues">
 										<li v-for="(issue, i) in [...checks[b.fileId].errors, ...checks[b.fileId].warnings]" :key="i">
-											{{ issue }}
+											{{ t('faktura', withValues(issue)) }}
 										</li>
 									</ul>
 								</div>
@@ -123,7 +123,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import EntityForm from '../components/EntityForm.vue'
 import RestoreBackup from './RestoreBackup.vue'
-import { api, errorText, hasFieldErrors } from '../api.js'
+import { api, errorText, hasFieldErrors, withValues } from '../api.js'
 import { backupFields, formatSize, verifySummary } from './backup.js'
 
 const props = defineProps({
@@ -200,7 +200,7 @@ async function runNow() {
 		show(result)
 		message.value = result.ok
 			? { type: 'success', text: t('faktura', 'Backup stored: {file}', { file: result.state.lastFile }) }
-			: { type: 'error', text: t('faktura', 'The backup failed.'), detail: result.state.lastError }
+			: { type: 'error', text: t('faktura', 'The backup failed.'), detail: t('faktura', withValues(result.state.lastError ?? '')) }
 	} catch (e) {
 		message.value = { type: 'error', text: errorText(e) }
 	} finally {

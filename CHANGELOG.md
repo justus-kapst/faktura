@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Fixed costs: the reminder for receipts on paper asks to scan and add the receipt. Before, it said that an invoice was ready to be fetched.
 - Fixed costs: the help text for the private share is no longer squeezed into a narrow column.
 - E-invoices (ZUGFeRD, XRechnung): quantities and unit prices were rounded to two decimal places in the XML, so 0.125 hours were sent as 0.13 and a price of 0.004 as 0.00. Line amounts, totals, VAT and the PDF were right, but a recipient whose software recalculates the lines could refuse the invoice. Now they are sent as entered, and the price after a line discount with up to eight decimal places (UBL invoices had six).
+- German interface: messages of the server with a number, a name or details in them, such as "At most 35 characters" or "The e-mail could not be delivered to: …", are translated when input or an action is refused, in the backup check and in the notes at reminders, recurring invoices and fixed costs. Before, they appeared in English. Technical details of a bank or mailbox connection stay in English.
 
 ## [0.12.0] - 2026-12-25
 

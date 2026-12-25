@@ -234,7 +234,7 @@ final class EbInterfaceWriterTest extends TestCase {
 		$customer['city'] = null;
 		$doc->setCustomerSnapshot(CanonicalJson::encode($customer));
 		$this->expectException(EInvoiceException::class);
-		$this->expectExceptionMessage('customer address');
+		$this->expectExceptionMessage('address of the customer');
 		$this->writer->write($doc, $lines, $taxes);
 	}
 

@@ -338,7 +338,7 @@ class DocumentService {
 		$source = $this->get($userId, $companyId, $sourceId);
 		$from = $source['document'];
 		if (!in_array($targetType, self::DERIVABLE[$from->getType()] ?? [], true) || ($from->getType() === 'invoice' && $from->getStatus() !== 'final')) {
-			throw new FinalizationException('derive', sprintf('A %s cannot be created from this document.', $targetType));
+			throw new FinalizationException('derive', 'A document of this type cannot be created from this one.');
 		}
 		$input = ['type' => $targetType] + self::copyInput($from, $source['lines']);
 		$input['title'] = $targetType === 'invoice' && $from->getType() === 'quote' ? $from->getTitle() : null;
