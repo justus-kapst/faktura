@@ -33,9 +33,10 @@ class ChangedFigures {
 	 * @param string $from first day, Y-m-d
 	 * @param string $until last day, Y-m-d
 	 * @param ?callable(array<string, mixed>): bool $byInvoice whether the VAT of a row of PaidTaxes counts by the invoice; null for the yearly summary, where everything counts by payment
+	 * @param ?callable(array<string, mixed>): bool $reported whether a row has a field in the return; null: all count
 	 * @return ?array{since: int, documents: list<array{invoice: string, creditNotes: list<string>}>} null without a change
 	 */
-	public function find(int $companyId, string $from, string $until, ?callable $byInvoice): ?array {
+	public function find(int $companyId, string $from, string $until, ?callable $byInvoice, ?callable $reported = null): ?array {
 		$since = $this->config->getValueInt(Application::APP_ID, self::SINCE);
 		if ($since === 0 || $until >= LocalDate::ofTimestamp($since)) {
 			return null;
@@ -59,6 +60,9 @@ class ChangedFigures {
 				...array_filter(PaidTaxes::rows($invoice, $credits, $payments), $whenPaid),
 				...array_filter(PaidTaxes::discountRows($invoice, $credits, $payments), static fn (array $r): bool => !$whenPaid($r)),
 			];
+			if ($reported !== null) {
+				[$before, $now] = [array_filter($before, $reported), array_filter($now, $reported)];
+			}
 			if (self::differ($before, $now, $from, $until)) {
 				$documents[] = ['invoice' => $invoice['number'], 'creditNotes' => array_column(array_filter($credits, static fn (array $c): bool => $c['date'] <= $until), 'number')];
 			}
@@ -84,8 +88,8 @@ class ChangedFigures {
 	}
 
 	/**
-	 * @param list<array<string, mixed>> $before
-	 * @param list<array<string, mixed>> $now
+	 * @param array<array<string, mixed>> $before
+	 * @param array<array<string, mixed>> $now
 	 */
 	private static function differ(array $before, array $now, string $from, string $until): bool {
 		$sums = [];

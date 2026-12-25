@@ -1187,6 +1187,28 @@ final class ReportsAgreementTest extends TestCase {
 		}
 	}
 
+	/** The advance return has no field for the turnover of a small business: nothing to compare. */
+	public function testASmallBusinessIsNotAskedToCompareItsAdvanceReturn(): void {
+		$this->change(static function ($c): void {
+			$c->setVatCashBasis(false);
+			$c->setSmallBusiness(1);
+		});
+		$year = (int)date('Y') - 1;
+		$customer = $this->customer('DE');
+		$invoice = $this->document($customer, [['1000', 'exempt']], ['type' => 'invoice', 'issueDate' => "$year-01-10", 'discountPercent' => '2', 'discountDays' => '14']);
+		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $invoice, ['amount' => '980', 'paidOn' => "$year-01-15", 'withDiscount' => true]);
+		$this->document($customer, [['1000', 'exempt']], ['type' => 'credit_note', 'issueDate' => "$year-01-20", 'referencedDocumentId' => $invoice]);
+		$config = Server::get(IAppConfig::class);
+		$since = $config->getValueInt('faktura', ChangedFigures::SINCE);
+		try {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, time() + 5);
+			$changed = fn (string $period): int => count(Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period)['changed']['documents'] ?? []);
+			self::assertSame([0, 1], [$changed('01'), $changed('year')]);
+		} finally {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
+		}
+	}
+
 	/** Only when updating: a new installation has nothing to compare. */
 	public function testTheTimeOfTheUpdateIsKept(): void {
 		$config = Server::get(IAppConfig::class);
