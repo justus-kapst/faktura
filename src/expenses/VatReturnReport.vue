@@ -97,6 +97,7 @@
 					</li>
 				</ul>
 			</NcNoteCard>
+			<UntaxedPayments :payments="report.untaxed" :currency="report.currency" />
 			<ChangedFigures :changed="report.changed" />
 			<LateRecords :late="report.late" :currency="report.currency" />
 			<p class="muted">
@@ -248,6 +249,7 @@ import ChangedFigures from './ChangedFigures.vue'
 import DraftNote from './DraftNote.vue'
 import InputTaxCorrections from './InputTaxCorrections.vue'
 import LateRecords from './LateRecords.vue'
+import UntaxedPayments from './UntaxedPayments.vue'
 import VatPayments from './VatPayments.vue'
 import { api, errorText } from '../api.js'
 import { formatDate, localToday } from '../documents.js'

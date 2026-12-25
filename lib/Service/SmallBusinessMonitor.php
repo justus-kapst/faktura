@@ -98,6 +98,80 @@ class SmallBusinessMonitor {
 	}
 
 	/**
+	 * What was received without VAT although the limit of the year was already
+	 * exceeded. Where turnover counts when it is paid, the payment that exceeds
+	 * the limit is taxed in full, and so is everything received after it, also
+	 * for supplies made before (DE UStAE 19.7 Abs. 1). Left out once a credit
+	 * note took the invoice back.
+	 *
+	 * @param string $from [from, to) within one year, for the payments that are named
+	 * @return list<array{number: string, date: string, amount: int}> amount: cents received since then, less refunds
+	 */
+	public function untaxedAboveLimit(Company $company, string $from, string $to): array {
+		$year = (int)substr($from, 0, 4);
+		$start = sprintf('%04d-01-01', $year);
+		$limits = $this->limitsInCents($company, $year);
+		if (!$limits['whenPaid'] || !TaxHistory::smallBusinessOn($company, $start) || in_array(self::CURRENT, self::checked($company)[$year] ?? [], true)) {
+			return [];
+		}
+		$payments = [];
+		foreach ($this->received($company, $year) as $row) {
+			// The parts of one payment belong together
+			$key = $row['date'] . '|' . ($row['payment_id'] ?? $row['number']) . '|' . $row['key'];
+			$payments[$key] ??= ['base' => 0, 'untaxed' => 0] + $row;
+			$payments[$key]['base'] += $row['base'];
+			$payments[$key]['untaxed'] += $row['exempt'] ? $row['base'] : 0;
+		}
+		usort($payments, static fn (array $a, array $b): int => [$a['date'], $a['payment_id'] ?? 0] <=> [$b['date'], $b['payment_id'] ?? 0]);
+		$sum = 0;
+		$above = false;
+		$found = [];
+		foreach ($payments as $p) {
+			$sum += $p['base'];
+			$above = $above || $sum > $limits['current'];
+			if ($above && $p['untaxed'] !== 0) {
+				$found[$p['key']] ??= ['number' => $p['number'], 'date' => $p['date'], 'amount' => 0, 'named' => false];
+				$found[$p['key']]['amount'] += $p['untaxed'];
+				$found[$p['key']]['named'] = $found[$p['key']]['named'] || ($p['untaxed'] > 0 && $p['date'] >= $from && $p['date'] < $to);
+			}
+		}
+		return array_values(array_map(static fn (array $f): array => ['number' => $f['number'], 'date' => $f['date'], 'amount' => $f['amount']],
+			array_filter($found, static fn (array $f): bool => $f['named'] && $f['amount'] > 0)));
+	}
+
+	/** @return list<array{number: string, date: string, amount: int}> see untaxedAboveLimit(), of the current year */
+	public function untaxedThisYear(string $userId, int $companyId): array {
+		$this->access->requireMember($userId, $companyId);
+		$year = (int)substr(LocalDate::today($this->time), 0, 4);
+		return $this->untaxedAboveLimit($this->companies->find($companyId), sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1));
+	}
+
+	/**
+	 * Turnover received in a year, invoices and cash income.
+	 *
+	 * @return list<array{key: string, number: string, date: string, payment_id: ?int, base: int, exempt: bool}>
+	 */
+	private function received(Company $company, int $year): array {
+		$from = sprintf('%04d-01-01', $year);
+		$to = sprintf('%04d-01-01', $year + 1);
+		$rows = [];
+		foreach ($this->paidTaxes->between((int)$company->getId(), $from, $to) as $r) {
+			if ($r['category'] !== PaidTaxes::EXCESS) {
+				// Invoices only have the category E when they were issued as a small business
+				$rows[] = ['key' => 'i' . $r['invoice_id'], 'number' => $r['number'], 'date' => $r['date'], 'payment_id' => $r['payment_id'], 'base' => $r['base'], 'exempt' => $r['category'] === 'E'];
+			}
+		}
+		foreach ($this->cashEntries->findProfitAndLoss((int)$company->getId(), $from, $to) as $e) {
+			if ($e->getType() === CashTypes::INCOME) {
+				$tax = array_sum(array_column($e->taxRows(), 'tax'));
+				$rows[] = ['key' => 'c' . $e->getId(), 'number' => (string)$e->getNumber(), 'date' => $e->getEntryDate(), 'payment_id' => null, 'base' => $e->getAmount() - $tax,
+					'exempt' => $tax === 0 && TaxHistory::smallBusinessOn($company, $e->getEntryDate())];
+			}
+		}
+		return $rows;
+	}
+
+	/**
 	 * Turnover of a year and the year before against the limits, for the
 	 * annual report.
 	 *

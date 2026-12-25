@@ -83,10 +83,13 @@ class CompanyController extends Controller {
 		]);
 	}
 
-	/** Turnover against the small business limits; null for regular companies. */
+	/** Turnover against the small business limits (null for regular companies), and what was received without VAT above them. */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/small-business')]
 	public function smallBusiness(int $companyId): Response {
-		return $this->handle(fn () => ['status' => $this->smallBusiness->status($this->userId(), $companyId)]);
+		return $this->handle(fn () => [
+			'status' => $this->smallBusiness->status($this->userId(), $companyId),
+			'untaxed' => $this->smallBusiness->untaxedThisYear($this->userId(), $companyId),
+		]);
 	}
 }

@@ -42,6 +42,7 @@ class VatReturnService {
 		private InputTax $inputTax,
 		private SmallBusinessMonitor $smallBusiness,
 		private InputTaxCorrections $inputTaxCorrections,
+		private SmallBusinessMonitor $smallBusiness,
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
@@ -248,6 +249,8 @@ class VatReturnService {
 			// Unpaid when the method changed: included in this return as a whole
 			'openInvoices' => array_map(static fn (array $r): array => ['number' => $r['number'], 'base' => $r['base'], 'tax' => $r['tax']], $openInvoices),
 			'openExpenses' => $openExpenses,
+			// Received without VAT after the small business limit was exceeded: not taxed above
+			'untaxed' => $this->smallBusiness->untaxedAboveLimit($company, $from, $to),
 			'currency' => $company->getCurrency() ?: 'EUR',
 			'fields' => array_values(array_filter($fields, static fn (array $f): bool => $f['base'] !== 0 || $f['tax'] !== 0
 				|| in_array($f['key'], [$form['inputTaxField'], $form['payableField']], true))),

@@ -15,6 +15,7 @@
 		<template v-else>
 			<NcNoteCard v-if="failed.length" type="warning" :text="t('faktura', 'Not everything could be loaded, so these figures are incomplete: {list}. Please reload the page.', { list: failed.map((key) => PARTS[key]).join(', ') })" />
 			<NcNoteCard v-if="smallBusiness && smallBusiness.level !== 'ok'" :type="SMALL_BUSINESS_CARD[smallBusiness.level]" :text="smallBusinessText(smallBusiness)" />
+			<UntaxedPayments :payments="untaxed" currency="EUR" />
 			<div class="overview__kpis">
 				<a class="kpi" href="#/invoices" @click.prevent="$emit('go', 'invoices')">
 					<span>{{ t('faktura', 'Open') }}</span>
@@ -186,6 +187,7 @@ import { getCanonicalLocale, n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
+import UntaxedPayments from '../expenses/UntaxedPayments.vue'
 import { api, errorText } from '../api.js'
 import { formatDate, isOverpaid, listStatus, localToday, openCents, typeLabel, viewOf } from '../documents.js'
 import { formatDecimal } from '../format.js'
@@ -209,6 +211,7 @@ const bankOpen = ref(0)
 const unpaid = ref([])
 /** turnover against the small business limits, null for other companies */
 const smallBusiness = ref(null)
+const untaxed = ref([])
 /** parts that could not be loaded, keys of PARTS */
 const failed = ref([])
 const PARTS = {
@@ -354,6 +357,7 @@ onMounted(async () => {
 		cashIncome.value = cash.status === 'fulfilled' ? cash.value : {}
 		overdue.value = due.status === 'fulfilled' ? due.value : []
 		smallBusiness.value = limit.status === 'fulfilled' ? limit.value.status : null
+		untaxed.value = limit.status === 'fulfilled' ? limit.value.untaxed ?? [] : []
 		unpaid.value = pay.status === 'fulfilled' ? pay.value : []
 		bankOpen.value = bank.status === 'fulfilled' ? bank.value.length : 0
 	} catch (e) {

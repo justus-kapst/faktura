@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - **Germany, small businesses:** turnover now counts when it is paid. If you started your business this year, please enter the day under "Company settings", because EUR 25,000 is the limit in the first year.
 
 ### Added
+- Germany, small businesses: payments received without VAT after the limit of the year was exceeded are named on the overview and in the VAT return, because they are taxed, also for supplies made before (UStAE 19.7 Abs. 1).
 - VAT return: when you change between small business and VAT, the input tax of assets bought before is corrected, asset by asset (Austria KZ 063, § 12 Abs. 10 and 11 UStG; Germany Kz 64, in the annual return Kz 357 and 359, § 15a UStG). What Faktura cannot calculate is named: goods in stock, buildings, and in Austria a change within a year. For assets entered by hand there is a new field "VAT on the purchase invoice".
 - Company settings: a change of "Small business" or of "VAT on payments received" has a first day. Earlier periods stay as they were, and every amount is taxed once: invoices from before the change keep their method. In Austria, what is unpaid when you change to VAT on invoices counts in the first period after the change (§ 17 Abs. 4 UStG), and the VAT return lists these invoices; in Germany they still count when they are paid (§ 20 S. 3 UStG).
 - Small businesses: a warning on the overview when the turnover comes close to or above a limit. Until now it was only in the list of invoices and the cash book.

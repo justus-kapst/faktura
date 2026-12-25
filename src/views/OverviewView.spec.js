@@ -34,6 +34,14 @@ it('warns about the small business limit', async () => {
 	expect(wrapper.text()).toContain('The turnover of 2026')
 })
 
+it('names payments without VAT after the small business limit was exceeded', async () => {
+	api.companies.smallBusiness.mockResolvedValueOnce({ status: null, untaxed: [{ number: 'RE-7', date: '2026-09-01', amount: 500000 }] })
+	const wrapper = mount(OverviewView, { props: { companyId: 1 } })
+	await flushPromises()
+	expect(wrapper.text()).toMatch(/RE-7 · .*5.?000/)
+	expect(wrapper.text()).toContain('UStAE 19.7')
+})
+
 it('lists supplier invoices that are still to pay', async () => {
 	api.expenses.unpaid.mockResolvedValueOnce([
 		{ id: 5, supplierName: 'Druck GmbH', receiptNumber: 'D-1', grossTotal: 12000, currency: 'EUR', dueOn: '2020-01-31' },

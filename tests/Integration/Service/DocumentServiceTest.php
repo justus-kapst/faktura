@@ -21,6 +21,7 @@ use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\LocalDate;
 use OCA\Faktura\Service\PaymentService;
 use OCA\Faktura\Service\SmallBusinessMonitor;
+use OCA\Faktura\Service\VatReturnService;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
 use OCP\Server;
@@ -216,6 +217,42 @@ final class DocumentServiceTest extends TestCase {
 		$setting(['businessStart' => $last . '-03-01']);
 		self::assertSame(2500000, $monitor->yearStatus($companies->get('alice', $company->getId()), $last)['limit']);
 		self::assertSame(10000000, $monitor->yearStatus($companies->get('alice', $company->getId()), $last + 1)['limit']);
+	}
+
+	/** UStAE 19.7 Abs. 1, example: the payment that exceeds the limit and all later ones are taxed */
+	public function testGermanPaymentsAboveTheSmallBusinessLimitAreNamed(): void {
+		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
+		$companies = Server::get(CompanyService::class);
+		$setting = static fn (array $change) => $companies->update('alice', $company->getId(), $change + $companies->get('alice', $company->getId())->jsonSerialize());
+		$setting(['countryCode' => 'DE']);
+		$year = (int)substr(LocalDate::today(Server::get(ITimeFactory::class)), 0, 4) - 1;
+		$payments = Server::get(PaymentService::class);
+		$ids = [];
+		foreach (['80000', '5000', '25000'] as $price) {
+			$ids[$price] = (int)$this->documents->create('alice', $company->getId(), ['type' => 'invoice', 'customerId' => $customer->getId(), 'issueDate' => $year . '-04-01',
+				'lines' => [['name' => 'Projekt', 'quantity' => '1', 'unitPrice' => $price]]])->getId();
+			$this->documents->finalize('alice', $company->getId(), $ids[$price]);
+		}
+		foreach (['80000' => '05-01', '25000' => '07-15', '5000' => '09-01'] as $price => $day) {
+			$payments->add('alice', $company->getId(), $ids[$price], ['amount' => (string)$price, 'paidOn' => $year . '-' . $day, 'method' => 'transfer']);
+		}
+		$monitor = Server::get(SmallBusinessMonitor::class);
+		$named = static fn (string $from, string $to): array => array_map(static fn (array $p): array => [$p['date'], $p['amount']],
+			$monitor->untaxedAboveLimit($companies->get('alice', $company->getId()), $from, $to));
+		$both = [[$year . '-07-15', 2500000], [$year . '-09-01', 500000]];
+		self::assertSame($both, $named($year . '-01-01', ($year + 1) . '-01-01'));
+		self::assertSame([$both[1]], $named($year . '-09-01', $year . '-10-01'));
+		self::assertSame([], $named($year . '-01-01', $year . '-07-01'));
+		$setting(['smallBusiness' => false, 'smallBusinessSince' => $year . '-07-15']);
+		self::assertSame($both, $named($year . '-01-01', ($year + 1) . '-01-01'), 'also after the change');
+		self::assertCount(2, Server::get(VatReturnService::class)->report('alice', $company->getId(), $year, 'Q3')['untaxed']);
+		self::assertSame([], $monitor->untaxedThisYear('alice', $company->getId()));
+
+		// Taken back and paid back
+		$credit = (int)$this->documents->derive('alice', $company->getId(), $ids['5000'], 'credit_note')->getId();
+		$this->documents->finalize('alice', $company->getId(), $credit);
+		$payments->add('alice', $company->getId(), $credit, ['amount' => '5000', 'paidOn' => $year . '-10-01', 'method' => 'transfer']);
+		self::assertSame([$both[0]], $named($year . '-01-01', ($year + 1) . '-01-01'));
 	}
 
 	public function testAustrianInvoiceAboveTenThousandNeedsBuyerVatId(): void {
