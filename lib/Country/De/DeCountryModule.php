@@ -150,6 +150,12 @@ final class DeCountryModule extends AbstractCountryModule {
 		};
 	}
 
+	public function correctsVatWhenRefunded(): bool {
+		// UStAE 17.1 Abs. 2 S. 3 (13 Nov 2026), BFH V R 56/06 and XI R 5/23. §§ 18a and 18b UStG
+		// refer to § 17 UStG for supplies and services to other EU countries.
+		return true;
+	}
+
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
 		// § 9 Abs. 4a EStG: EUR 14 for more than 8 h on one day and for the day of
 		// arrival and departure, EUR 28 per full day of absence. Mileage EUR 0.30/km

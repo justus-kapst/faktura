@@ -217,4 +217,67 @@ final class PaidTaxesTest extends TestCase {
 		self::assertSame(array_sum(array_column($rows, 'base')) + array_sum(array_column($rows, 'tax')), 70000);
 		self::assertArrayNotHasKey('excess', self::sums($rows));
 	}
+
+	/**
+	 * Invoice of 1,190 (19 %) from January, or 1,190 + 1,070 (7 %). Payments: document, amount, month, discount.
+	 *
+	 * @return iterable<string, array{bool, list<array{int, int, string}>, list<array{0: int, 1: int, 2: string, 3?: bool}>, array<string, array<int, array{int, int}>>}> both rates, credit notes (rate, net, month), payments, expected base and VAT by month and rate
+	 */
+	public static function creditNotesByRefund(): iterable {
+		$full = [[19, 100000, '02']];
+		yield 'not paid: with the credit note' => [false, $full, [], ['02' => [19 => [-100000, -19000]]]];
+		yield 'paid and not paid back: nothing' => [false, $full, [[1, 119000, '01']], []];
+		yield 'paid back in two parts' => [false, $full, [[1, 119000, '01'], [2, 59500, '03'], [2, 59500, '04']], ['03' => [19 => [-50000, -9500]], '04' => [19 => [-50000, -9500]]]];
+		yield 'half paid: the open half at once' => [false, $full, [[1, 59500, '01'], [2, 59500, '03']], ['02' => [19 => [-50000, -9500]], '03' => [19 => [-50000, -9500]]]];
+		yield 'the payment was returned' => [false, $full, [[1, 119000, '01'], [1, -119000, '03']], ['03' => [19 => [-100000, -19000]]]];
+		yield 'price reduction set off' => [false, [[19, 10000, '02']], [[1, 107100, '03']], ['02' => [19 => [-10000, -1900]]]];
+		yield 'price reduction after the payment' => [false, [[19, 10000, '02']], [[1, 119000, '01'], [2, 11900, '03']], ['03' => [19 => [-10000, -1900]]]];
+		yield 'after a cash discount' => [false, $full, [[1, 116620, '01'], [1, 2380, '01', true], [2, 116620, '03']], ['01' => [19 => [-2000, -380]], '03' => [19 => [-98000, -18620]]]];
+		yield 'more paid back than due' => [false, $full, [[1, 116620, '01'], [1, 2380, '01', true], [2, 119000, '03']], ['01' => [19 => [-2000, -380]], '03' => [19 => [-98000, -18620]]]];
+		yield 'one rate' => [true, [[7, 100000, '02']], [[1, 226000, '01'], [2, 107000, '03']], ['03' => [7 => [-100000, -7000]]]];
+		yield 'two credit notes, one paid back' => [true, [[7, 100000, '02'], [19, 100000, '02']], [[1, 226000, '01'], [3, 119000, '03']], ['03' => [19 => [-100000, -19000]]]];
+		yield 'both paid back with one of them' => [true, [[7, 100000, '02'], [19, 100000, '02']], [[1, 226000, '01'], [3, 226000, '03']], ['03' => [7 => [-100000, -7000], 19 => [-100000, -19000]]]];
+		yield 'the first one was set off' => [true, [[7, 100000, '02'], [19, 100000, '04']], [[1, 119000, '03'], [3, 119000, '05']], ['02' => [7 => [-100000, -7000]], '05' => [19 => [-100000, -19000]]]];
+		yield 'paid by mistake after the credit note' => [false, $full, [[1, 119000, '03'], [2, 119000, '04']], ['02' => [19 => [-100000, -19000]], '03' => [19 => [100000, 19000]], '04' => [19 => [-100000, -19000]]]];
+	}
+
+	/**
+	 * @param list<array{int, int, string}> $credits
+	 * @param list<array{0: int, 1: int, 2: string, 3?: bool}> $payments
+	 * @param array<string, array<int, array{int, int}>> $expected
+	 */
+	#[DataProvider('creditNotesByRefund')]
+	public function testCreditNoteForAPaidInvoiceCountsWhenRefunded(bool $both, array $credits, array $payments, array $expected): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 19, 100000, 19000], ...($both ? [['S', 7, 100000, 7000]] : [])]);
+		$credits = array_map(static fn (int $i, array $c): array => self::document($i + 2, "2026-$c[2]-20", [['S', $c[0], $c[1], intdiv($c[1] * $c[0], 100)]]), array_keys($credits), $credits);
+		$payments = array_map(static fn (int $i, array $p): array => ['id' => $i + 1, 'document_id' => $p[0], 'amount' => $p[1], 'date' => "2026-$p[2]-25", 'discount' => $p[3] ?? false], array_keys($payments), $payments);
+		$sums = [];
+		foreach (PaidTaxes::correctionRows($invoice, $credits, $payments) as $r) {
+			[$month, $rate] = [substr($r['date'], 5, 2), intdiv($r['rate_e6'], 1000000)];
+			$sums[$month][$rate] = [($sums[$month][$rate][0] ?? 0) + $r['base'], ($sums[$month][$rate][1] ?? 0) + $r['tax']];
+		}
+		foreach ($sums as &$rates) {
+			ksort($rates);
+		}
+		self::assertSame($expected, $sums);
+	}
+
+	/** Whatever happens: once everything is settled, it is the invoice less the credit notes and the discount. */
+	public function testRefundsAddUpToTheCreditNotes(): void {
+		mt_srand(17);
+		for ($i = 0; $i < 300; $i++) {
+			$invoice = self::document(1, '2026-01-01', [['S', 19, $a = mt_rand(1, 99999), (int)round($a * 0.19)], ['S', 7, $b = mt_rand(1, 99999), (int)round($b * 0.07)]]);
+			$credit = self::document(2, '2026-02-01', [['S', 19, $c = mt_rand(0, $a), (int)round($c * 0.19)], ['S', 7, $d = mt_rand(0, $b), (int)round($d * 0.07)]]);
+			$paid = mt_rand(0, $invoice['gross']);
+			$payments = [['id' => 1, 'document_id' => 1, 'amount' => $paid, 'date' => '2026-01-15']];
+			$due = max(0, $paid + $credit['gross'] - $invoice['gross']);
+			for ($n = 2; $due > 0; $n++) {
+				$part = mt_rand(1, $due);
+				$payments[] = ['id' => $n, 'document_id' => 2, 'amount' => $part, 'date' => sprintf('2026-03-%02d', min(28, $n))];
+				$due -= $part;
+			}
+			self::assertEquals(array_filter(['19' => [-$c, -(int)round($c * 0.19)], '7' => [-$d, -(int)round($d * 0.07)]], static fn (array $s): bool => $s !== [0, 0]),
+				self::sums(PaidTaxes::correctionRows($invoice, [$credit], $payments)));
+		}
+	}
 }

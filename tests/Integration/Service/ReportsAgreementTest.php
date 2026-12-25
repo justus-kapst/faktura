@@ -302,8 +302,8 @@ final class ReportsAgreementTest extends TestCase {
 		}
 	}
 
-	/** The discount was reported for one month, the credit note takes it back in the next one */
-	public function testDiscountIsTakenBackInTheMonthOfTheCreditNote(): void {
+	/** The discount was reported for one month, the credit note takes it back when the money is paid back */
+	public function testDiscountIsTakenBackWithTheRefund(): void {
 		$this->change(static fn ($c) => $c->setVatCashBasis(false));
 		$first = date('Y-m-15', (int)strtotime('first day of last month'));
 		$report = fn (string $date): array => array_column(Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($date, 0, 4), substr($date, 5, 2))['fields'], null, 'key');
@@ -322,7 +322,10 @@ final class ReportsAgreementTest extends TestCase {
 		$credit = Server::get(DocumentService::class)->finalize(self::USER, $this->companyId, (int)$draft->getId());
 		self::assertSame(116620, PaymentService::openAmount($credit));
 		self::assertSame([98000, 18620], [$report($before)['81']['base'], $report($before)['81']['tax']], 'reported already');
+		self::assertArrayNotHasKey('81', $report($first), 'not paid back yet');
+		$refund = $payments->add(self::USER, $this->companyId, (int)$credit->getId(), ['amount' => '1166.20', 'paidOn' => $first]);
 		self::assertSame([-98000, -18620], [$report($first)['81']['base'], $report($first)['81']['tax']]);
+		$payments->delete(self::USER, $this->companyId, (int)$refund->getId());
 		$rows = array_slice(explode("\r\n", rtrim((string)Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'datev', (int)substr($first, 0, 4), substr($first, 5, 2))['content'])), 2);
 		self::assertCount(2, $rows);
 		foreach ($rows as $row) {
@@ -333,7 +336,7 @@ final class ReportsAgreementTest extends TestCase {
 		sleep(2);
 		$payments->delete(self::USER, $this->companyId, (int)$paid->getId());
 		self::assertSame(-100000, $report($first)['81']['base']);
-		self::assertSame([['payment_deleted', $before, -2380]], $late($first));
+		self::assertEqualsCanonicalizing([['payment_deleted', $before, -2380], ['payment_deleted', $before, -116620]], $late($first));
 		// With cash-basis VAT nothing was received or paid back in that month, before and after
 		$this->change(static fn ($c) => $c->setVatCashBasis(true));
 		self::assertSame([], $late($first));
@@ -1159,7 +1162,8 @@ final class ReportsAgreementTest extends TestCase {
 		// Nothing changed for these
 		$plain = $issue();
 		$pay($plain, '1190', $date);
-		$pay($issue(['type' => 'credit_note', 'referencedDocumentId' => $plain]), '1190', $refunded);
+		$plainCredit = $issue(['type' => 'credit_note', 'referencedDocumentId' => $plain]);
+		$pay($plainCredit, '1190', $refunded);
 		$pay($issue(['discountPercent' => '2', 'discountDays' => '14']), '1166.20', $date, ['withDiscount' => true]);
 
 		$config = Server::get(IAppConfig::class);
@@ -1174,7 +1178,9 @@ final class ReportsAgreementTest extends TestCase {
 			self::assertSame([null, $changed], [$vat($date), $vat($refunded)], 'by payment');
 			self::assertSame([$changed, null], [$export($date), $export($refunded)], 'bookings by invoice');
 			$this->change(static fn ($c) => $c->setVatCashBasis(false));
-			self::assertSame([$changed, null], [$vat($date), $vat($refunded)], 'by invoice');
+			// In Germany the other paid invoice as well: its credit note counts when it is paid back
+			$both = [$changed['documents'][0], ['invoice' => $number($plain), 'creditNotes' => [$number($plainCredit)]]];
+			self::assertSame([$both, $both], [$vat($date)['documents'], $vat($refunded)['documents']], 'by invoice');
 			self::assertNull($vat($this->today), 'not over yet');
 			$config->setValueInt('faktura', ChangedFigures::SINCE, (int)strtotime($date));
 			self::assertNull($vat($date), 'the update was before the end of the period');
@@ -1204,9 +1210,84 @@ final class ReportsAgreementTest extends TestCase {
 			$config->setValueInt('faktura', ChangedFigures::SINCE, time() + 5);
 			$changed = fn (string $period): int => count(Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period)['changed']['documents'] ?? []);
 			self::assertSame([0, 1], [$changed('01'), $changed('year')]);
+			self::assertSame([], Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, '01')['pendingRefunds']);
+			self::assertNotContains('vat_when_refunded', array_column(Server::get(AccountingExportService::class)->preview(self::USER, $this->companyId, 'datev', $year, '01')['warnings'], 'code'));
 		} finally {
 			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
 		}
+	}
+
+	/** @return iterable<string, array{string, bool, array<string, int>}> country, VAT when paid, VAT payable by month */
+	public static function creditNotesForPaidInvoices(): iterable {
+		// 1,000 invoiced and paid in January, credited in February, 400 gross paid back in March and the rest in April
+		yield 'DE by invoice' => ['DE', false, ['01' => 19000, '02' => 0, '03' => -6387, '04' => -12613]];
+		yield 'DE by payment' => ['DE', true, ['01' => 19000, '02' => 0, '03' => -6387, '04' => -12613]];
+		yield 'AT by invoice' => ['AT', false, ['01' => 20000, '02' => -20000, '03' => 0, '04' => 0]];
+	}
+
+	/**
+	 * DE: UStAE 17.1 Abs. 2 S. 3, the VAT is corrected when the money is paid back.
+	 *
+	 * @param array<string, int> $expected
+	 */
+	#[DataProvider('creditNotesForPaidInvoices')]
+	public function testMonthOfACreditNoteForAPaidInvoice(string $country, bool $cashBasis, array $expected): void {
+		$this->change(static function ($c) use ($country, $cashBasis): void {
+			$c->setCountryCode($country);
+			$c->setVatCashBasis($cashBasis);
+		});
+		$year = (int)date('Y') - 1;
+		$customer = $this->customer($country);
+		$payments = Server::get(PaymentService::class);
+		$export = Server::get(AccountingExportService::class);
+		$format = $country === 'DE' ? 'datev' : 'rzl';
+		$pay = fn (int $id, string $amount, string $month) => $payments->add(self::USER, $this->companyId, $id, ['amount' => $amount, 'paidOn' => "$year-$month-20"]);
+		$invoice = $this->document($customer, [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => "$year-01-05"]);
+		$gross = $country === 'DE' ? 1190 : 1200;
+		$pay($invoice, (string)$gross, '01');
+		$credit = $this->document($customer, [['1000', 'standard']], ['type' => 'credit_note', 'issueDate' => "$year-02-05", 'referencedDocumentId' => $invoice]);
+		$number = (string)Server::get(DocumentMapper::class)->findInCompany($this->companyId, $credit)->getNumber();
+		$pay($credit, '400', '03');
+		$export->export(self::USER, $this->companyId, $format, $year, '04');
+		sleep(2);
+		$pay($credit, (string)($gross - 400), '04');
+
+		$report = fn (string $period): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period);
+		self::assertSame($expected, array_combine(array_keys($expected), array_map(static fn (string $m): int => $report($m)['payable'], array_keys($expected))));
+		self::assertSame(0, $report('year')['payable']);
+
+		$waits = $country === 'DE' && !$cashBasis;
+		self::assertSame($waits ? [['number' => $number, 'date' => "$year-02-05", 'amount' => $gross * 100]] : [], $report('02')['pendingRefunds']);
+		self::assertSame($waits ? [['number' => $number, 'date' => "$year-02-05", 'amount' => $gross * 100 - 40000]] : [], $report('Q1')['pendingRefunds']);
+		self::assertSame([], $report('year')['pendingRefunds']);
+		// The file has the credit note in February
+		$warned = fn (string $period): array => array_column(array_filter($export->preview(self::USER, $this->companyId, $format, $year, $period)['warnings'], static fn (array $w): bool => $w['code'] === 'vat_when_refunded'), 'document');
+		self::assertSame($waits ? [[], [$number], [$number], []] : [[], [], [], []], [$warned('01'), $warned('02'), $warned('04'), $warned('year')]);
+		// The refund was entered after the export of April
+		self::assertCount($country === 'DE' ? 1 : 0, $report('04')['late']['records']);
+
+		$config = Server::get(IAppConfig::class);
+		$since = $config->getValueInt('faktura', ChangedFigures::SINCE);
+		try {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, time() + 5);
+			self::assertSame($waits ? [0, 1, 1, 1] : [0, 0, 0, 0], array_map(static fn (string $m): int => count($report($m)['changed']['documents'] ?? []), array_keys($expected)));
+		} finally {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
+		}
+	}
+
+	/** Supplies to other EU countries go by the invoice with both methods, and by the refund in Germany (§ 18b UStG). */
+	public function testEuSupplyCreditedAfterThePaymentWithCashBasis(): void {
+		$year = (int)date('Y') - 1;
+		$customer = $this->customer('FR');
+		$payments = Server::get(PaymentService::class);
+		$invoice = $this->document($customer, [['1000', 'intra_community']], ['type' => 'invoice', 'issueDate' => "$year-01-05"]);
+		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1000', 'paidOn' => "$year-01-20"]);
+		$credit = $this->document($customer, [['1000', 'intra_community']], ['type' => 'credit_note', 'issueDate' => "$year-02-05", 'referencedDocumentId' => $invoice]);
+		$payments->add(self::USER, $this->companyId, $credit, ['amount' => '1000', 'paidOn' => "$year-03-20"]);
+		$report = fn (string $period): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period);
+		self::assertSame([100000, 0, -100000], array_map(static fn (string $m): int => array_column($report($m)['fields'], 'base', 'key')['41'] ?? 0, ['01', '02', '03']));
+		self::assertCount(1, $report('02')['pendingRefunds']);
 	}
 
 	/** Only when updating: a new installation has nothing to compare. */

@@ -143,6 +143,13 @@ interface CountryModule {
 	public function getDownPaymentTiming(string $category, string $buyerCountry): string;
 
 	/**
+	 * Whether a credit note for an invoice that was already paid lowers turnover
+	 * and VAT only when the money is paid back, for everything that is reported
+	 * by the invoice. What was still open is lowered with the credit note.
+	 */
+	public function correctsVatWhenRefunded(): bool;
+
+	/**
 	 * Flat travel allowances for business trips of the owner, valid on the
 	 * trip date: mileage per km by car and the per diem for the absence.
 	 *

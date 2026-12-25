@@ -97,16 +97,23 @@ class VatReturnService {
 			|| (isset($deducting[$r['invoice_id']]) && $country->getDownPaymentTiming($r['category'], $r['buyer_country']) === 'final');
 		$downPayments = $this->downPayments->between($country, $companyId, $from, $to);
 		$rows = $downPayments['rows'];
+		// What a credit note takes back of a paid invoice counts when it is paid back (DE)
+		$whenRefunded = $this->downPayments->countsWhenRefunded($country, $companyId);
 		foreach ($this->taxes->findIssuedForVatReturn($companyId, $from, $to) as $r) {
+			if ($r['type'] === 'credit_note' && !$r['prepayment'] && $whenRefunded($r)) {
+				continue; // among the corrections below
+			}
 			// The VAT of a down payment is always due when it is paid (AT § 19 Abs. 2, DE § 13 Abs. 1 Nr. 1a UStG).
 			if (!$deferred($r) && ((!$cash && !$r['prepayment']) || $byInvoiceDate($r))) {
 				$sign = $r['type'] === 'credit_note' ? -1 : 1;
 				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
 			}
 		}
+		$corrections = $this->paidTaxes->corrections($companyId, $from, $to, static fn (array $r): bool => $whenRefunded($r) && (!$cash || $byInvoiceDate($r)));
+		array_push($rows, ...$corrections['rows']);
 		foreach ($this->paidTaxes->discounts($companyId, $from, $to) as $r) {
 			// Lowers what the invoice reported, on the day the customer took it (AT § 16, DE § 17 UStG)
-			if (!$cash || $byInvoiceDate($r)) {
+			if (!$whenRefunded($r) && (!$cash || $byInvoiceDate($r))) {
 				$rows[] = ['type' => 'discount', 'base' => -$r['base'], 'tax' => -$r['tax']] + $r;
 			}
 		}
@@ -207,10 +214,12 @@ class VatReturnService {
 			'earlierYears' => $earlierYears,
 			'annual' => $annual ? ['country' => $company->getCountryCode()] + $this->settlement($companyId, $year, $payable) : null,
 			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
-			// Without cash-basis VAT only down payments and cash discounts change this return
+			// Without cash-basis VAT only payments of down payments, cash discounts and (DE) credited invoices change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false,
-				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r)),
-			'changed' => $this->changed->find($companyId, $from, $until, static fn (array $r): bool => !$cash || $byInvoiceDate($r), static fn (array $r): bool => $keyOf($r) !== null),
+				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r), whenRefunded: $whenRefunded),
+			'pendingRefunds' => array_map(static fn (array $p): array => ['number' => $p['number'], 'date' => $p['date'], 'amount' => $p['amount']],
+				array_values(array_filter($corrections['pending'], static fn (array $p): bool => array_filter($p['taxes'], static fn (array $t): bool => $keyOf($t) !== null) !== []))),
+			'changed' => $this->changed->find($companyId, $from, $until, static fn (array $r): bool => !$cash || $byInvoiceDate($r), $whenRefunded, static fn (array $r): bool => $keyOf($r) !== null),
 		];
 	}
 

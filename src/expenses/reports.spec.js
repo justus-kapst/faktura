@@ -99,6 +99,13 @@ it('VAT return: shows what is left of the year after the recorded payments', asy
 	expect(wrapper.html()).not.toContain('USt 2 A')
 })
 
+it('VAT return: lists credit notes that wait for the refund', async () => {
+	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, global: { stubs: { NcSelect: true, VatPayments: true } } })
+	answers[0].resolve({ form: 'UStVA', year: 2025, fields: [], unreported: [], currency: 'EUR', drafts: { count: 0, gross: 0 }, pendingRefunds: [{ number: 'GS-1', date: '2025-02-05', amount: 79000 }] })
+	await flushPromises()
+	expect(wrapper.text()).toMatch(/GS-1 · .*790.* not paid back by the end of the period/)
+})
+
 it('VAT return: names the invoices whose figures an update changed', async () => {
 	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, global: { stubs: { NcSelect: true, VatPayments: true } } })
 	const changed = { since: 1798200000, documents: [{ invoice: 'RE-1', creditNotes: ['GS-1', 'GS-2'] }] }

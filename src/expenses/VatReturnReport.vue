@@ -44,6 +44,16 @@
 				{{ t('faktura', 'VAT that you owe yourself as the customer is not included: services from abroad and other reverse charge purchases, and goods bought in other EU countries. Please add them to the return yourself.') }}
 			</NcNoteCard>
 			<DraftNote :drafts="report.drafts" :currency="report.currency" />
+			<NcNoteCard v-if="report.pendingRefunds?.length" type="info">
+				<p>
+					{{ t('faktura', 'These credit notes are not included yet, or only in part, because the customer had already paid the invoice. In Germany they lower turnover and VAT in the month in which the money is paid back. Please record the refund as a payment on the credit note, also if it is set off against another invoice:') }}
+				</p>
+				<ul>
+					<li v-for="r in report.pendingRefunds" :key="r.number">
+						{{ formatDate(r.date) }} · {{ r.number }} · {{ t('faktura', '{amount} not paid back by the end of the period', { amount: money(r.amount) }) }}
+					</li>
+				</ul>
+			</NcNoteCard>
 			<ChangedFigures :changed="report.changed" />
 			<LateRecords :late="report.late" :currency="report.currency" />
 			<p class="muted">

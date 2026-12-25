@@ -139,6 +139,140 @@ class PaidTaxes {
 	}
 
 	/**
+	 * Credit notes and cash discounts of a period where the VAT goes by the
+	 * invoice, but what was paid already only counts when it is paid back, see
+	 * correctionRows(). Without down payments, whose VAT goes by the payment.
+	 *
+	 * @param string $from first day, Y-m-d
+	 * @param string $to day after the last day, Y-m-d
+	 * @param callable(array<string, mixed>): bool $applies see DownPaymentPeriods::countsWhenRefunded()
+	 * @return array{rows: list<array<string, mixed>>, pending: list<array{number: string, date: string, amount: int, taxes: list<array<string, mixed>>}>} pending: credit notes of the period with the cents that were still to be paid back at its end and do not count yet
+	 */
+	public function corrections(int $companyId, string $from, string $to, callable $applies): array {
+		$result = ['rows' => [], 'pending' => []];
+		foreach ($this->taxes->findSettlements($companyId, $from, $to) as ['invoice' => $invoice, 'credits' => $credits, 'payments' => $payments]) {
+			if ($invoice['prepayment']) {
+				continue;
+			}
+			foreach (self::correctionRows($invoice, $credits, $payments) as $row) {
+				if ($row['date'] >= $from && $row['date'] < $to && $applies($row)) {
+					$result['rows'][] = $row;
+				}
+			}
+			$until = date('Y-m-d', (int)strtotime($to . ' -1 day'));
+			$pending = self::corrected($invoice, $credits, $payments, self::discountRows($invoice, $credits, $payments), $until)['pending'];
+			foreach ($credits as $c) {
+				$taxes = array_values(array_filter(array_map(static fn (array $t): array => ['buyer_country' => $invoice['buyer_country'], 'invoice_id' => $invoice['id']] + $t, $c['taxes']), $applies));
+				if ($c['date'] >= $from && ($pending[$c['id']] ?? 0) > 0 && $taxes !== []) {
+					$result['pending'][] = ['number' => $c['number'], 'date' => $c['date'], 'amount' => $pending[$c['id']], 'taxes' => $taxes];
+				}
+			}
+		}
+		usort($result['rows'], static fn (array $a, array $b): int => $a['date'] <=> $b['date']);
+		usort($result['pending'], static fn (array $a, array $b): int => [$a['date'], $a['number']] <=> [$b['date'], $b['number']]);
+		return $result;
+	}
+
+	/**
+	 * What credit notes and cash discounts change of the net and VAT of an
+	 * invoice, with the day it counts: a credit note lowers what is still open
+	 * at once, and what was paid already when it is paid back (DE, see
+	 * CountryModule::correctsVatWhenRefunded()).
+	 *
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param list<array<string, mixed>> $credits
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @return list<array{type: string, number: string, date: string, issued: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, document_id: int, invoice_id: int}> signed: lower turnover is negative
+	 */
+	public static function correctionRows(array $invoice, array $credits, array $payments): array {
+		$discounts = self::discountRows($invoice, $credits, $payments);
+		$days = array_unique([...array_column($credits, 'date'), ...array_column($payments, 'date')]);
+		sort($days);
+		$documents = array_column([$invoice, ...$credits], null, 'id');
+		$before = [];
+		$rows = [];
+		foreach ($days as $day) {
+			$now = self::corrected($invoice, $credits, $payments, $discounts, $day)['parts'];
+			foreach ($now as $id => $parts) {
+				foreach (self::difference($before[$id] ?? [], $parts) as $t) {
+					if ($t['base'] !== 0 || $t['tax'] !== 0) {
+						$rows[] = ['type' => $id === $invoice['id'] ? 'discount' : 'credit_note', 'number' => $documents[$id]['number'], 'date' => $day, 'issued' => $documents[$id]['date'],
+							'buyer_country' => $invoice['buyer_country'], 'document_id' => $id, 'invoice_id' => $invoice['id']] + $t;
+					}
+				}
+			}
+			$before = $now;
+		}
+		return $rows;
+	}
+
+	/**
+	 * What was taken off the invoice until the end of a day, per document that
+	 * did it, and what of its credit notes is still to be paid back.
+	 *
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param list<array<string, mixed>> $credits
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @param list<array<string, mixed>> $discounts see discountRows()
+	 * @return array{parts: array<int, array<string, array{category: string, rate_e6: int, base: int, tax: int}>>, pending: array<int, int>} by document id; parts by category and rate
+	 */
+	private static function corrected(array $invoice, array $credits, array $payments, array $discounts, string $day): array {
+		$parts = [$invoice['id'] => []];
+		foreach ($credits as $c) {
+			if ($c['date'] <= $day) {
+				$parts[$c['id']] = [];
+				foreach ($c['taxes'] as $t) {
+					$parts[$c['id']][$t['category'] . '|' . $t['rate_e6']] = $t;
+				}
+			}
+		}
+		foreach ($discounts as $t) {
+			if ($t['date'] <= $day) {
+				// Negative for the credit note that takes the discount back: it is worth less
+				$key = $t['category'] . '|' . $t['rate_e6'];
+				$part = $parts[$t['document_id']][$key] ?? ['category' => $t['category'], 'rate_e6' => $t['rate_e6'], 'base' => 0, 'tax' => 0];
+				$parts[$t['document_id']][$key] = ['base' => $part['base'] + $t['base'], 'tax' => $part['tax'] + $t['tax']] + $part;
+			}
+		}
+		$paid = [];
+		foreach ($payments as $p) {
+			if ($p['date'] <= $day && !($p['discount'] ?? false)) {
+				$paid[$p['document_id']] = ($paid[$p['document_id']] ?? 0) + $p['amount'];
+			}
+		}
+		$worth = array_map(static fn (array $taxes): int => array_sum(array_map(self::gross(...), $taxes)), $parts);
+		$received = min($paid[$invoice['id']] ?? 0, $invoice['gross']);
+		$left = $invoice['gross'] - $worth[$invoice['id']];
+		$tooMuch = max(0, $received - max(0, $left));
+		$pending = [];
+		$surplus = 0;
+		foreach ($worth as $id => $gross) {
+			if ($id === $invoice['id']) {
+				continue;
+			}
+			// To be paid back because of this credit note, less what was
+			$left -= $gross;
+			$now = max(0, $received - max(0, $left));
+			$open = $now - $tooMuch - ($paid[$id] ?? 0);
+			$tooMuch = $now;
+			$pending[$id] = max(0, $open);
+			$surplus += max(0, -$open);
+		}
+		foreach ($pending as $id => $amount) {
+			// Paid back with another credit note of the same invoice
+			$other = min($surplus, $amount);
+			$surplus -= $other;
+			$pending[$id] = $amount - $other;
+			$waiting = [];
+			foreach (self::discountTaxes(array_values($parts[$id]), $pending[$id]) as $t) {
+				$waiting[$t['category'] . '|' . $t['rate_e6']] = $t;
+			}
+			$parts[$id] = self::difference($parts[$id], $waiting);
+		}
+		return ['parts' => $parts, 'pending' => $pending];
+	}
+
+	/**
 	 * @param array<string, array{category: string, rate_e6: int, base: int, tax: int}> $a by category and rate
 	 * @param array<string, array{category: string, rate_e6: int, base: int, tax: int}> $b
 	 * @return array<string, array{category: string, rate_e6: int, base: int, tax: int}>

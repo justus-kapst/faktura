@@ -33,6 +33,22 @@ class DownPaymentPeriods {
 	}
 
 	/**
+	 * For which rows of PaidTaxes a credit note counts only when the money is
+	 * paid back, see CountryModule::correctsVatWhenRefunded(). Not where the
+	 * final invoice reports the down payments with it: the total is taken back
+	 * in one return as well.
+	 *
+	 * @return callable(array<string, mixed>): bool
+	 */
+	public function countsWhenRefunded(CountryModule $country, int $companyId): callable {
+		if (!$country->correctsVatWhenRefunded()) {
+			return static fn (array $r): bool => false;
+		}
+		$deducting = $this->lines->findAllDeducting($companyId);
+		return static fn (array $r): bool => !isset($deducting[$r['invoice_id']]) || $country->getDownPaymentTiming($r['category'], $r['buyer_country']) !== 'final';
+	}
+
+	/**
 	 * Rows for the return, down payments that wait for their final invoice, and
 	 * those whose month the user can choose.
 	 *

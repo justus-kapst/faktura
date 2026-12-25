@@ -33,10 +33,12 @@ class ChangedFigures {
 	 * @param string $from first day, Y-m-d
 	 * @param string $until last day, Y-m-d
 	 * @param ?callable(array<string, mixed>): bool $byInvoice whether the VAT of a row of PaidTaxes counts by the invoice; null for the yearly summary, where everything counts by payment
+	 * @param ?callable(array<string, mixed>): bool $whenRefunded see DownPaymentPeriods::countsWhenRefunded(); null: never, as in the export
 	 * @param ?callable(array<string, mixed>): bool $reported whether a row has a field in the return; null: all count
 	 * @return ?array{since: int, documents: list<array{invoice: string, creditNotes: list<string>}>} null without a change
 	 */
-	public function find(int $companyId, string $from, string $until, ?callable $byInvoice, ?callable $reported = null): ?array {
+	public function find(int $companyId, string $from, string $until, ?callable $byInvoice, ?callable $whenRefunded = null, ?callable $reported = null): ?array {
+		$whenRefunded ??= static fn (array $r): bool => false;
 		$since = $this->config->getValueInt(Application::APP_ID, self::SINCE);
 		if ($since === 0 || $until >= LocalDate::ofTimestamp($since)) {
 			return null;
@@ -54,11 +56,12 @@ class ChangedFigures {
 			$whenPaid = static fn (array $r): bool => $invoice['prepayment'] || $byInvoice === null || !$byInvoice($r);
 			$before = [
 				...array_filter(PaidTaxesUntil012::rows($invoice, $credits, $payments), $whenPaid),
-				...array_filter(self::discountsUntil012($invoice, $payments), static fn (array $r): bool => !$whenPaid($r)),
+				...array_filter(self::correctionsUntil012($invoice, $credits, $payments), static fn (array $r): bool => !$whenPaid($r)),
 			];
 			$now = [
 				...array_filter(PaidTaxes::rows($invoice, $credits, $payments), $whenPaid),
-				...array_filter(PaidTaxes::discountRows($invoice, $credits, $payments), static fn (array $r): bool => !$whenPaid($r)),
+				...array_filter(PaidTaxes::correctionRows($invoice, $credits, $payments), static fn (array $r): bool => !$whenPaid($r) && $whenRefunded($r)),
+				...array_filter(self::corrections($invoice, $credits, PaidTaxes::discountRows($invoice, $credits, $payments)), static fn (array $r): bool => !$whenPaid($r) && !$whenRefunded($r)),
 			];
 			if ($reported !== null) {
 				[$before, $now] = [array_filter($before, $reported), array_filter($now, $reported)];
@@ -71,20 +74,39 @@ class ChangedFigures {
 	}
 
 	/**
+	 * Credit notes in full on their day, and cash discounts.
+	 *
+	 * @param array<string, mixed> $invoice see PaidTaxes::rows()
+	 * @param list<array<string, mixed>> $credits
+	 * @param list<array<string, mixed>> $discounts
+	 * @return list<array<string, mixed>> signed: lower turnover is negative
+	 */
+	private static function corrections(array $invoice, array $credits, array $discounts): array {
+		$rows = $discounts;
+		foreach ($credits as $c) {
+			foreach ($c['taxes'] as $t) {
+				$rows[] = ['date' => $c['date'], 'buyer_country' => $invoice['buyer_country'], 'invoice_id' => $invoice['id']] + $t;
+			}
+		}
+		return array_map(static fn (array $r): array => ['base' => -$r['base'], 'tax' => -$r['tax']] + $r, $rows);
+	}
+
+	/**
 	 * Each discount lowered the invoice as a whole, whatever was credited.
 	 *
 	 * @param array<string, mixed> $invoice see PaidTaxes::rows()
+	 * @param list<array<string, mixed>> $credits
 	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount: bool, ...}> $payments
 	 * @return list<array<string, mixed>>
 	 */
-	private static function discountsUntil012(array $invoice, array $payments): array {
+	private static function correctionsUntil012(array $invoice, array $credits, array $payments): array {
 		$rows = [];
 		foreach ($payments as $p) {
 			foreach ($p['discount'] ? PaidTaxes::discountTaxes($invoice['taxes'], $p['amount']) : [] as $t) {
 				$rows[] = ['date' => $p['date'], 'buyer_country' => $invoice['buyer_country'], 'invoice_id' => $invoice['id']] + $t;
 			}
 		}
-		return $rows;
+		return self::corrections($invoice, $credits, $rows);
 	}
 
 	/**

@@ -40,6 +40,13 @@ credit note, under its number (DE § 17 Abs. 1 S. 8, AT § 16 Abs. 1 UStG). At
 most the money received is to be paid back. Periods before the credit note keep
 their figures.
 
+Germany, VAT by invoice date: if the customer had already paid the invoice, the
+VAT return counts the credit note only when the money is paid back (UStAE 17.1
+Abs. 2 S. 3), and at once only as far as the invoice was still open. The file
+has the credit note on its own date all the same, as its receivable arises
+then. The export names such credit notes, both in the month of the credit note
+and in that of the refund.
+
 Lines of a document with a negative total (a discount at another VAT rate)
 are booked on the other side. The VAT treatment is that of the day the
 document was issued or the expense booked, also when the company became or

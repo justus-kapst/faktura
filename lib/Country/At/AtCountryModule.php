@@ -165,6 +165,12 @@ final class AtCountryModule extends AbstractCountryModule {
 		};
 	}
 
+	public function correctsVatWhenRefunded(): bool {
+		// § 16 Abs. 1 UStG names the period in which the consideration changed. Neither the law nor the
+		// UStR (2386, 2388) say that a credit note for a paid invoice has to wait for the refund.
+		return false;
+	}
+
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
 		// § 26 Z 4 EStG (via § 4 Abs. 5): EUR 30 per 24 h since 2025 (26.40 before),
 		// above 3 h 1/12 per started hour. Kilometergeld EUR 0.50 since 2025 (0.42 before).
