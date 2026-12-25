@@ -244,12 +244,12 @@ class BookingCollector {
 					continue;
 				}
 				// Payments clear the creditor; a reversal takes back the payment of the reversed expense
-				$paid = $expense->getGrossTotal() + ($expense->isPaidLater() && !$expense->isPart ? $this->expenses->findDiscountOf($companyId, (int)$expense->getId())?->getGrossTotal() ?? 0 : 0);
-				$reversal = $paid < 0;
+				$moved = $expense->getGrossTotal() + ($expense->isPaidLater() && !$expense->isPart ? $this->expenses->findDiscountOf($companyId, (int)$expense->getId())?->getGrossTotal() ?? 0 : 0);
+				$reversal = $moved < 0;
 				$bookings[] = new Booking(
 					kind: 'expense_payment', date: (string)$expense->getPaidOn(), number: (string)$expense->getNumber(),
 					account: $expense->getPaymentMethod() === 'cash' ? $accounts[$outsideBook($expense) ? 'cash_transit' : 'cash'] : $accounts['bank'], contraAccount: $account,
-					debit: $reversal, amount: abs($paid), net: abs($paid), tax: 0, rateE6: 0,
+					debit: $reversal, amount: abs($moved), net: abs($moved), tax: 0, rateE6: 0,
 					taxType: Booking::NO_TAX, vatCase: 'standard', text: $expense->getSupplierName(),
 					reference: $expense->getReceiptNumber(), reversal: $reversal,
 				);

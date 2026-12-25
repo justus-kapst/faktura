@@ -674,6 +674,13 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame([140000, 22353, 0], [$income['gross'], $income['tax'], $income['taxFree']]);
 		$overpaid = array_column($this->warnings(), 'document', 'code')['overpaid_vat'];
 		self::assertStringEndsWith('(210,00 EUR, 33,53 EUR)', $overpaid);
+
+		// A supplier invoice paid later in the same period does not hide the note
+		$expenses = Server::get(ExpenseService::class);
+		$id = (int)$expenses->create(self::USER, $this->companyId, ['supplierName' => 'Druck GmbH', 'receiptDate' => $this->today, 'lines' => [['category' => 'office', 'amount' => '119', 'vatRate' => '19']]])->getId();
+		$expenses->book(self::USER, $this->companyId, $id, unpaid: true);
+		$expenses->pay(self::USER, $this->companyId, $id, ['paidOn' => $this->today]);
+		self::assertSame($overpaid, array_column($this->warnings(), 'document', 'code')['overpaid_vat'] ?? null);
 	}
 
 	/** @return iterable<string, array{string, bool, bool, list<int>}> country, VAT when paid, small business, base by month (the whole year for a small business) */
