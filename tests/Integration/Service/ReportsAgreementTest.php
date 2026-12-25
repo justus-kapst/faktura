@@ -1006,6 +1006,33 @@ final class ReportsAgreementTest extends TestCase {
 		$service->chooseMonth(self::USER, $this->companyId, $id, '2026-13');
 	}
 
+	/** Austria: down payment of 600 at 20 % and 300 at 10 %, credited and paid back in two parts */
+	public function testDownPaymentPaidBackClearsItsOpenItems(): void {
+		$this->change(static function ($c): void {
+			$c->setCountryCode('AT');
+			$c->setAccountingSettings(null);
+		});
+		$documents = Server::get(DocumentService::class);
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $this->customer('AT'), 'lines' => [
+			['name' => 'Arbeit', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1200', 'vatRateKey' => 'standard'],
+			['name' => 'Buch', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '600', 'vatRateKey' => 'reduced_10'],
+		]]);
+		$down = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->downPayment(self::USER, $this->companyId, (int)$quote->getId(), ['percent' => '50'])->getId())->getId();
+		$this->pay($down, '1050');
+		$credit = (int)$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, $down, 'credit_note')->getId())->getId();
+		$this->pay($credit, '100');
+		$this->pay($credit, '950');
+
+		$items = [];
+		$content = (string)Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, 'rzl', (int)date('Y'), date('m'))['content'];
+		foreach (explode("\r\n", trim($content)) as $line) {
+			$r = explode(';', $line);
+			$items[$r[0]][$r[2]] = ($items[$r[0]][$r[2]] ?? 0) + (int)str_replace(',', '', $r[6]) - (int)str_replace(',', '', $r[7]);
+		}
+		self::assertSame([0, 0], array_values($items['20000']), 'the open items of both documents');
+		self::assertSame([0, 0], [array_sum($items['4000']), array_sum($items['4010'])], 'no revenue is left');
+	}
+
 	/** Cash-basis VAT: the total of an export stands in the month of the final invoice, its payment and a credit note's refund change nothing. */
 	public function testExportAfterADownPaymentWithCashBasis(): void {
 		$this->change(static function ($c): void {

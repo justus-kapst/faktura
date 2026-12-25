@@ -78,6 +78,48 @@ export function answerLost(e) {
 }
 
 /**
+ * Saves a draft with the revision it was read with. When the answer to a save
+ * was lost, nobody knows whether it arrived. The next one then first sends the
+ * same again: the server accepts that from whoever has stored it already, but
+ * still refuses it when somebody else changed the draft since.
+ *
+ * @param {function(object): Promise<{revision: string}>} update sends the data, including "revision"
+ * @return {function(object, string): Promise<object>} saves data that is based on a revision;
+ * its "settle" returns the revision to delete the draft with
+ */
+export function draftSaver(update) {
+	let lost = null
+	const settle = async (revision) => {
+		if (!lost || lost.revision !== revision) {
+			return revision
+		}
+		try {
+			return (await update(lost.sent)).revision
+		} catch (e) {
+			// It was never stored if something in it is wrong
+			if (!hasFieldErrors(e)) {
+				throw e
+			}
+			return lost.sent.revision
+		}
+	}
+	const save = async (data, revision) => {
+		const sent = { ...data, revision: await settle(revision) }
+		try {
+			const saved = await update(sent)
+			lost = null
+			return saved
+		} catch (e) {
+			if (answerLost(e)) {
+				lost = { revision, sent }
+			}
+			throw e
+		}
+	}
+	return Object.assign(save, { settle })
+}
+
+/**
  * Messages of the server are translated by their text. One with a number or a
  * name in it ("At most 35 characters") is looked up as "At most {1} characters",
  * one with details at the end as "Not listed in the manifest: {1}". So this has
@@ -379,9 +421,10 @@ export const api = {
 		categories: (companyId) => request('get', `/companies/${companyId}/expense-categories`),
 		get: (companyId, id) => request('get', `/companies/${companyId}/expenses/${id}`),
 		create: (companyId, data) => request('post', `/companies/${companyId}/expenses`, data),
+		// "revision" as read, see documents
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/expenses/${id}`, data),
-		remove: (companyId, id) => request('delete', `/companies/${companyId}/expenses/${id}`),
-		book: (companyId, id) => request('post', `/companies/${companyId}/expenses/${id}/book`),
+		remove: (companyId, id, revision) => request('delete', `/companies/${companyId}/expenses/${id}`, undefined, { revision }),
+		book: (companyId, id, revision) => request('post', `/companies/${companyId}/expenses/${id}/book`, { revision }),
 		reverse: (companyId, id, date, reason) => request('post', `/companies/${companyId}/expenses/${id}/reverse`, { date, reason }),
 		fileUrl: (companyId, id) => url(`/companies/${companyId}/expenses/${id}/file`),
 		travelAllowance: (companyId, data) => request('post', `/companies/${companyId}/travel-allowance`, data),

@@ -374,6 +374,9 @@ final class DocumentServiceTest extends TestCase {
 		// Saving the same content again is no change, and without a revision everything works as before
 		$this->documents->update('alice', $id, $doc, $this->draftInput($customer->getId(), ['title' => 'Neu']));
 		self::assertSame($second, $revision());
+		// Also with the old revision: the answer to the first try was lost
+		$this->documents->update('alice', $id, $doc, $this->draftInput($customer->getId(), ['title' => 'Neu', 'revision' => $first]));
+		self::assertSame($second, $revision());
 		self::assertSame('final', $this->documents->finalize('alice', $id, $doc, $second)->getStatus());
 	}
 

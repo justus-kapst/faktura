@@ -116,18 +116,18 @@ class ExpenseController extends Controller {
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'DELETE', url: '/api/companies/{companyId}/expenses/{id}')]
-	public function destroy(int $companyId, int $id): Response {
-		return $this->handle(function () use ($companyId, $id): array {
-			$this->expenses->delete($this->userId(), $companyId, $id);
+	public function destroy(int $companyId, int $id, ?string $revision = null): Response {
+		return $this->handle(function () use ($companyId, $id, $revision): array {
+			$this->expenses->delete($this->userId(), $companyId, $id, $revision);
 			return [];
 		});
 	}
 
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/expenses/{id}/book')]
-	public function book(int $companyId, int $id): Response {
-		return $this->handle(function () use ($companyId, $id): array {
-			$this->expenses->book($this->userId(), $companyId, $id);
+	public function book(int $companyId, int $id, ?string $revision = null): Response {
+		return $this->handle(function () use ($companyId, $id, $revision): array {
+			$this->expenses->book($this->userId(), $companyId, $id, revision: $revision);
 			return $this->expenses->get($this->userId(), $companyId, $id);
 		});
 	}

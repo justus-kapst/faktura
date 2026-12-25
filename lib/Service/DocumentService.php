@@ -158,13 +158,20 @@ class DocumentService {
 		$this->access->requireEditor($userId, $companyId);
 		$company = $this->companies->find($companyId);
 		return $this->atomic(function () use ($company, $input, $companyId, $id): Document {
-			$document = $this->lockedDraft($companyId, $id, (new Validator($input))->string('revision'));
-			$input['lines'] ??= self::copyInput($document, $this->lines->findByDocument($companyId, $id))['lines'];
+			$document = $this->lockedDraft($companyId, $id);
+			$stored = $this->lines->findByDocument($companyId, $id);
+			$current = DocumentFinalizer::revision($document, $stored);
+			$revision = (new Validator($input))->string('revision') ?? $current;
+			$input['lines'] ??= self::copyInput($document, $stored)['lines'];
 			$document->setUpdatedAt($this->time->getTime());
 			// Drafts follow the current company settings until they are finalized
 			$document->setSmallBusiness((bool)$company->getSmallBusiness());
 			$document->setCountryCode($company->getCountryCode());
 			$this->applyDraft($company, $document, $input);
+			if ($revision !== $current) {
+				// Refused, unless it was stored like this already: the answer to the first try was lost
+				DocumentFinalizer::assertRevision($this->documents->findInCompany($companyId, $id), $this->lines->findByDocument($companyId, $id), $current);
+			}
 			return $document;
 		}, $this->db);
 	}

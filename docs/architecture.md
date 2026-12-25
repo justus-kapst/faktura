@@ -81,6 +81,10 @@ Reading a document returns a `revision`, a short hash of its stored header and
 lines. Update, delete and finalize accept it optionally and answer 409 with the
 code `changed` if the stored document is no longer in that state. Repeating the
 finalize request with the revision of the draft works (to retry a failed export).
+Expenses have one as well, for update, delete and book. Saving over what the
+receipt recognition filled in by itself is no conflict. Nor is saving the same
+content once more, of a document or an expense: when the answer to a save got
+lost, the editors send it again before anything new (`draftSaver` in `src/api.js`).
 
 Numbers are gapless because the counter increment happens inside that
 transaction: the UPDATE locks the range row (PostgreSQL, MariaDB) or the
