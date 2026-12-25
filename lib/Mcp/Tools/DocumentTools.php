@@ -208,10 +208,10 @@ class DocumentTools implements ToolProvider {
 					return DocumentController::presentFull($this->documents->get($u, $companyId, $id));
 				}, idempotent: true),
 			new Tool('check_document', 'drafts', 'Check draft',
-				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields. "dateNotes" says when the date is unusual (in the future, in another year, or before the date of an issued document with the same number range): ask the user whether it is right before finalizing.',
+				'Checks whether a draft invoice or credit note could be finalized (complete e-invoice data, small business limit) without finalizing it. Returns ok or the missing fields. "dateNotes" says when the date is unusual (in the future, in another year, or before the date of an issued document with the same number range): ask the user whether it is right before finalizing. "hints" are facts to tell the user (amounts in cents): "discount" (the customer took a cash discount on the corrected invoice; refund = what will be paid back).',
 				Schema::company($id, ['id']),
 				function (Args $a, string $u): array {
-					return ['ok' => true, 'dateNotes' => $this->documents->check($u, $a->companyId(), $a->int('id'))];
+					return ['ok' => true] + $this->documents->check($u, $a->companyId(), $a->int('id'));
 				}, readOnly: true, idempotent: true),
 			new Tool('create_invoice_from_quote', 'drafts', 'Create invoice draft from quote',
 				'Copies a quote, order confirmation or delivery note into a new invoice draft; paid down payments are deducted. A quote is marked accepted (and gets its number if it had none).',

@@ -342,4 +342,18 @@ describe('DocumentEditor', () => {
 		expect(wrapper.find('.confirm').text()).toContain('is in another year')
 		expect(wrapper.find('.confirm').text()).toContain('is before the date of RE-7')
 	})
+
+	it('names the cash discount before a credit note is finalized', async () => {
+		const stubs = { ConfirmDialog: { props: ['name', 'buttons'], template: '<div class="confirm"><slot /></div>' }, NcNoteCard: { props: ['text'], template: '<p>{{ text }}</p>' } }
+		api.documents.get.mockResolvedValue(draft({ customerId: 3, grossTotal: 119000 }))
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options }, global: { stubs } })
+		await flushPromises()
+		const texts = async (hint) => {
+			api.documents.check.mockResolvedValue({ ok: true, dateNotes: [], hints: [hint] })
+			await click('Finalize')
+			return wrapper.find('.confirm').text()
+		}
+		expect(await texts({ kind: 'discount', discount: 2380, refund: 116620 })).toContain('that is what was received')
+		expect(await texts({ kind: 'discount', discount: 2380, refund: 119000 })).toContain('please lower their prices first')
+	})
 })

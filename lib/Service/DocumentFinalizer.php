@@ -24,6 +24,7 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Money\LineAmount;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Money\VatBreakdown;
+use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
@@ -291,10 +292,28 @@ class DocumentFinalizer {
 		}
 		$credits = [...$this->documents->findCorrections($companyId, $refId), $document];
 		$credited = array_sum(array_map(static fn (Document $c): int => $c->getGrossTotal(), $credits));
-		if ($credited > $ref->getGrossTotal() + $this->payments->splitTolerance($credits)) {
+		$excess = $credited - $ref->getGrossTotal();
+		// Several credit notes may exceed the invoice, but only because each of them is rounded
+		if ($excess > 0 && ($excess > $this->payments->splitTolerance($credits) || $this->exactGross($credits)->minus($this->exactGross([$ref]))->isGreaterThanOrEqualTo('0.01'))) {
 			throw new FinalizationException('over_credit', 'With this credit note, the corrections would exceed the total of the invoice. Please reduce the amounts.');
 		}
 		return $ref;
+	}
+
+	/**
+	 * Total of the documents with nothing rounded to cents.
+	 *
+	 * @param list<Document> $documents
+	 */
+	private function exactGross(array $documents): BigDecimal {
+		$sum = BigDecimal::zero();
+		foreach ($documents as $d) {
+			foreach ($this->lines->findByDocument($d->getCompanyId(), (int)$d->getId()) as $line) {
+				$net = LineAmount::exact(ScaledDecimal::toString($line->getQuantityE6()), ScaledDecimal::toString($line->getUnitPriceE6()), ScaledDecimal::toString($line->getDiscountPercentE6()));
+				$sum = $sum->plus($net->multipliedBy(100_000_000 + $line->getVatRateE6())->dividedByExact(100_000_000));
+			}
+		}
+		return $sum;
 	}
 
 	/**

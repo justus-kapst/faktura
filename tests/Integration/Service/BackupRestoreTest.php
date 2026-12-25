@@ -258,6 +258,23 @@ final class BackupRestoreTest extends TestCase {
 		self::assertStringContainsString('Skonto', $after['content']);
 	}
 
+	/** A backup from before the rule that a credit note takes a cash discount back */
+	public function testStoredAmountsOfOldCreditNotesAreCorrected(): void {
+		$invoice = $this->finalizedInvoice();
+		Server::get(PaymentService::class)->record($this->companyId, $invoice->getId(), 83790, '2026-12-10', 'transfer', null, null, self::USER, discount: 1710);
+		$documents = Server::get(DocumentService::class);
+		$credit = $documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, (int)$invoice->getId(), 'credit_note')->getId());
+		self::assertSame([85500, 1710], [$credit->getGrossTotal(), $credit->getPaidTotal()]);
+		$credit->setPaidTotal(0);
+		$credit->setPaymentStatus('open');
+		$mapper = Server::get(DocumentMapper::class);
+		$mapper->update($credit);
+
+		$restored = $this->restore($this->backup(), self::USER)['companyId'];
+		$new = array_values(array_filter($mapper->findAllInCompany($restored), static fn (Document $d): bool => $d->getType() === 'credit_note'));
+		self::assertSame([1710, 'partial'], [$new[0]->getPaidTotal(), $new[0]->getPaymentStatus()]);
+	}
+
 	public function testRestoredCashBookIsCompleteAndIntact(): void {
 		$cashBook = Server::get(CashBookService::class);
 		$last = (new \DateTimeImmutable('first day of last month'))->format('Y-m');

@@ -49,7 +49,9 @@
 			</tbody>
 		</table>
 		<p v-if="credited > 0" class="payments__hint">
-			{{ t('faktura', 'Corrections (credit notes) settle {amount} of this invoice.', { amount: formatMoney(credited, document.currency) }) }}
+			{{ document.type === 'credit_note'
+				? t('faktura', '{amount} are not paid back: the customer had not paid them, or had deducted them as cash discount.', { amount: formatMoney(credited, document.currency) })
+				: t('faktura', 'Corrections (credit notes) settle {amount} of this invoice.', { amount: formatMoney(credited, document.currency) }) }}
 		</p>
 
 		<p v-if="!isViewer && document.type === 'credit_note' && state.openAmount > 0" class="payments__hint">

@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Unit\Service;
 
 use OCA\Faktura\Service\PaidTaxes;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class PaidTaxesTest extends TestCase {
@@ -55,6 +56,56 @@ final class PaidTaxesTest extends TestCase {
 		self::assertCount(3, $rows, 'nothing changes on the day of the credit note');
 	}
 
+	/** @return iterable<string, array{int, int, list<array{string, int, int, int}>, int, array<string, array{int, int}>}> received, cash discount, credited, paid back, expected */
+	public static function refundsThatAreTooHigh(): iterable {
+		$standard = [['S', 19, 100000, 19000]];
+		$reduced = [['S', 7, 100000, 7000]];
+		yield 'the discount as well' => [221480, 4520, [...$standard, ...$reduced], 226000, ['excess' => [-4520, 0]]];
+		yield 'never paid' => [0, 0, $standard, 119000, ['excess' => [-119000, 0]]];
+		yield 'paid in part, more than received' => [116620, 0, $standard, 119000, ['excess' => [-2380, 0]]];
+		yield 'paid in part, more than due' => [116620, 0, $standard, 50000, ['7' => [62262, 4358]]];
+		yield 'more than the credit note' => [226000, 0, $standard, 119100, ['7' => [100000, 7000], 'excess' => [-100, 0]]];
+		yield 'overpaid, the credit note only' => [230000, 0, $standard, 119000, ['7' => [100000, 7000], 'excess' => [4000, 0]]];
+		yield 'overpaid, all of it' => [230000, 0, [...$standard, ...$reduced], 230000, []];
+	}
+
+	/**
+	 * No rate can have negative VAT: the customer owes what was paid back too much, and what
+	 * was never received has no VAT.
+	 *
+	 * @param list<array{string, int, int, int}> $credited
+	 * @param array<string, array{int, int}> $expected
+	 */
+	#[DataProvider('refundsThatAreTooHigh')]
+	public function testRefundsThatAreTooHigh(int $received, int $discount, array $credited, int $refund, array $expected): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 19, 100000, 19000], ['S', 7, 100000, 7000]]);
+		$payments = array_filter([
+			['id' => 1, 'document_id' => 1, 'amount' => $received, 'date' => '2026-01-15'],
+			['id' => 2, 'document_id' => 1, 'amount' => $discount, 'date' => '2026-01-15', 'discount' => true],
+			['id' => 3, 'document_id' => 2, 'amount' => $refund, 'date' => '2026-02-15'],
+		], static fn (array $p): bool => $p['amount'] !== 0);
+		self::assertEquals($expected, self::sums(PaidTaxes::rows($invoice, [self::document(2, '2026-02-01', $credited)], $payments)));
+	}
+
+	public function testRefundsOfTwoCreditNotesThatAreTooHigh(): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 19, 100000, 19000]]);
+		$credits = [self::document(2, '2026-02-01', [['S', 19, 50000, 9500]]), self::document(3, '2026-03-01', [['S', 19, 50000, 9500]])];
+		$payments = [
+			['id' => 1, 'document_id' => 1, 'amount' => 116620, 'date' => '2026-01-15'],
+			['id' => 2, 'document_id' => 1, 'amount' => 2380, 'date' => '2026-01-15', 'discount' => true],
+			['id' => 3, 'document_id' => 2, 'amount' => 59500, 'date' => '2026-02-02'],
+			['id' => 4, 'document_id' => 3, 'amount' => 59500, 'date' => '2026-03-02'],
+		];
+		self::assertSame(['19' => [48000, 9120]], self::sums(PaidTaxes::rows($invoice, [$credits[0]], array_slice($payments, 0, 3))));
+		$rows = PaidTaxes::rows($invoice, $credits, $payments);
+		self::assertSame(['excess' => [-2380, 0]], self::sums($rows));
+		self::assertSame(['excess' => [-2380, 0], '19' => [-48000, -9120]], self::sums(array_filter($rows, static fn (array $r): bool => $r['date'] > '2026-03')));
+
+		// The debit is returned after the refund: nothing is left of the money
+		$returned = [['id' => 5, 'document_id' => 1, 'amount' => -116620, 'date' => '2026-04-01'], ['id' => 6, 'document_id' => 1, 'amount' => -2380, 'date' => '2026-04-01', 'discount' => true]];
+		self::assertSame(['excess' => [-119000, 0]], self::sums(PaidTaxes::rows($invoice, $credits, [...$payments, ...$returned])));
+	}
+
 	/** 226 with 3 % discount: 219.22 are paid, and the VAT of both rates shrinks with it */
 	public function testCashDiscountLowersNetAndVat(): void {
 		$invoice = self::document(1, '2026-01-10', [['S', 19, 10000, 1900], ['S', 7, 10000, 700]]);
@@ -76,6 +127,69 @@ final class PaidTaxesTest extends TestCase {
 		// Paid again in full: the whole invoice counts
 		$payments[] = ['id' => 5, 'document_id' => 1, 'amount' => 22600, 'date' => '2026-02-01'];
 		self::assertSame(['19' => [10000, 1900], '7' => [10000, 700]], self::sums(PaidTaxes::rows($invoice, [], $payments)));
+	}
+
+	/** @return list<array{string, string, int, int}> date, number, base, tax */
+	private static function discounts(array $invoice, array $credits, array $payments): array {
+		return array_map(static fn (array $r): array => [$r['date'], $r['number'], $r['base'], $r['tax']], PaidTaxes::discountRows($invoice, $credits, $payments));
+	}
+
+	/** 1,190 with 23.80 discount: the discount falls away with the credit note over everything, in the period of the credit note */
+	public function testDiscountFallsAwayWithTheInvoice(): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 19, 100000, 19000]]);
+		$payments = [
+			['id' => 1, 'document_id' => 1, 'amount' => 116620, 'date' => '2026-01-15'],
+			['id' => 2, 'document_id' => 1, 'amount' => 2380, 'date' => '2026-01-15', 'discount' => true],
+		];
+		$taken = ['2026-01-15', 'D1', 2000, 380];
+		self::assertSame([$taken], self::discounts($invoice, [], $payments));
+		$full = self::document(2, '2026-03-01', [['S', 19, 100000, 19000]]);
+		self::assertSame([$taken, ['2026-03-01', 'D2', -2000, -380]], self::discounts($invoice, [$full], $payments));
+		// Half of it: the discount stays. The second half takes it back.
+		$half = self::document(2, '2026-02-01', [['S', 19, 50000, 9500]]);
+		self::assertSame([$taken], self::discounts($invoice, [$half], $payments));
+		self::assertSame([$taken, ['2026-03-01', 'D3', -2000, -380]], self::discounts($invoice, [$half, self::document(3, '2026-03-01', [['S', 19, 50000, 9500]])], $payments));
+		// Only 11.90 are left of the invoice, so only that much of the discount
+		self::assertSame([$taken, ['2026-03-01', 'D2', -1000, -190]], self::discounts($invoice, [self::document(2, '2026-03-01', [['S', 19, 99000, 18810]])], $payments));
+
+		// The debit is returned after the credit note: both are open in full, in sum nothing changes
+		$returned = [...$payments, ['id' => 3, 'document_id' => 1, 'amount' => -116620, 'date' => '2026-04-01'], ['id' => 4, 'document_id' => 1, 'amount' => -2380, 'date' => '2026-04-01', 'discount' => true]];
+		self::assertSame([$taken, ['2026-03-01', 'D2', -2000, -380], ['2026-04-01', 'D1', -2000, -380], ['2026-04-01', 'D2', 2000, 380]], self::discounts($invoice, [$full], $returned));
+		self::assertSame([$taken, ['2026-04-01', 'D1', -2000, -380]], self::discounts($invoice, [], $returned));
+
+		// Credited on the same day, or with an earlier date: the open items of both need the discount
+		foreach (['2026-01-15', '2026-01-12'] as $date) {
+			self::assertSame([$taken, ['2026-01-15', 'D2', -2000, -380]], self::discounts($invoice, [self::document(2, $date, [['S', 19, 100000, 19000]])], $payments));
+		}
+
+		// By payment: nothing happens on the day of the credit note, the refund of what was received takes everything back
+		$rows = PaidTaxes::rows($invoice, [$full], [...$payments, ['id' => 5, 'document_id' => 2, 'amount' => 60000, 'date' => '2026-03-02'], ['id' => 6, 'document_id' => 2, 'amount' => 56620, 'date' => '2026-04-02']]);
+		self::assertSame([], self::sums($rows));
+		self::assertNotContains('2026-03-01', array_column($rows, 'date'));
+	}
+
+	/** The credit note takes back all of one rate: what is kept is only of the other one, and so is the discount */
+	public function testDiscountMovesToTheRateThatIsLeft(): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 19, 100000, 19000], ['S', 7, 100000, 7000]]);
+		$credit = [self::document(2, '2026-02-01', [['S', 19, 100000, 19000]])];
+		$payments = [
+			['id' => 1, 'document_id' => 1, 'amount' => 221480, 'date' => '2026-01-15'],
+			['id' => 2, 'document_id' => 1, 'amount' => 4520, 'date' => '2026-01-15', 'discount' => true],
+		];
+		$rows = PaidTaxes::discountRows($invoice, $credit, $payments);
+		self::assertSame(['7' => [4224, 296]], self::sums($rows));
+		self::assertSame(['2026-01-15', '2026-02-01'], array_values(array_unique(array_column($rows, 'date'))));
+		// Received 2,214.80, paid back 1,190.00: 1,024.80 at 7 %
+		$paid = PaidTaxes::rows($invoice, $credit, [...$payments, ['id' => 3, 'document_id' => 2, 'amount' => 119000, 'date' => '2026-02-05']]);
+		self::assertSame(['7' => [95776, 6704]], self::sums($paid));
+
+		// Credited before the payment: the discount is only taken on the rest
+		$payments = [
+			['id' => 1, 'document_id' => 1, 'amount' => 104860, 'date' => '2026-02-15'],
+			['id' => 2, 'document_id' => 1, 'amount' => 2140, 'date' => '2026-02-15', 'discount' => true],
+		];
+		self::assertSame(['7' => [2000, 140]], self::sums(PaidTaxes::discountRows($invoice, $credit, $payments)));
+		self::assertSame(['7' => [98000, 6860]], self::sums(PaidTaxes::rows($invoice, $credit, $payments)));
 	}
 
 	public function testDiscountTaxesAddUp(): void {
