@@ -197,6 +197,16 @@ final class DeCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	/** Anlage EÜR 2026: lines 19 and 39 */
+	public function getAssetFormFields(): array {
+		return [
+			'declining' => null,
+			'bookValue' => 'Restbuchwerte der ausgeschiedenen Anlagegüter',
+			'proceeds' => 'Veräußerung oder Entnahme von Anlagevermögen',
+			'destroyedIsDepreciation' => false,
+		];
+	}
+
 	/**
 	 * Low-value assets up to EUR 800 net (§ 6 Abs. 2 EStG), first year by
 	 * months (§ 7 Abs. 1 Satz 4 EStG). Declining balance (§ 7 Abs. 2 EStG)

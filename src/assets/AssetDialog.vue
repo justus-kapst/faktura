@@ -107,19 +107,46 @@
 			<NcTextField
 				v-model="form.disposedOn"
 				type="date"
-				:label="t('faktura', 'Sold or scrapped on')"
+				:label="t('faktura', 'Left the business on')"
 				:error="!!errors.disposedOn"
-				:helperText="t('faktura', 'The remaining book value is written off in that year')" />
+				:helperText="errors.disposedOn ? t('faktura', errors.disposedOn) : t('faktura', 'The remaining book value is written off in that year')" />
+			<template v-if="form.disposedOn">
+				<NcSelect
+					v-model="form.disposalKind"
+					:inputLabel="t('faktura', 'What happened to it')"
+					:options="disposals"
+					:reduce="(o) => o.id"
+					:clearable="false" />
+				<AmountField
+					v-if="form.disposalKind === 'sold' || form.disposalKind === 'withdrawn'"
+					v-model="form.proceeds"
+					currency="EUR"
+					:label="priceLabel"
+					:error="errors.proceeds ?? ''" />
+				<NcTextField
+					v-if="form.disposalKind === 'sold'"
+					v-model="form.proceedsOn"
+					type="date"
+					:label="t('faktura', 'Paid on')"
+					:error="!!errors.proceedsOn"
+					:helperText="t('faktura', 'Empty: on the day of the sale')" />
+			</template>
 			<NcTextField v-model="form.note" class="asset-dialog__wide" :label="t('faktura', 'Note')" />
 		</div>
 		<p class="asset-dialog__hint">
 			{{ hint }}
 		</p>
 		<p v-if="isCar" class="asset-dialog__hint">
-			{{ t('faktura', 'Cars: a useful life of at least 8 years and at most {limit} of the cost including VAT count ({law}). Above that, interest and comprehensive insurance count only in the same proportion, and so do the proceeds when the car is sold. Please enter those reduced yourself.', { limit: formatMoney(rules.cars.maxCost, 'EUR'), law: rules.cars.lifeLaw + ', ' + rules.cars.costLaw }) }}
+			{{ t('faktura', 'Cars: a useful life of at least 8 years and at most {limit} of the cost including VAT count ({law}). Above that, interest and comprehensive insurance count only in the same proportion; please enter them reduced. Faktura reduces the sale price itself.', { limit: formatMoney(rules.cars.maxCost, 'EUR'), law: rules.cars.lifeLaw + ', ' + rules.cars.costLaw }) }}
 		</p>
 		<p v-else-if="rules.cars && form.method === 'declining'" class="asset-dialog__hint">
 			{{ t('faktura', 'Declining balance is also not allowed for buildings, most intangible assets and equipment that runs on fossil energy ({law}).', { law: '§ 7 Abs. 1a EStG' }) }}
+		</p>
+		<p v-if="form.disposedOn && form.disposalKind === 'sold'" class="asset-dialog__hint">
+			{{ t('faktura', 'Please also write an invoice for the sale or enter it in the cash book. The price given here does not count a second time: it is only moved to the right line of the tax form.') }}
+		</p>
+		<p v-else-if="form.disposedOn && form.disposalKind === 'withdrawn'" class="asset-dialog__hint">
+			{{ t('faktura', 'The current value counts as income. If input tax was deducted for the purchase, VAT may be due as well; Faktura does not calculate it.') }}
 		</p>
 		<p v-if="errors.method" class="asset-dialog__error">
 			{{ t('faktura', errors.method) }}
@@ -142,7 +169,7 @@ import { confirmAction } from '../confirm.js'
 import { formatMoney } from '../dunning.js'
 import { parseAmount, sendDecimal } from '../money.js'
 import { vReveal } from '../reveal.js'
-import { applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, typeOptions } from './assets.js'
+import { applyCandidate, assetToForm, disposalOptions, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, typeOptions } from './assets.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -164,6 +191,14 @@ const candidates = ref([])
 const candidate = ref(null)
 const methods = methodOptions()
 const types = typeOptions()
+const disposals = disposalOptions()
+
+const priceLabel = computed(() => {
+	if (form.value.disposalKind === 'withdrawn') {
+		return t('faktura', 'Current value')
+	}
+	return props.smallBusiness ? t('faktura', 'Sale price') : t('faktura', 'Sale price without VAT')
+})
 
 const isCar = computed(() => !!props.rules.cars && form.value.assetType !== 'other')
 const minLife = computed(() => minCarLife(props.rules.cars?.minLife ?? 1, form.value.acquiredOn, form.value.used ? form.value.firstRegisteredOn : ''))
@@ -210,20 +245,21 @@ async function save() {
 	// The same message once more counts as a new one and is scrolled to
 	await nextTick()
 	const cost = parseAmount(form.value.cost)
-	const newPrice = parseAmount(form.value.newPrice)
 	if (cost === null) {
 		errors.value = { cost: String(form.value.cost).trim() === '' ? 'Required' : 'Invalid number' }
 		message.value = t('faktura', 'Please check the highlighted fields.')
 		return false
 	}
-	if (newPrice === null && String(form.value.newPrice).trim() !== '') {
-		errors.value = { newPrice: 'Invalid number' }
+	const optional = Object.fromEntries(['newPrice', 'proceeds'].map((key) => [key, parseAmount(form.value[key])]))
+	const invalid = Object.keys(optional).filter((key) => optional[key] === null && String(form.value[key]).trim() !== '')
+	if (invalid.length) {
+		errors.value = Object.fromEntries(invalid.map((key) => [key, 'Invalid number']))
 		message.value = t('faktura', 'Please check the highlighted fields.')
 		return false
 	}
 	saving.value = true
 	try {
-		const data = { ...form.value, cost, newPrice, decliningRate: sendDecimal(form.value.decliningRate), privatePercent: sendDecimal(form.value.privatePercent), usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
+		const data = { ...form.value, ...optional, cost, decliningRate: sendDecimal(form.value.decliningRate), privatePercent: sendDecimal(form.value.privatePercent), usefulLifeYears: Number(form.value.usefulLifeYears) || 0 }
 		const saved = props.asset
 			? await updateAsset(data)
 			: await api.assets.create(props.companyId, data)

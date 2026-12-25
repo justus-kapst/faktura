@@ -46,7 +46,6 @@
 				<thead>
 					<tr>
 						<th>{{ t('faktura', 'Contract') }}</th>
-						<th>{{ t('faktura', 'Frequency') }}</th>
 						<th class="num">
 							{{ t('faktura', 'Amount') }}
 						</th>
@@ -67,11 +66,12 @@
 								{{ row.supplierName }}
 							</div>
 						</td>
-						<td>{{ frequencyLabel(row.frequency) }}</td>
 						<td class="num">
 							{{ formatMoney(row.grossTotal, currency) }}
-							<div v-if="row.variableAmount" class="fixed-costs__muted">
-								{{ t('faktura', 'varies') }}
+							<div class="fixed-costs__muted">
+								{{ frequencyLabel(row.frequency) }}<template v-if="row.variableAmount">
+									, {{ t('faktura', 'varies') }}
+								</template>
 							</div>
 						</td>
 						<td class="num">
@@ -125,7 +125,7 @@
 				</tbody>
 				<tfoot>
 					<tr>
-						<td colspan="3">
+						<td colspan="2">
 							{{ t('faktura', 'Active contracts') }}
 						</td>
 						<td class="num">
@@ -409,6 +409,11 @@ onMounted(() => {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
 	vertical-align: top;
+}
+
+.fixed-costs__table th,
+.fixed-costs__table td:not(.num) {
+	white-space: normal;
 }
 
 .fixed-costs__inactive {

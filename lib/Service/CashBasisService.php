@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
+use OCA\Faktura\Asset\Disposal;
 use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
@@ -45,13 +46,15 @@ class CashBasisService {
 	/**
 	 * @return array{
 	 *   year: int, currency: string, vatMethod: string,
-	 *   income: array{field: string, net: int, tax: int, gross: int, count: int, taxFree: int, taxFreeField: string},
+	 *   income: array{field: string, net: int, tax: int, gross: int, count: int, taxFree: int, taxFreeField: string, assets: int, assetsField: string},
 	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
 	 *   drafts: array{count: int, gross: int},
 	 *   unregisteredAssets: list<array<string, mixed>>,
+	 *   assetWarnings: list<array{reason: string, asset: string}>,
+	 *   assetProceeds: list<array{name: string, kind: string, date: string, amount: int, counted: int}>,
 	 *   vehicles: list<array{plate: string, name: string, amount: int, count: int}>,
 	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int, vehicle?: string, depreciation?: true}>
 	 * }
@@ -61,12 +64,13 @@ class CashBasisService {
 		$company = $this->companies->find($companyId);
 		$country = $this->countries->get($company->getCountryCode());
 		$rules = $country->getCashBasisRules((bool)$company->getSmallBusiness());
-		$fields = $country->getExpenseFormFields();
+		$assetFields = $country->getAssetFormFields();
+		$fields = $country->getExpenseFormFields() + ['depreciation_declining' => (string)$assetFields['declining'], 'asset_book_value' => $assetFields['bookValue']];
 		$limited = $country->getLimitedExpenseShares();
 		$gross = $rules['vatMethod'] === 'gross';
 		$entries = [];
 
-		$income = ['field' => $rules['incomeField'], 'net' => 0, 'tax' => 0, 'gross' => 0, 'count' => 0, 'taxFree' => 0, 'taxFreeField' => $rules['taxFreeField']];
+		$income = ['field' => $rules['incomeField'], 'net' => 0, 'tax' => 0, 'gross' => 0, 'count' => 0, 'taxFree' => 0, 'taxFreeField' => $rules['taxFreeField'], 'assets' => 0, 'assetsField' => $assetFields['proceeds']];
 		// The part of the income without VAT has a form field of its own (DE)
 		$add = static function (string $date, string $reference, int $taxed, int $taxFree, int $tax) use (&$income, &$entries, $rules, $gross): void {
 			$income['net'] += $taxed + $taxFree;
@@ -175,15 +179,36 @@ class CashBasisService {
 			$entries[] = ['date' => $s['date'], 'kind' => 'expense', 'reference' => $s['reference'], 'category' => 'other',
 				'field' => $fields['other'] ?? '', 'net' => $s['amount'], 'tax' => 0, 'amount' => $s['amount']];
 		}
-		foreach ($depreciation['entries'] as ['asset' => $asset, 'amount' => $amount]) {
-			$key = $asset->getCategory();
+		foreach ($depreciation['entries'] as ['category' => $key, 'date' => $date, 'reference' => $reference, 'amount' => $amount]) {
 			$categories[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'field' => $fields[$key] ?? '', 'amount' => 0, 'count' => 0];
 			$categories[$key]['amount'] += $amount;
 			$categories[$key]['count']++;
-			$entries[] = ['date' => sprintf('%04d-12-31', $year), 'kind' => 'expense', 'reference' => 'AfA ' . $asset->getName(),
+			$entries[] = ['date' => $date, 'kind' => 'expense', 'reference' => $reference,
 				'category' => $key, 'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => 0, 'amount' => $amount, 'depreciation' => true];
 		}
-		$order = array_flip(array_keys(ExpenseCategories::LABELS));
+		$assetWarnings = $depreciation['warnings'];
+		$assetProceeds = [];
+		foreach ($depreciation['proceeds'] as $p) {
+			$sold = $p['kind'] === Disposal::SOLD;
+			// A sale is in the income already, with its invoice or in the cash book: it only moves to its own field.
+			$ordinary = $income['net'] - $income['assets'] - ($rules['taxFreeField'] !== '' ? $income['taxFree'] : 0);
+			if ($sold && $p['amount'] > $ordinary) {
+				$assetWarnings[] = ['reason' => 'income', 'asset' => $p['name']];
+				continue;
+			}
+			$assetProceeds[] = $p;
+			$income['assets'] += $p['counted'];
+			$change = $sold ? $p['counted'] - $p['amount'] : $p['counted'];
+			$income['net'] += $change;
+			$income['gross'] += $change;
+			if ($sold) {
+				$entries[] = ['date' => $p['date'], 'kind' => 'income', 'reference' => 'Umgliederung Verkauf ' . $p['name'], 'category' => '',
+					'field' => $rules['incomeField'], 'net' => -$p['amount'], 'tax' => 0, 'amount' => -$p['amount']];
+			}
+			$entries[] = ['date' => $p['date'], 'kind' => 'income', 'reference' => ($sold ? 'Verkauf ' : 'Entnahme ') . $p['name'], 'category' => '',
+				'field' => $assetFields['proceeds'], 'net' => $p['counted'], 'tax' => 0, 'amount' => $p['counted']];
+		}
+		$order = array_flip(array_keys(array_merge(array_slice(ExpenseCategories::LABELS, 0, 4), ['depreciation_declining' => 0, 'asset_book_value' => 0], ExpenseCategories::LABELS)));
 		uasort($categories, static fn (array $a, array $b): int => ($order[$a['category']] ?? 99) <=> ($order[$b['category']] ?? 99));
 		$expenseTotal = array_sum(array_column($categories, 'amount'));
 		usort($entries, static fn (array $a, array $b): int => [$a['date'], $a['kind']] <=> [$b['date'], $b['kind']]);
@@ -206,6 +231,8 @@ class CashBasisService {
 			'profit' => $profit,
 			'drafts' => $this->drafts->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1), false),
 			'unregisteredAssets' => $depreciation['unregistered'],
+			'assetWarnings' => $assetWarnings,
+			'assetProceeds' => $assetProceeds,
 			'vehicles' => $this->vehicleCosts($companyId, $perVehicle),
 			'entries' => $entries,
 		];

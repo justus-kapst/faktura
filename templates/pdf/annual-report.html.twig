@@ -100,18 +100,17 @@
 <p class="muted">Keine Anlagegüter in diesem Jahr.</p>
 {% else %}
 <table class="t small">
-	<thead><tr><th>Anlagegut</th><th>In Betrieb</th><th>Methode</th><th class="r">AK</th><th class="r">Buchwert 1.1.</th><th class="r">AfA {{ year }}</th><th class="r">davon betrieblich</th><th class="r">Buchwert 31.12.</th></tr></thead>
+	<thead><tr><th>Anlagegut</th><th class="r">Anschaffung</th><th class="r">Buchwert 1.1.</th><th class="r">Zugang</th><th class="r">AfA</th><th class="r">davon absetzbar</th><th class="r">Abgang</th><th class="r">Buchwert 31.12.</th></tr></thead>
 	<tbody>
 	{% for a in assets %}<tr>
-		<td>{{ a.name }}{% if a.note %}<br><span class="muted">{{ a.note }}</span>{% endif %}</td>
-		<td class="nowrap">{{ a.inServiceOn }}</td><td>{{ a.method }}</td>
-		<td class="r nowrap">{{ a.cost }}</td><td class="r nowrap">{{ a.opening }}</td><td class="r nowrap">{{ a.amount }}</td>
-		<td class="r nowrap">{{ a.deductible }}</td><td class="r nowrap">{{ a.closing }}</td>
+		<td>{{ a.name }}<br><span class="muted">{{ a.method }}{% if a.note %}<br>{{ a.note }}{% endif %}</span></td>
+		<td class="r nowrap">{{ a.cost }}</td><td class="r nowrap">{{ a.opening }}</td><td class="r nowrap">{{ a.additions }}</td><td class="r nowrap">{{ a.amount }}</td>
+		<td class="r nowrap">{{ a.deductible }}</td><td class="r nowrap">{{ a.disposals }}</td><td class="r nowrap">{{ a.closing }}</td>
 	</tr>{% endfor %}
-	<tr class="sum"><td colspan="3">Summe</td><td class="r nowrap">{{ assetTotals.cost }}</td><td class="r nowrap">{{ assetTotals.opening }}</td><td class="r nowrap">{{ assetTotals.amount }}</td><td class="r nowrap">{{ assetTotals.deductible }}</td><td class="r nowrap">{{ assetTotals.closing }}</td></tr>
+	<tr class="sum"><td>Summe</td>{% for key in ['cost', 'opening', 'additions', 'amount', 'deductible', 'disposals', 'closing'] %}<td class="r nowrap">{{ assetTotals[key] }}</td>{% endfor %}</tr>
 	</tbody>
 </table>
-<p class="note">{{ assetRules }} In den Betriebsausgaben zählt der steuerlich anerkannte betriebliche Anteil.</p>
+<p class="note">{{ assetRules }} Als Betriebsausgabe zählt von der AfA nur der absetzbare Teil (steuerlich anerkannt und betrieblich), dazu der Buchwert der Abgänge.</p>
 {% endif %}
 
 {% if smallBusiness %}

@@ -1151,7 +1151,6 @@ T = {
  "Net; with input tax not deductible the VAT is part of the cost": "Netto; ist die Vorsteuer nicht abziehbar, gehört die USt zu den Anschaffungskosten",
  "Depreciation": "Abschreibung", "Useful life (years)": "Nutzungsdauer (Jahre)", "Rate (%)": "Satz (%)",
  "At most {rate} %": "Höchstens {rate} %", "Not allowed for this acquisition date": "Für dieses Anschaffungsdatum nicht zulässig",
- "Sold or scrapped on": "Verkauft oder ausgeschieden am",
  "The remaining book value is written off in that year": "Der Restbuchwert wird in diesem Jahr abgeschrieben",
  "Put into service in the second half of the year: half a year's depreciation in the first year ({law}).":
    "Inbetriebnahme im zweiten Halbjahr: im ersten Jahr die halbe Jahres-AfA ({law}).",
@@ -1162,9 +1161,9 @@ T = {
    "Geräte, Fahrzeuge und andere Wirtschaftsgüter, die länger als ein Jahr genutzt werden, werden über die Nutzungsdauer abgeschrieben. In der E/A-Rechnung zählt ihre AfA statt der Ausgabe, mit der sie gekauft wurden.",
  "No assets yet. Add one, or take it over from a booked receipt of the category \"Depreciation\".":
    "Noch keine Anlagegüter. Eines anlegen oder aus einer gebuchten Ausgabe der Kategorie „Abschreibungen (AfA)“ übernehmen.",
- "Asset": "Anlagegut", "In service": "In Betrieb seit", "Depreciation method": "AfA-Methode", "Cost": "Anschaffungskosten",
+ "Asset": "Anlagegut", "Cost": "Anschaffungskosten",
  "Book value 1 Jan": "Buchwert 1.1.", "Depreciation {year}": "AfA {year}", "Book value 31 Dec": "Buchwert 31.12.",
- "disposed of {date}": "ausgeschieden am {date}", "{percent} % private": "{percent} % privat",
+ "{percent} % private": "{percent} % privat",
  "_%n year_::_%n years_": ["%n Jahr", "%n Jahre"],
  "Only for low-value assets": "Nur für geringwertige Wirtschaftsgüter",
  "Declining balance is not allowed for this acquisition date": "Degressive AfA ist für dieses Anschaffungsdatum nicht zulässig",
@@ -1993,7 +1992,7 @@ T = {
  "Too short for a car": "Für ein Auto zu kurz", "After the acquisition": "Nach der Anschaffung",
  "Declining balance is not allowed for cars with CO₂ emissions": "Degressiv ist für Autos mit CO₂-Ausstoß nicht erlaubt",
  "Declining balance is not allowed for used assets": "Degressiv ist für gebrauchte Anlagegüter nicht erlaubt",
- "Cars: a useful life of at least 8 years and at most {limit} of the cost including VAT count ({law}). Above that, interest and comprehensive insurance count only in the same proportion, and so do the proceeds when the car is sold. Please enter those reduced yourself.": "Autos: Es gelten mindestens 8 Jahre Nutzungsdauer und höchstens {limit} der Anschaffungskosten inkl. USt. ({law}). Darüber zählen auch Zinsen und Kaskoversicherung nur im selben Verhältnis, ebenso der Erlös beim Verkauf. Diese Beträge bitte selbst gekürzt erfassen.",
+ "Cars: a useful life of at least 8 years and at most {limit} of the cost including VAT count ({law}). Above that, interest and comprehensive insurance count only in the same proportion; please enter them reduced. Faktura reduces the sale price itself.": "Autos: Es gelten mindestens 8 Jahre Nutzungsdauer und höchstens {limit} der Anschaffungskosten inkl. USt. ({law}). Darüber zählen auch Zinsen und Kaskoversicherung nur im selben Verhältnis; diese bitte gekürzt erfassen. Den Verkaufspreis kürzt Faktura selbst.",
  "Declining balance is also not allowed for buildings, most intangible assets and equipment that runs on fossil energy ({law}).": "Degressiv ist auch für Gebäude, die meisten unkörperlichen Wirtschaftsgüter und Anlagen für fossile Energieträger nicht erlaubt ({law}).",
  "Change past years?": "Vergangene Jahre ändern?", "Change past years": "Vergangene Jahre ändern",
  "The depreciation of years that are over changes:": "Die Abschreibung vergangener Jahre ändert sich:",
@@ -2003,6 +2002,20 @@ T = {
  "Its depreciation of past years disappears as well. If the asset was sold or scrapped, enter the date instead.": "Auch die Abschreibung vergangener Jahre fällt damit weg. Wurde das Anlagegut verkauft oder verschrottet, stattdessen das Datum eintragen.",
  "only {amount} of the cost count": "nur {amount} der Kosten zählen",
  "Deductible part of the depreciation (counts in the cash-basis summary): {amount}": "Abziehbarer Teil der Abschreibung (zählt in der Einnahmen-Ausgaben-Rechnung): {amount}",
+ # Assets that leave the business, additions and disposals
+ "Sold": "Verkauft", "Taken for private use": "Privat entnommen", "Scrapped or given away": "Entsorgt oder verschenkt", "Destroyed or stolen": "Zerstört oder gestohlen",
+ "Left the business on": "Ausgeschieden am", "Left the business": "Ausgeschieden", "What happened to it": "Was damit passiert ist",
+ "Current value": "Aktueller Wert", "Sale price": "Verkaufspreis", "Sale price without VAT": "Verkaufspreis ohne USt.",
+ "Empty: on the day of the sale": "Leer: am Tag des Verkaufs",
+ "Please also write an invoice for the sale or enter it in the cash book. The price given here does not count a second time: it is only moved to the right line of the tax form.": "Für den Verkauf bitte auch eine Rechnung schreiben oder ihn im Kassenbuch eintragen. Der Preis hier zählt nicht noch einmal: Er kommt nur in die richtige Zeile des Steuerformulars.",
+ "The current value counts as income. If input tax was deducted for the purchase, VAT may be due as well; Faktura does not calculate it.": "Der aktuelle Wert zählt als Einnahme. Wurde beim Kauf Vorsteuer abgezogen, kann auch Umsatzsteuer anfallen; Faktura rechnet sie nicht aus.",
+ "All amounts in EUR.": "Alle Beträge in EUR.", "Purchase": "Anschaffung", "Additions": "Zugang", "Disposals": "Abgang", "from {date}": "ab {date}",
+ "Fixed assets sold or taken for private use": "Anlagegüter verkauft oder entnommen",
+ "Open the asset register": "Anlagenverzeichnis öffnen",
+ "{name}: only {counted} of the {amount} count, in the same proportion as its cost.": "{name}: Von {amount} Erlös zählen nur {counted}, im selben Verhältnis wie bei den Anschaffungskosten.",
+ "{name}: please enter whether it was sold, taken for private use, scrapped or destroyed. The line of the tax form depends on it.": "{name}: Bitte eintragen, ob es verkauft, privat entnommen, entsorgt oder zerstört wurde. Davon hängt die Zeile des Steuerformulars ab.",
+ "{name}: the sale price or the current value is missing.": "{name}: Der Verkaufspreis oder aktuelle Wert fehlt.",
+ "{name}: the sale price is higher than the income of the year. Probably the invoice or the cash income for the sale is missing.": "{name}: Der Verkaufspreis ist höher als die Einnahmen des Jahres. Wahrscheinlich fehlt die Rechnung oder die Bareinnahme für den Verkauf.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

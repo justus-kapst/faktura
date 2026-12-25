@@ -132,7 +132,8 @@ test('add a fixed asset', async ({ page }) => {
 	await dialog.getByRole('button', { name: 'Speichern' }).click()
 	await expect(dialog).toBeHidden()
 	// linear over 3 years, put into service in the first half: a full year
-	await expect(page.getByRole('row', { name: new RegExp('Laptop.*' + eur('600,00') + '.*' + eur('1200,00')) })).toBeVisible()
+	// the register shows its amounts without the currency
+	await expect(page.getByRole('row', { name: /Laptop.*600,00.*1[.\s\u00a0\u202f]?200,00/ })).toBeVisible()
 })
 
 test('cash-basis summary and year-end report', async ({ page }) => {

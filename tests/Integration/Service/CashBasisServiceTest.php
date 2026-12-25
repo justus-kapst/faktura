@@ -84,7 +84,7 @@ final class CashBasisServiceTest extends TestCase {
 		$report = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2026);
 		$this->assertSame('net', $report['vatMethod']);
 		// 600 gross of 1200 (20 %) -> 500 net + 100 VAT
-		$this->assertSame(['net' => 50000, 'tax' => 10000, 'gross' => 60000, 'count' => 1, 'taxFree' => 0, 'taxFreeField' => ''], array_diff_key($report['income'], ['field' => 0]));
+		$this->assertSame(['net' => 50000, 'tax' => 10000, 'gross' => 60000, 'count' => 1, 'taxFree' => 0, 'taxFreeField' => '', 'assets' => 0, 'assetsField' => '9060 Anlagenerträge, Entnahmewerte von Anlagevermögen'], array_diff_key($report['income'], ['field' => 0]));
 		$this->assertStringStartsWith('9040', $report['income']['field']);
 		$byCategory = array_column($report['expenses'], null, 'category');
 		// telecom: 120 gross, 25 % private -> 90 business share, minus 15 input tax = 75

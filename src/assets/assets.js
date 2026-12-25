@@ -23,6 +23,16 @@ export function methodLabel(id) {
 	return methodOptions().find((m) => m.id === id)?.label ?? id
 }
 
+/** Ways an asset leaves the business */
+export function disposalOptions() {
+	return [
+		{ id: 'sold', label: t('faktura', 'Sold') },
+		{ id: 'withdrawn', label: t('faktura', 'Taken for private use') },
+		{ id: 'scrapped', label: t('faktura', 'Scrapped or given away') },
+		{ id: 'destroyed', label: t('faktura', 'Destroyed or stolen') },
+	]
+}
+
 /** Kinds of assets, where the country has limits for cars */
 export function typeOptions() {
 	return [
@@ -79,6 +89,9 @@ export function emptyAsset() {
 		privatePercent: '0',
 		expenseLineId: null,
 		disposedOn: '',
+		disposalKind: 'sold',
+		proceeds: '',
+		proceedsOn: '',
 		assetType: 'other',
 		used: false,
 		firstRegisteredOn: '',
@@ -100,6 +113,9 @@ export function assetToForm(asset) {
 		privatePercent: inputDecimal(asset.privatePercent),
 		inServiceOn: asset.inServiceOn === asset.acquiredOn ? '' : asset.inServiceOn,
 		disposedOn: asset.disposedOn ?? '',
+		disposalKind: asset.disposalKind ?? (asset.disposedOn ? null : 'sold'),
+		proceeds: asset.proceeds !== null && asset.proceeds !== undefined ? inputDecimal((asset.proceeds / 100).toFixed(2)) : '',
+		proceedsOn: asset.proceedsOn ?? '',
 		firstRegisteredOn: asset.firstRegisteredOn ?? '',
 		newPrice: asset.newPrice ? inputDecimal((asset.newPrice / 100).toFixed(2)) : '',
 		note: asset.note ?? '',

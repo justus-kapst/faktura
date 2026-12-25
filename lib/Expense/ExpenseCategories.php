@@ -35,11 +35,17 @@ final class ExpenseCategories {
 		'other' => ['Sonstige Betriebsausgaben', 'Other expenses'],
 	];
 
+	/** Lines of the cash-basis summary that come from the asset register and cannot be chosen */
+	private const REGISTER_LABELS = [
+		'depreciation_declining' => ['Degressive Abschreibungen', 'Declining-balance depreciation'],
+		'asset_book_value' => ['Restbuchwerte ausgeschiedener Anlagegüter', 'Book value of assets disposed of'],
+	];
+
 	public static function has(string $key): bool {
 		return isset(self::LABELS[$key]);
 	}
 
 	public static function label(string $key, string $language = 'de'): string {
-		return self::LABELS[$key][$language === 'en' ? 1 : 0] ?? $key;
+		return (self::LABELS + self::REGISTER_LABELS)[$key][$language === 'en' ? 1 : 0] ?? $key;
 	}
 }

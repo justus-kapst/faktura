@@ -51,6 +51,8 @@ final class DepreciationTest extends TestCase {
 		// 2028: declining 147,000 vs linear 490,000/3 = 163,333 -> switch
 		self::assertSame(163333, $a[2028]);
 		self::assertSame('switch', $s[2]['kind']);
+		// Linear from then on, another field of the Austrian form
+		self::assertSame([true, true, false, false, false], array_column($s, 'declining'));
 		self::assertSame(1000000, array_sum($a));
 		self::assertCount(5, $s);
 	}
@@ -62,6 +64,26 @@ final class DepreciationTest extends TestCase {
 		self::assertSame(120000, Depreciation::bookValueAt(180000, $s, 2026));
 		self::assertSame(0, Depreciation::bookValueAt(180000, $s, 2027));
 		self::assertSame(180000, Depreciation::bookValueAt(180000, $s, 2025));
+	}
+
+	public function testYearOfTheDisposalKeepsItsDepreciation(): void {
+		$at = (new AtCountryModule())->getDepreciationRules();
+		$de = (new DeCountryModule())->getDepreciationRules();
+		$last = static fn (string $from, string $to, $rules, string $method = Depreciation::LINEAR): array => Depreciation::in(
+			Depreciation::schedule(120000, $from, 5, $method, $rules, 30.0, $to), (int)substr($to, 0, 4),
+		);
+		// AT: up to six months half a year, more a full one
+		self::assertSame(['planned' => 12000, 'residual' => 84000, 'declining' => false], $last('2026-03-10', '2027-06-30', $at));
+		self::assertSame(['planned' => 24000, 'residual' => 72000, 'declining' => false], $last('2026-03-10', '2027-07-01', $at));
+		// Bought and sold in the same year: March to August are six months, one more makes the full year
+		self::assertSame(['planned' => 12000, 'residual' => 108000, 'declining' => false], $last('2026-03-10', '2026-08-10', $at));
+		self::assertSame(['planned' => 24000, 'residual' => 96000, 'declining' => false], $last('2026-03-10', '2026-09-10', $at));
+		// DE: by months
+		self::assertSame(['planned' => 10000, 'residual' => 90000, 'declining' => false], $last('2026-03-10', '2027-05-31', $de));
+		// Declining: 30 % of 84,000 for half a year
+		self::assertSame(['planned' => 12600, 'residual' => 71400, 'declining' => true], $last('2026-03-10', '2027-02-01', $at, Depreciation::DECLINING));
+		// Nothing left when it was written off already
+		self::assertSame(['planned' => 0, 'residual' => 0, 'declining' => false], $last('2020-03-10', '2027-05-31', $de));
 	}
 
 	public function testDecliningRateLimits(): void {

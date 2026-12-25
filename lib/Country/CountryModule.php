@@ -60,6 +60,16 @@ interface CountryModule {
 	 */
 	public function getExpenseFormFields(): array;
 
+	/**
+	 * Tax form fields for what happens to fixed assets, besides the category
+	 * "depreciation" of getExpenseFormFields().
+	 *
+	 * @return array{declining: ?string, bookValue: string, proceeds: string, destroyedIsDepreciation: bool}
+	 *                                                                                                       declining: field of its own for declining balance; destroyedIsDepreciation:
+	 *                                                                                                       the book value of a destroyed or stolen asset is depreciation, not a disposal
+	 */
+	public function getAssetFormFields(): array;
+
 	/** Depreciation of fixed assets: low-value limit, first-year rule, declining-balance periods. */
 	public function getDepreciationRules(): \OCA\Faktura\Asset\DepreciationRules;
 

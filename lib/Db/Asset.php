@@ -38,6 +38,12 @@ use OCP\AppFramework\Db\Entity;
  * @method void setExpenseLineId(?int $expenseLineId)
  * @method ?string getDisposedOn()
  * @method void setDisposedOn(?string $disposedOn)
+ * @method ?string getDisposalKind() Asset\Disposal::KINDS, null when it was not entered
+ * @method void setDisposalKind(?string $disposalKind)
+ * @method ?int getProceeds() cents without VAT; sale price, or value when taken for private use
+ * @method void setProceeds(?int $proceeds)
+ * @method ?string getProceedsOn() day the money came in, null = day of the disposal
+ * @method void setProceedsOn(?string $proceedsOn)
  * @method string getAssetType() Asset\CarRules::TYPES
  * @method void setAssetType(string $assetType)
  * @method int getUsed() 1 = bought used
@@ -69,6 +75,9 @@ class Asset extends Entity implements \JsonSerializable {
 	protected ?int $expenseId = null;
 	protected ?int $expenseLineId = null;
 	protected ?string $disposedOn = null;
+	protected ?string $disposalKind = null;
+	protected ?int $proceeds = null;
+	protected ?string $proceedsOn = null;
 	protected string $assetType = 'other';
 	protected int $used = 0;
 	protected ?string $firstRegisteredOn = null;
@@ -92,6 +101,9 @@ class Asset extends Entity implements \JsonSerializable {
 		$this->addType('expenseId', 'integer');
 		$this->addType('expenseLineId', 'integer');
 		$this->addType('disposedOn', 'string');
+		$this->addType('disposalKind', 'string');
+		$this->addType('proceeds', 'integer');
+		$this->addType('proceedsOn', 'string');
 		$this->addType('assetType', 'string');
 		$this->addType('used', 'integer');
 		$this->addType('firstRegisteredOn', 'string');

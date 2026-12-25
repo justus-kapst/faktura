@@ -126,7 +126,11 @@ The rules come from the country module (`getDepreciationRules()`):
 `OCA\Faktura\Asset\Depreciation::schedule()` computes the yearly amounts:
 linear is cost / life (first year pro rata), the last year takes the rest;
 declining balance switches to linear on the remaining value as soon as that
-is higher. In the year of disposal the remaining book value is written off.
+is higher. 
+In the year of disposal the asset still has its depreciation: AT the full year
+when it was used more than six months of it, else half (§ 7 Abs. 2 EStG); DE by
+months, the month of the disposal included. The book value left (`residual`)
+is written off in the same year, in full even with a private share.
 The private share reduces the amount that counts as expense.
 
 Austrian cars (`Asset\CarRules`, chosen as "Kind of asset"): a useful life of at
@@ -147,6 +151,23 @@ In the cash-basis summary a linked receipt line no longer counts as expense
 (its deductible input tax still does); each asset adds its business share of
 the year's depreciation to its category, dated 31 December
 (reference `AfA <name>`). Assets are part of the backup and the restore.
+
+How an asset left the business (`disposal_kind`) decides the form fields:
+
+| | Book value left | Proceeds |
+|---|---|---|
+| sold | AT 9210, DE "Restbuchwerte …" | AT 9060, DE "Veräußerung oder Entnahme …"; moved there from the ordinary income |
+| taken for private use | same | its current value, added to the income |
+| scrapped | same | – |
+| destroyed or stolen | AT 9130 (extraordinary depreciation), DE same | – |
+
+A sale has to be recorded as invoice or cash income as well. If the income of
+the year is lower than the price, the summary warns and moves nothing. The
+proceeds count in the year they were paid (`proceeds_on`). For Austrian cars
+above the limit only the recognized share of the proceeds counts. Declining
+balance goes to AT 9134 as long as it is calculated by the rate, and to 9130
+after the switch to linear.
+
 Receipt lines of the category `depreciation`, and of `low_value_assets` above
 the limit, that no asset uses still count in full; the summary, the year-end
 report and the expense name them. The summary and the VAT return also count the
@@ -155,8 +176,7 @@ the fixed cost, else by the day they were entered).
 
 Not modelled: DE pool for EUR 250–1,000 (Sammelposten), AT exclusions from
 declining balance for buildings, most intangible assets and fossil energy (the
-user chooses), proceeds of a sale (income, enter it
-separately), the booking export of depreciation.
+user chooses), VAT on assets taken for private use, the booking export of depreciation.
 
 ## Income
 

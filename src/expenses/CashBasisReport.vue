@@ -36,6 +36,10 @@
 					</li>
 				</ul>
 			</NcNoteCard>
+			<NcNoteCard v-for="w in report.assetWarnings ?? []" :key="w.asset + w.reason" type="warning">
+				{{ assetWarning(w) }}
+				<a href="#/assets" class="cash-basis__link">{{ t('faktura', 'Open the asset register') }}</a>
+			</NcNoteCard>
 			<p v-if="report.vatMethod === 'gross'" class="muted">
 				{{ t('faktura', 'Gross method: received VAT counts as income and paid input tax as expense. VAT payments to and refunds from the tax office are not recorded yet and have to be added.') }}
 			</p>
@@ -69,7 +73,7 @@
 								{{ report.income.count }}
 							</td>
 							<td class="num">
-								{{ money(report.income.taxFreeField ? report.income.net - report.income.taxFree : report.income.net) }}
+								{{ money(report.income.net - report.income.assets - (report.income.taxFreeField ? report.income.taxFree : 0)) }}
 							</td>
 						</tr>
 						<tr v-if="report.income.taxFreeField && report.income.taxFree !== 0">
@@ -78,6 +82,16 @@
 							<td />
 							<td class="num">
 								{{ money(report.income.taxFree) }}
+							</td>
+						</tr>
+						<tr v-if="report.income.assets !== 0">
+							<td>{{ t('faktura', 'Fixed assets sold or taken for private use') }}</td>
+							<td>{{ report.income.assetsField }}</td>
+							<td class="num">
+								{{ report.assetProceeds.length }}
+							</td>
+							<td class="num">
+								{{ money(report.income.assets) }}
 							</td>
 						</tr>
 						<tr v-if="report.vatMethod === 'gross'">
@@ -163,6 +177,9 @@
 					{{ t('faktura', 'Booked expenses with a licence plate and all other vehicle costs, without deductible input tax and private share. Depreciation is not included.') }}
 				</p>
 			</template>
+			<p v-for="p in (report.assetProceeds ?? []).filter((p) => p.counted < p.amount)" :key="p.name" class="muted">
+				{{ t('faktura', '{name}: only {counted} of the {amount} count, in the same proportion as its cost.', { name: p.name, counted: money(p.counted), amount: money(p.amount) }) }}
+			</p>
 			<p v-for="nd in report.nonDeductible ?? []" :key="nd.category" class="muted">
 				{{ nd.percent === 0 ? t('faktura', '{category}: {amount} do not count as expense ({law}). They may belong into another part of the tax return.', { category: nd.label, law: nd.law, amount: money(nd.amount) }) : t('faktura', '{category}: only {percent} % of {full} count as expense ({law}); {amount} are not deductible. The input tax stays deductible.', { category: nd.label, percent: nd.percent, full: money(nd.full), law: nd.law, amount: money(nd.amount) }) }}
 			</p>
@@ -198,6 +215,15 @@ const error = ref('')
 /** @param {number} cents amount */
 function money(cents) {
 	return formatMoney(cents, report.value?.currency ?? 'EUR')
+}
+
+/** @param {{reason: string, asset: string}} w something missing for an asset that left */
+function assetWarning(w) {
+	return {
+		kind: t('faktura', '{name}: please enter whether it was sold, taken for private use, scrapped or destroyed. The line of the tax form depends on it.', { name: w.asset }),
+		proceeds: t('faktura', '{name}: the sale price or the current value is missing.', { name: w.asset }),
+		income: t('faktura', '{name}: the sale price is higher than the income of the year. Probably the invoice or the cash income for the sale is missing.', { name: w.asset }),
+	}[w.reason]
 }
 
 let requestId = 0
@@ -255,6 +281,7 @@ onMounted(load)
 	list-style: disc;
 }
 
+.cash-basis__link,
 .cash-basis__list a {
 	text-decoration: underline;
 }

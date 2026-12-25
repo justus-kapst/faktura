@@ -197,6 +197,16 @@ final class AtCountryModule extends AbstractCountryModule {
 		];
 	}
 
+	/** Guide E 2 to the Beilage E 1a, notes 20, 29 and 40 */
+	public function getAssetFormFields(): array {
+		return [
+			'declining' => '9134 Degressive Absetzung für Abnutzung (§ 7 Abs. 1a)',
+			'bookValue' => '9210 Buchwert abgegangener Anlagen',
+			'proceeds' => '9060 Anlagenerträge, Entnahmewerte von Anlagevermögen',
+			'destroyedIsDepreciation' => true,
+		];
+	}
+
 	/**
 	 * Low-value assets up to EUR 1,000 (§ 13 EStG, since 2023), half-year rule
 	 * (§ 7 Abs. 2 EStG), declining balance up to 30 % for assets acquired

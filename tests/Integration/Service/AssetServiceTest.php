@@ -15,6 +15,7 @@ use OCA\Faktura\Service\AnnualReportService;
 use OCA\Faktura\Service\AssetService;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\CashBasisService;
+use OCA\Faktura\Service\CashBookService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\VatReturnService;
@@ -89,7 +90,7 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame(36400, $report['vat']['inputTax']);
 
 		$register = $this->assets->register(self::USER, $this->companyId, 2027);
-		self::assertSame(['cost' => 180000, 'opening' => 150000, 'amount' => 60000, 'deductible' => 60000, 'closing' => 90000], $register['totals']);
+		self::assertSame(['cost' => 180000, 'opening' => 150000, 'additions' => 0, 'amount' => 60000, 'deductible' => 60000, 'disposals' => 0, 'closing' => 90000], $register['totals']);
 		self::assertSame(100000, $register['rules']['lowValueLimit']);
 		self::assertNull(Server::get(AuditLogService::class)->verify($this->companyId));
 	}
@@ -158,7 +159,8 @@ final class AssetServiceTest extends TestCase {
 
 		$this->assets->update(self::USER, $this->companyId, $car['id'], ['name' => 'E-Auto', 'acquiredOn' => '2026-03-01', 'cost' => '40000', 'usefulLifeYears' => 8, 'method' => 'linear', 'privatePercent' => '30', 'disposedOn' => '2027-06-30']);
 		$register = $this->assets->register(self::USER, $this->companyId, 2027);
-		self::assertSame(3500000, $register['assets'][0]['amount']);
+		// Half a year, then the book value
+		self::assertSame([250000, 175000, 3250000], [$register['assets'][0]['amount'], $register['assets'][0]['deductible'], $register['assets'][0]['disposals']]);
 		$this->assets->delete(self::USER, $this->companyId, $car['id']);
 		self::assertSame([], $this->assets->register(self::USER, $this->companyId, 2027)['assets']);
 	}
@@ -331,6 +333,80 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame(3333333, $this->assets->create(self::USER, $this->companyId, $electric)['recognizedCost']);
 		self::assertSame(['method'], array_keys($this->refused(['used' => true, 'firstRegisteredOn' => '2020-01-01'] + $electric)));
 		self::assertSame(['method'], array_keys($this->refused(['name' => 'Fräse', 'assetType' => 'other', 'used' => true] + $electric)));
+	}
+
+	/** Cash income without VAT */
+	private function income(string $amount, string $date): void {
+		$book = Server::get(CashBookService::class);
+		$book->start(self::USER, $this->companyId, ['startDate' => $date, 'openingBalance' => '0']);
+		$book->add(self::USER, $this->companyId, ['type' => 'income', 'amount' => $amount, 'vatRate' => '0', 'date' => $date, 'text' => 'Verkauf']);
+	}
+
+	/** @return array<string, int> amounts of the year by form field, from the single entries */
+	private function fields(int $year): array {
+		$report = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year);
+		$out = [];
+		foreach ($report['entries'] as $e) {
+			$key = substr($e['field'], 0, 4);
+			$out[$key] = ($out[$key] ?? 0) + $e['amount'];
+		}
+		ksort($out);
+		return $out;
+	}
+
+	public function testDisposalsAndDecliningBalanceGoIntoTheirFormFields(): void {
+		$base = ['acquiredOn' => '2025-02-01', 'usefulLifeYears' => 5];
+		$this->assets->create(self::USER, $this->companyId, $base + ['name' => 'Fräse', 'cost' => '10000', 'method' => 'declining', 'decliningRate' => '30']);
+		$sold = ['name' => 'Säge', 'cost' => '5000', 'disposedOn' => '2026-03-01', 'disposalKind' => 'sold', 'privatePercent' => '20'] + $base;
+		$id = $this->assets->create(self::USER, $this->companyId, $sold)['id'];
+		$this->assets->create(self::USER, $this->companyId, $base + ['name' => 'Rad', 'cost' => '1500', 'disposedOn' => '2026-03-01', 'disposalKind' => 'destroyed']);
+		$cashBasis = Server::get(CashBasisService::class);
+		self::assertSame([['reason' => 'proceeds', 'asset' => 'Säge']], $cashBasis->year(self::USER, $this->companyId, 2026)['assetWarnings']);
+
+		// Sold for more than the income of the year: the sale itself is missing
+		$sold['proceeds'] = '3500';
+		$this->assets->update(self::USER, $this->companyId, $id, $sold);
+		self::assertSame([['reason' => 'income', 'asset' => 'Säge']], $cashBasis->year(self::USER, $this->companyId, 2026)['assetWarnings']);
+
+		$this->income('4000', '2026-03-01');
+		$report = $cashBasis->year(self::USER, $this->companyId, 2026);
+		self::assertSame([], $report['assetWarnings']);
+		self::assertSame([
+			9040 => 50000,
+			9060 => 350000,
+			// Säge: half a year, 80 % business; Rad: half a year and the rest, it was destroyed
+			9130 => 40000 + 15000 + 105000,
+			9134 => 210000,
+			// The book value counts in full
+			9210 => 350000,
+		], $this->fields(2026));
+		self::assertSame(400000 - 160000 - 210000 - 350000, $report['profit']);
+
+		$form = array_column(Server::get(AnnualReportService::class)->viewModel(self::USER, $this->companyId, 2026)['form'], 'amount', 'field');
+		self::assertSame('500,00 €', $form['9040 Erlöse (Waren- und Leistungserlöse)']);
+		self::assertSame('3.500,00 €', $form['9060 Anlagenerträge, Entnahmewerte von Anlagevermögen']);
+
+		// Paid only in the next year: the proceeds count there
+		$this->assets->update(self::USER, $this->companyId, $id, ['proceedsOn' => '2027-01-10'] + $sold);
+		self::assertSame(400000, $this->fields(2026)[9040]);
+	}
+
+	public function testAssetTakenForPrivateUseAddsItsValue(): void {
+		$this->assets->create(self::USER, $this->companyId, [
+			'name' => 'Kombi', 'assetType' => 'car', 'acquiredOn' => '2026-02-01', 'cost' => '80000', 'usefulLifeYears' => 8,
+			'disposedOn' => '2027-02-01', 'disposalKind' => 'withdrawn', 'proceeds' => '60000',
+		]);
+		$report = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2027);
+		// Half of the cost counted, so half of the value does
+		self::assertSame([3000000, 3000000], [$report['income']['assets'], $report['income']['net']]);
+		self::assertSame(3000000 - 250000 - 3250000, $report['profit']);
+	}
+
+	public function testAdditionsAndDisposalsOfTheYear(): void {
+		$this->assets->create(self::USER, $this->companyId, ['name' => 'Server', 'acquiredOn' => '2026-02-01', 'cost' => '3000', 'usefulLifeYears' => 3, 'disposedOn' => '2027-11-01', 'disposalKind' => 'scrapped']);
+		$row = static fn (array $register): array => array_intersect_key($register['totals'], array_flip(['opening', 'additions', 'amount', 'disposals', 'closing']));
+		self::assertSame(['opening' => 0, 'additions' => 300000, 'amount' => 100000, 'disposals' => 0, 'closing' => 200000], $row($this->assets->register(self::USER, $this->companyId, 2026)));
+		self::assertSame(['opening' => 200000, 'additions' => 0, 'amount' => 100000, 'disposals' => 100000, 'closing' => 0], $row($this->assets->register(self::USER, $this->companyId, 2027)));
 	}
 
 	public function testGermanyHasNoCarLimits(): void {

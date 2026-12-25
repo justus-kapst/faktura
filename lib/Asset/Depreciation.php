@@ -21,8 +21,10 @@ use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
  *   same rule); switches to linear for the rest of the useful life as soon as
  *   that gives more (allowed in AT and DE)
  *
- * When the asset is sold or scrapped, the remaining book value at the start
- * of that year is written off in that year.
+ * When the asset is sold or scrapped, the year still has its depreciation (AT:
+ * half of it when used up to six months in that year, DE: by months, the month
+ * of the disposal included). What is left of the book value then is the
+ * "residual"; it is written off in that year as well.
  */
 final class Depreciation {
 	public const IMMEDIATE = 'immediate';
@@ -35,8 +37,9 @@ final class Depreciation {
 	 * @param string $inService date put into service, YYYY-MM-DD
 	 * @param float $decliningPercent rate for the declining method
 	 * @param ?string $disposedOn date sold or scrapped
-	 * @return list<array{year: int, opening: int, amount: int, closing: int, kind: string}>
-	 *                                                                                       kind: first, regular, switch (first year linear after declining), last, disposal
+	 * @return list<array{year: int, opening: int, amount: int, residual: int, closing: int, kind: string, declining: bool}>
+	 *                                                                                                                       amount: all that is written off, the residual included; declining: by declining balance in that year;
+	 *                                                                                                                       kind: first, regular, switch (first year linear after declining), last, disposal
 	 */
 	public static function schedule(int $cost, string $inService, int $usefulLifeYears, string $method, DepreciationRules $rules, float $decliningPercent = 0.0, ?string $disposedOn = null): array {
 		if ($cost < 0 || !in_array($method, self::METHODS, true)) {
@@ -48,7 +51,7 @@ final class Depreciation {
 			return [];
 		}
 		if ($method === self::IMMEDIATE) {
-			return [['year' => $startYear, 'opening' => $cost, 'amount' => $cost, 'closing' => 0, 'kind' => 'first']];
+			return [['year' => $startYear, 'opening' => $cost, 'amount' => $cost, 'residual' => 0, 'closing' => 0, 'kind' => 'first', 'declining' => false]];
 		}
 		if ($usefulLifeYears < 1) {
 			throw new InvalidArgumentException('Useful life must be at least one year');
@@ -61,13 +64,14 @@ final class Depreciation {
 		$used = 0;
 		$linearMode = $method === self::LINEAR;
 		for ($year = $startYear; $book > 0; $year++) {
-			if ($disposalYear !== null && $year >= $disposalYear) {
-				$rows[] = ['year' => $year, 'opening' => $book, 'amount' => $book, 'closing' => 0, 'kind' => 'disposal'];
-				break;
-			}
 			$months = $year === $startYear ? $firstMonths : 12;
+			$disposal = $disposalYear !== null && $year >= $disposalYear;
+			if ($disposal) {
+				$months = self::lastYearMonths($year === $startYear ? (int)substr($inService, 5, 2) : 1, (int)substr((string)$disposedOn, 5, 2), $rules);
+			}
 			$remaining = max($totalMonths - $used, 0);
 			$kind = $year === $startYear ? 'first' : 'regular';
+			$byRate = false;
 			if ($linearMode) {
 				$amount = $method === self::LINEAR
 					? self::part($cost, $months, $totalMonths)
@@ -82,6 +86,7 @@ final class Depreciation {
 					$amount = $linear;
 				} else {
 					$amount = $declining;
+					$byRate = true;
 				}
 			}
 			// The last year takes the rest; never below zero
@@ -89,7 +94,11 @@ final class Depreciation {
 				$amount = $book;
 				$kind = $year === $startYear ? 'first' : 'last';
 			}
-			$rows[] = ['year' => $year, 'opening' => $book, 'amount' => $amount, 'closing' => $book - $amount, 'kind' => $kind];
+			if ($disposal) {
+				$rows[] = ['year' => $year, 'opening' => $book, 'amount' => $book, 'residual' => $book - $amount, 'closing' => 0, 'kind' => 'disposal', 'declining' => $byRate];
+				break;
+			}
+			$rows[] = ['year' => $year, 'opening' => $book, 'amount' => $amount, 'residual' => 0, 'closing' => $book - $amount, 'kind' => $kind, 'declining' => $byRate];
 			$book -= $amount;
 			$used += $months;
 			if ($year > $startYear + $usefulLifeYears + 1) {
@@ -99,14 +108,19 @@ final class Depreciation {
 		return $rows;
 	}
 
-	/** Depreciation in one year (0 outside the schedule). */
-	public static function amountIn(array $schedule, int $year): int {
+	/**
+	 * One year: its regular depreciation, and the rest written off because the
+	 * asset left (both 0 outside the schedule).
+	 *
+	 * @return array{planned: int, residual: int, declining: bool}
+	 */
+	public static function in(array $schedule, int $year): array {
 		foreach ($schedule as $row) {
 			if ($row['year'] === $year) {
-				return $row['amount'];
+				return ['planned' => $row['amount'] - $row['residual'], 'residual' => $row['residual'], 'declining' => $row['declining']];
 			}
 		}
-		return 0;
+		return ['planned' => 0, 'residual' => 0, 'declining' => false];
 	}
 
 	/** Book value at the end of a year. */
@@ -127,6 +141,15 @@ final class Depreciation {
 			return $month <= 6 ? 12 : 6;
 		}
 		return 13 - $month;
+	}
+
+	/** Months counted in the year of the disposal, from the first month of use in that year. */
+	private static function lastYearMonths(int $fromMonth, int $toMonth, DepreciationRules $rules): int {
+		$months = max($toMonth - $fromMonth + 1, 1);
+		if ($rules->firstYear === DepreciationRules::FIRST_YEAR_HALF) {
+			return $months > 6 ? 12 : 6;
+		}
+		return $months;
 	}
 
 	private static function part(int $amount, int $months, int $ofMonths): int {

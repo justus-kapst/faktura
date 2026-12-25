@@ -11,6 +11,7 @@ use DateTimeImmutable;
 use OCA\Faktura\Asset\CarRules;
 use OCA\Faktura\Asset\Depreciation;
 use OCA\Faktura\Asset\DepreciationRules;
+use OCA\Faktura\Asset\Disposal;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\Asset;
 use OCA\Faktura\Db\AssetMapper;
@@ -58,14 +59,14 @@ class AssetService {
 	 * The register for a year: every asset with its depreciation in that
 	 * year and book values, plus the rules of the company's country.
 	 *
-	 * @return array{year: int, rules: array<string, mixed>, assets: list<array<string, mixed>>, totals: array{cost: int, opening: int, amount: int, deductible: int, closing: int}}
+	 * @return array{year: int, rules: array<string, mixed>, assets: list<array<string, mixed>>, totals: array{cost: int, opening: int, additions: int, amount: int, deductible: int, disposals: int, closing: int}}
 	 */
 	public function register(string $userId, int $companyId, ?int $year = null): array {
 		$this->access->requireMember($userId, $companyId);
 		$year ??= $this->currentYear();
 		$rules = $this->rules($companyId);
 		$out = [];
-		$totals = ['cost' => 0, 'opening' => 0, 'amount' => 0, 'deductible' => 0, 'closing' => 0];
+		$totals = ['cost' => 0, 'opening' => 0, 'additions' => 0, 'amount' => 0, 'deductible' => 0, 'disposals' => 0, 'closing' => 0];
 		foreach ($this->assets->findByCompany($companyId) as $asset) {
 			// Not yet in service, or sold/scrapped before the year: not in this year's register
 			$disposed = $asset->getDisposedOn();
@@ -74,12 +75,10 @@ class AssetService {
 			}
 			$view = $this->view($asset, $rules, $year);
 			$out[] = $view;
-			if ($view['opening'] > 0 || $view['amount'] > 0) {
-				$totals['cost'] += $asset->getCost();
-				$totals['opening'] += $view['opening'];
-				$totals['amount'] += $view['amount'];
-				$totals['deductible'] += $view['deductible'];
-				$totals['closing'] += $view['closing'];
+			if ($view['opening'] > 0 || $view['additions'] > 0) {
+				foreach (array_keys($totals) as $key) {
+					$totals[$key] += $view[$key];
+				}
 			}
 		}
 		return ['year' => $year, 'rules' => self::rulesView($rules), 'assets' => $out, 'totals' => $totals];
@@ -91,19 +90,43 @@ class AssetService {
 	 * "unregistered" are receipts paid in the year that should be an asset but
 	 * are not in the register, so they count in full.
 	 *
-	 * @return array{entries: list<array{asset: Asset, amount: int}>, linkedLines: list<int>, unregistered: list<array<string, mixed>>}
+	 * Proceeds are the sale prices of the year, and the values of assets taken
+	 * for private use; "counted" is lower for cars above the limit. Warnings
+	 * name assets with something missing: kind (how it left) or proceeds.
+	 *
+	 * @return array{entries: list<array{category: string, date: string, reference: string, amount: int}>, proceeds: list<array{name: string, kind: string, date: string, amount: int, counted: int}>, warnings: list<array{reason: string, asset: string}>, linkedLines: list<int>, unregistered: list<array<string, mixed>>}
 	 */
 	public function forCashBasis(int $companyId, int $year): array {
 		$rules = $this->rules($companyId);
-		$entries = [];
+		$fields = $this->countries->get($this->companies->find($companyId)->getCountryCode())->getAssetFormFields();
+		$entries = $proceeds = $warnings = [];
 		foreach ($this->assets->findByCompany($companyId) as $asset) {
-			$amount = $this->deductibleIn($asset, $rules, $year);
-			if ($amount !== 0) {
-				$entries[] = ['asset' => $asset, 'amount' => $amount];
+			$parts = $this->deductibleIn($asset, $rules, $year);
+			if ($parts['planned'] !== 0) {
+				$entries[] = ['category' => $parts['declining'] && $fields['declining'] !== null ? 'depreciation_declining' : $asset->getCategory(),
+					'date' => sprintf('%04d-12-31', $year), 'reference' => 'AfA ' . $asset->getName(), 'amount' => $parts['planned']];
+			}
+			$kind = $asset->getDisposalKind();
+			if ($parts['residual'] !== 0) {
+				$entries[] = ['category' => $kind === Disposal::DESTROYED && $fields['destroyedIsDepreciation'] ? 'depreciation' : 'asset_book_value',
+					'date' => (string)$asset->getDisposedOn(), 'reference' => 'Restbuchwert ' . $asset->getName(), 'amount' => $parts['residual']];
+			}
+			$left = $asset->getDisposedOn();
+			if ($left === null) {
+				continue;
+			}
+			if ((int)substr($left, 0, 4) === $year && ($kind === null || (Disposal::hasProceeds($kind) && $asset->getProceeds() === null))) {
+				$warnings[] = ['reason' => $kind === null ? 'kind' : 'proceeds', 'asset' => $asset->getName()];
+			}
+			$date = $asset->getProceedsOn() ?? $left;
+			if ((int)substr($date, 0, 4) === $year && Disposal::hasProceeds($kind) && ($asset->getProceeds() ?? 0) > 0) {
+				$proceeds[] = ['name' => $asset->getName(), 'kind' => (string)$kind, 'date' => $date, 'amount' => (int)$asset->getProceeds(), 'counted' => self::countedProceeds($asset)];
 			}
 		}
 		return [
 			'entries' => $entries,
+			'proceeds' => $proceeds,
+			'warnings' => $warnings,
 			'linkedLines' => $this->assets->linkedLineIds($companyId),
 			'unregistered' => array_values(array_filter(
 				$this->openCandidates($companyId),
@@ -281,7 +304,7 @@ class AssetService {
 		$a->setName((string)$v->string('name', true, 255));
 		$category = $v->oneOf('category', self::ASSET_CATEGORIES, 'depreciation');
 		$a->setCategory((string)$category);
-		foreach (['acquiredOn' => true, 'inServiceOn' => false, 'disposedOn' => false, 'firstRegisteredOn' => false] as $field => $required) {
+		foreach (['acquiredOn' => true, 'inServiceOn' => false, 'disposedOn' => false, 'firstRegisteredOn' => false, 'proceedsOn' => false] as $field => $required) {
 			$value = $v->string($field, $required, 10);
 			if ($value !== null && $value !== '' && !self::isDate($value)) {
 				$v->addError($field, 'Invalid date');
@@ -299,6 +322,13 @@ class AssetService {
 		if ($a->getDisposedOn() !== null && $a->getDisposedOn() < $a->getInServiceOn()) {
 			$v->addError('disposedOn', 'Before it was put into service');
 		}
+		$kind = $a->getDisposedOn() === null ? null : $v->oneOf('disposalKind', Disposal::KINDS);
+		$a->setDisposalKind($kind);
+		$price = $v->string('proceeds', false, 20);
+		$price = $price === null || $price === '' ? null : $v->cents('proceeds');
+		$a->setProceeds(Disposal::hasProceeds($kind) ? $price : null);
+		// Taken for private use: no money, it counts on that day
+		$a->setProceedsOn($kind === Disposal::SOLD ? $values['proceedsOn'] ?? null : null);
 
 		$a->setCost($v->cents('cost', 1));
 		$method = (string)$v->oneOf('method', Depreciation::METHODS, Depreciation::LINEAR);
@@ -416,17 +446,33 @@ class AssetService {
 			&& $a->getCost() < 2 * ($this->rules($a->getCompanyId())->cars?->maxCost ?? 0);
 	}
 
-	/** Depreciation of a year that counts as an expense: the part recognized for tax, without the private share. */
-	private function deductibleIn(Asset $a, DepreciationRules $rules, int $year): int {
+	/**
+	 * What of a year counts as an expense: only the part of the cost recognized
+	 * for tax. The private share reduces the depreciation, but not the book
+	 * value left at the end, just as the proceeds of a sale count in full.
+	 *
+	 * @return array{planned: int, residual: int, declining: bool}
+	 */
+	private function deductibleIn(Asset $a, DepreciationRules $rules, int $year): array {
 		$schedule = $this->schedule($a, $rules, $a->getRecognizedCost() ?? $a->getCost());
-		return ExpenseCalculator::businessShare(Depreciation::amountIn($schedule, $year), $a->getPrivatePercentE6());
+		$parts = Depreciation::in($schedule, $year);
+		$parts['planned'] = ExpenseCalculator::businessShare($parts['planned'], $a->getPrivatePercentE6());
+		return $parts;
+	}
+
+	/** Proceeds of a car above the limit count in the same proportion as its cost. */
+	private static function countedProceeds(Asset $a): int {
+		$proceeds = $a->getProceeds() ?? 0;
+		$recognized = $a->getRecognizedCost();
+		return $recognized === null || $a->getCost() === 0 ? $proceeds : (int)round($proceeds * $recognized / $a->getCost());
 	}
 
 	/** @return array<int, int> deductible depreciation of the years that are over */
 	private function pastYears(Asset $a, DepreciationRules $rules): array {
 		$out = [];
 		for ($year = (int)substr($a->getInServiceOn(), 0, 4); $year < $this->currentYear(); $year++) {
-			$out[$year] = $this->deductibleIn($a, $rules, $year);
+			$parts = $this->deductibleIn($a, $rules, $year);
+			$out[$year] = $parts['planned'] + $parts['residual'];
 		}
 		return $out;
 	}
@@ -467,13 +513,8 @@ class AssetService {
 	/** @return array<string, mixed> */
 	private function view(Asset $a, DepreciationRules $rules, int $year): array {
 		$schedule = $this->schedule($a, $rules);
-		$amount = Depreciation::amountIn($schedule, $year);
+		$parts = Depreciation::in($schedule, $year);
 		$start = (int)substr($a->getInServiceOn(), 0, 4);
-		$opening = match (true) {
-			$start > $year => 0,
-			$start === $year => $a->getCost(),
-			default => Depreciation::bookValueAt($a->getCost(), $schedule, $year - 1),
-		};
 		return [
 			'id' => (int)$a->getId(),
 			'name' => $a->getName(),
@@ -488,15 +529,21 @@ class AssetService {
 			'expenseId' => $a->getExpenseId(),
 			'expenseLineId' => $a->getExpenseLineId(),
 			'disposedOn' => $a->getDisposedOn(),
+			'disposalKind' => $a->getDisposalKind(),
+			'proceeds' => $a->getProceeds(),
+			'proceedsOn' => $a->getProceedsOn(),
 			'assetType' => $a->getAssetType(),
 			'used' => $a->getUsed() === 1,
 			'firstRegisteredOn' => $a->getFirstRegisteredOn(),
 			'newPrice' => $a->getNewPrice(),
 			'recognizedCost' => $a->getRecognizedCost() ?? $a->getCost(),
 			'note' => $a->getNote(),
-			'opening' => $opening,
-			'amount' => $amount,
-			'deductible' => $this->deductibleIn($a, $rules, $year),
+			// Opening + additions - amount - disposals = closing
+			'opening' => $start >= $year ? 0 : Depreciation::bookValueAt($a->getCost(), $schedule, $year - 1),
+			'additions' => $start === $year ? $a->getCost() : 0,
+			'amount' => $parts['planned'],
+			'disposals' => $parts['residual'],
+			'deductible' => $this->deductibleIn($a, $rules, $year)['planned'],
 			'closing' => $start > $year ? 0 : Depreciation::bookValueAt($a->getCost(), $schedule, $year),
 			'lastYear' => $schedule === [] ? null : end($schedule)['year'],
 		];
@@ -523,6 +570,7 @@ class AssetService {
 			'in_service_on' => $a->getInServiceOn(), 'cost' => $a->getCost(), 'useful_life_years' => $a->getUsefulLifeYears(),
 			'method' => $a->getMethod(), 'declining_rate_e6' => $a->getDecliningRateE6(), 'private_percent_e6' => $a->getPrivatePercentE6(),
 			'expense_line_id' => $a->getExpenseLineId(), 'disposed_on' => $a->getDisposedOn(),
+			'disposal_kind' => $a->getDisposalKind(), 'proceeds' => $a->getProceeds(), 'proceeds_on' => $a->getProceedsOn(),
 			'asset_type' => $a->getAssetType(), 'used' => $a->getUsed(), 'first_registered_on' => $a->getFirstRegisteredOn(),
 			'new_price' => $a->getNewPrice(), 'recognized_cost' => $a->getRecognizedCost(),
 		];

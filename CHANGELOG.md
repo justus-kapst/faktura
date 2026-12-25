@@ -9,16 +9,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 **Please note when updating**
 - **VAT return, down payments:** some down payments without VAT now count in another month: in Germany for supplies and services to businesses in other EU countries, for exports, and for services to businesses outside the EU, in Austria for supplies to other EU countries and exports. For the services outside the EU and for both cases in Austria, please choose the month in the VAT return; until then they are in no return. If you have issued such down payment invoices, compare the VAT returns with what you filed.
 - **Austria, cars in the asset register:** cars entered so far keep their depreciation, because Faktura does not know which assets are cars. Please open them and choose the kind of asset, so that the limits for cars apply.
+- **Assets sold or scrapped:** their book value is no longer depreciation but has a line of its own, and it counts in full even if the asset was used privately in part. Summaries of years with such an asset can therefore change. Please open these assets and enter how they left the business and the sale price.
 
 ### Added
 - Cash-basis summary, year-end report and expenses: purchases of the category "Depreciation" that are not in the asset register are named, because they count in full at once. One click takes them over into the register.
 - Cash-basis summary, year-end report and VAT return show how many expense drafts of the period are not booked yet and therefore missing.
 - Asset register, Austria: cars have a useful life of at least 8 years, at most EUR 40,000 of the cost count, and declining balance is refused for cars with CO₂ emissions and for used assets. For used cars the first registration and, up to five years, the original new price are taken into account.
 - Asset register: before a change alters the depreciation of past years, Faktura shows the years with the old and new amounts and asks.
+- Asset register: enter whether an asset was sold, taken for private use, scrapped or destroyed, and the sale price. The book value and the proceeds then appear in the right fields of the tax form (Austria: KZ 9210 and 9060, Germany: "Restbuchwerte der ausgeschiedenen Anlagegüter" and "Veräußerung oder Entnahme von Anlagevermögen"). In its last year an asset still has its regular depreciation. Faktura warns if something is missing.
+- Asset register: columns for additions and disposals of the year.
 - Company data, reminder settings and invoice design: Faktura asks before unsaved input is lost, as in the other forms.
 - VAT return: down payments are listed that are reported later with their final invoice. Where no official source names the month (Austria: supplies to other EU countries, KZ 017, and exports, KZ 011; Germany: services to businesses outside the EU, field 45), Faktura warns and lets you choose the month.
 
 ### Fixed
+- Austria: declining-balance depreciation is reported in KZ 9134 instead of KZ 9130.
+- Asset register: assets bought during the year showed their cost as book value on 1 January.
+- Asset register and fixed costs: on a laptop screen the last columns were cut off.
 - VAT return, Germany: down payments for supplies (field 41) and services (field 21) to businesses in other EU countries are reported in full with the final invoice, as the guide to the UStVA 2026 asks for. Before, they were reported with the down payment invoice, which was too early. The same now applies to exports (field 43), which counted when paid.
 - RZL export: a cash discount comes before the payment and has the special code 99, as RZL needs it to clear the invoice. Before, the invoice stayed open in RZL.
 - RZL export: credit notes and their refunds have an open item number of their own (16 digits, starting with 9). Before, the credit note RK-2026-0001 had the same number as the invoice RE-2026-0001. If a credit note was exported before the update and is refunded afterwards, the tax advisor has to match the two by hand.

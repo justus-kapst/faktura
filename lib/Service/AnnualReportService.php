@@ -9,6 +9,7 @@ namespace OCA\Faktura\Service;
 
 use DateTimeImmutable;
 use OCA\Faktura\Asset\Depreciation;
+use OCA\Faktura\Asset\Disposal;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\EInvoice\Formatter;
 use OCA\Faktura\EInvoice\InvoicePdfRenderer;
@@ -60,9 +61,12 @@ class AnnualReportService {
 		$gross = $report['vatMethod'] === 'gross';
 
 		$separate = $report['income']['taxFreeField'] !== '' && $report['income']['taxFree'] !== 0;
-		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net'] - ($separate ? $report['income']['taxFree'] : 0)), 'kind' => 'income']];
+		$form = [['field' => $report['income']['field'], 'amount' => $money($report['income']['net'] - $report['income']['assets'] - ($separate ? $report['income']['taxFree'] : 0)), 'kind' => 'income']];
 		if ($separate) {
 			$form[] = ['field' => $report['income']['taxFreeField'], 'amount' => $money($report['income']['taxFree']), 'kind' => 'income'];
+		}
+		if ($report['income']['assets'] !== 0) {
+			$form[] = ['field' => $report['income']['assetsField'], 'amount' => $money($report['income']['assets']), 'kind' => 'income'];
 		}
 		if ($gross) {
 			$form[] = ['field' => $report['vat']['incomeField'], 'amount' => $money($report['vat']['received']), 'kind' => 'income'];
@@ -90,19 +94,26 @@ class AnnualReportService {
 		foreach ($register['assets'] as $a) {
 			$assets[] = [
 				'name' => $a['name'],
-				'inServiceOn' => $date($a['inServiceOn']),
-				'method' => match ($a['method']) {
+				'method' => 'ab ' . $date($a['inServiceOn']) . ', ' . match ($a['method']) {
 					Depreciation::IMMEDIATE => 'GWG sofort',
 					Depreciation::DECLINING => 'degressiv ' . $f->percent($a['decliningRate']) . ', ' . $a['usefulLifeYears'] . ' J.',
 					default => 'linear, ' . $a['usefulLifeYears'] . ' J.',
 				},
 				'note' => implode(', ', array_filter([
-					$a['disposedOn'] !== null ? 'ausgeschieden ' . $date($a['disposedOn']) : '',
+					$a['disposedOn'] !== null ? match ($a['disposalKind']) {
+						Disposal::SOLD => 'verkauft ',
+						Disposal::WITHDRAWN => 'entnommen ',
+						Disposal::SCRAPPED => 'entsorgt ',
+						Disposal::DESTROYED => 'zerstört oder gestohlen ',
+						default => 'ausgeschieden ',
+					} . $date($a['disposedOn']) . ($a['proceeds'] !== null ? ' um ' . $money($a['proceeds']) : '') : '',
 					$a['recognizedCost'] < $a['cost'] ? 'steuerlich anerkannt ' . $money($a['recognizedCost']) : '',
 					(float)$a['privatePercent'] > 0 ? $f->percent($a['privatePercent']) . ' privat' : '',
 				])),
 				'cost' => $money($a['cost']),
 				'opening' => $money($a['opening']),
+				'additions' => $money($a['additions']),
+				'disposals' => $money($a['disposals']),
 				'amount' => $money($a['amount']),
 				'deductible' => $money($a['deductible']),
 				'closing' => $money($a['closing']),
@@ -121,6 +132,19 @@ class AnnualReportService {
 				$report['drafts']['count'] === 1 ? '%d Ausgabe dieses Jahres ist noch ein Entwurf und zählt nicht mit (%s).' : '%d Ausgaben dieses Jahres sind noch Entwürfe und zählen nicht mit (zusammen %s).',
 				$report['drafts']['count'], $money($report['drafts']['gross']),
 			);
+		}
+
+		foreach ($report['assetWarnings'] as $w) {
+			$missing[] = $w['asset'] . ': ' . match ($w['reason']) {
+				'kind' => 'Im Anlagenverzeichnis fehlt, ob das Anlagegut verkauft, entnommen, entsorgt oder zerstört wurde. Davon hängt das Formularfeld ab.',
+				'proceeds' => 'Der Verkaufserlös oder Entnahmewert fehlt im Anlagenverzeichnis.',
+				default => 'Der Verkaufserlös ist höher als die erfassten Einnahmen des Jahres. Wahrscheinlich fehlt die Rechnung oder die Bareinnahme für den Verkauf.',
+			};
+		}
+		foreach ($report['assetProceeds'] as $p) {
+			if ($p['counted'] < $p['amount']) {
+				$missing[] = sprintf('%s: Vom Erlös von %s zählen nur %s, im selben Verhältnis wie bei den Anschaffungskosten.', $p['name'], $money($p['amount']), $money($p['counted']));
+			}
 		}
 
 		return [
