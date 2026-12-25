@@ -140,7 +140,7 @@ class SmallBusinessMonitor {
 			$this->audit->lock($companyId);
 			$company = $this->companies->find($companyId);
 			$document = $this->documents->findInCompany($companyId, $documentId);
-			$found = $company->getSmallBusiness() && $document->getType() === 'invoice' ? $this->find($company, $document) : null;
+			$found = $document->getSmallBusiness() && $document->getType() === 'invoice' ? $this->find($company, $document) : null;
 			if ($found === null) {
 				return ['year' => null, 'reason' => null];
 			}
@@ -163,8 +163,8 @@ class SmallBusinessMonitor {
 		$above = $turnover + $document->getNetTotal() > $limits['current'];
 		$reason = match (true) {
 			$turnover > $limits['current'] || ($above && !$limits['whenPaid']) => self::CURRENT,
-			// An invoice for last year is paid too late to count there
-			$above && (int)substr($issued, 0, 4) === $year => self::WHEN_PAID,
+			// What is only invoiced after the year is paid too late to count there
+			$above && (int)substr(max($issued, LocalDate::today($this->time)), 0, 4) === $year => self::WHEN_PAID,
 			default => null,
 		};
 		$reasons = array_diff(array_filter([$this->turnover($company, $year - 1) > $limits['previous'] ? self::PREVIOUS : null, $reason]), self::checked($company)[$year] ?? []);

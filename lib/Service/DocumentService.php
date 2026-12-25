@@ -135,7 +135,6 @@ class DocumentService {
 		$document->setPrepayment($prepayment && $type === 'invoice');
 		$document->setCurrency($company->getCurrency() ?: 'EUR');
 		$document->setCountryCode($company->getCountryCode());
-		$document->setSmallBusiness((bool)$company->getSmallBusiness());
 		$document->setCreatedBy($userId);
 		$document->setCreatedAt($now);
 		$document->setUpdatedAt($now);
@@ -169,8 +168,7 @@ class DocumentService {
 			$revision = (new Validator($input))->string('revision') ?? $current;
 			$input['lines'] ??= self::copyInput($document, $stored)['lines'];
 			$document->setUpdatedAt($this->time->getTime());
-			// Drafts follow the current company settings until they are finalized
-			$document->setSmallBusiness((bool)$company->getSmallBusiness());
+			// Drafts follow the company settings until they are finalized, see applyDraft()
 			$document->setCountryCode($company->getCountryCode());
 			$this->applyDraft($company, $document, $input);
 			if ($revision !== $current) {
@@ -331,7 +329,7 @@ class DocumentService {
 		}
 		$this->finalizer->assertConsistent($company, $document);
 		$this->downPayments->assertDeductible($document, $this->lines->findByDocument($companyId, $id));
-		if ($company->getSmallBusiness() && $document->getType() === 'invoice') {
+		if ($document->getSmallBusiness() && $document->getType() === 'invoice') {
 			$this->smallBusiness->assertWithinLimits($company, $document);
 		}
 	}
@@ -564,10 +562,8 @@ class DocumentService {
 		$d->setPaymentMeans($d->getType() === 'invoice' ? $v->oneOf('paymentMeans', self::PAYMENT_MEANS) : null);
 		$d->setReferencedDocumentId($d->getType() === 'credit_note' ? $v->int('referencedDocumentId', 1) : null);
 		$corrected = $this->correctedInvoice($d);
-		if ($corrected !== null) {
-			// A correction takes back what the invoice charged, whatever applies today
-			$d->setSmallBusiness((bool)$corrected->getSmallBusiness());
-		}
+		// A correction takes back what the invoice charged, whatever applies today
+		$d->setSmallBusiness($corrected !== null ? (bool)$corrected->getSmallBusiness() : $this->finalizer->isSmallBusiness($company, $d));
 
 		$rates = $this->ratesFor($company, $d, $corrected);
 		$rawLines = $input['lines'] ?? [];
@@ -687,7 +683,8 @@ class DocumentService {
 	/**
 	 * Drafts and the templates of recurring invoices follow the setting "Small
 	 * business" when it changes, so that the lists and the editor show what
-	 * will be invoiced. Left out, and refused by the finalization until they
+	 * will be invoiced. The day of the supply decides, so drafts for what was
+	 * supplied before the change stay as they are. Left out, and refused by the finalization until they
 	 * are saved again: drafts that take off a down payment, because its VAT
 	 * does not change. Credit notes follow their invoice.
 	 *
@@ -700,17 +697,18 @@ class DocumentService {
 			$changed = 0;
 			foreach (['draft', 'template'] as $status) {
 				foreach ($this->documents->search($companyId, ['invoice', ...Document::PAPERS], $status, null) as $document) {
-					if ((bool)$document->getSmallBusiness() === (bool)$company->getSmallBusiness()) {
+					$small = $this->finalizer->isSmallBusiness($company, $document);
+					if ((bool)$document->getSmallBusiness() === $small) {
 						continue;
 					}
 					$lines = $this->lines->findByDocument($companyId, (int)$document->getId());
 					if (count(self::ownLines($lines)) !== count($lines)) {
 						continue;
 					}
-					$document->setSmallBusiness((bool)$company->getSmallBusiness());
+					$document->setSmallBusiness($small);
 					$rates = $this->ratesFor($company, $document, null);
 					foreach ($lines as $line) {
-						$this->setTax($line, (bool)$document->getSmallBusiness(), $rates, $line->getVatRateKey());
+						$this->setTax($line, $small, $rates, $line->getVatRateKey());
 						$this->lines->update($line);
 					}
 					$this->setTotals($document, $lines);

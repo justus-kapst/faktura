@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Service;
 
 use OCA\Faktura\Db\Company;
+use OCA\Faktura\Db\Document;
 
 /**
  * How a company was taxed on a given day: small business or not, VAT on
@@ -27,6 +28,30 @@ class TaxHistory {
 
 	public static function cashBasisOn(Company $company, string $day): bool {
 		return self::on(self::cashBasisChanges($company), (bool)$company->getVatCashBasis(), $day);
+	}
+
+	/**
+	 * Whether a document that is not issued yet is one of a small business. The
+	 * day of the supply decides (AT UStR 2000 Rz 996, DE UStAE 19.7 Abs. 1 and
+	 * 5), without one the date of the invoice. Templates of recurring invoices
+	 * and offers without a date of supply are about what comes.
+	 *
+	 * @param bool $laterPaymentsTaxed DE: a change within the year means that the limit was exceeded; then
+	 *                                 everything paid afterwards is taxed, also for supplies made before
+	 *                                 (see CountryModule::countsSmallBusinessTurnoverWhenPaid())
+	 */
+	public static function smallBusinessFor(Company $company, Document $document, bool $laterPaymentsTaxed, string $today): bool {
+		if ($document->getStatus() === 'template') {
+			return (bool)$company->getSmallBusiness();
+		}
+		$day = $document->getServiceDateTo() ?? $document->getServiceDateFrom() ?? ($document->isPaper() ? null : $document->getIssueDate()) ?? $today;
+		$day = substr($day, 0, 10);
+		if (!self::smallBusinessOn($company, $day)) {
+			return false;
+		}
+		// The next change after a day as a small business is one to VAT
+		$next = array_values(array_filter(self::changes($company, self::SMALL_BUSINESS), static fn (string $c): bool => $c > $day))[0] ?? null;
+		return !$laterPaymentsTaxed || $next === null || str_ends_with($next, '-01-01');
 	}
 
 	/** Whether a year has not a single day with VAT. */

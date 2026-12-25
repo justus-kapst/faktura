@@ -268,9 +268,14 @@ class DocumentFinalizer {
 	public function assertConsistent(Company $company, Document $document): void {
 		$corrected = $document->getType() === 'credit_note' ? $this->correctedInvoice((int)$company->getId(), $document) : null;
 		// A draft keeps the setting it was saved with. A correction follows its invoice.
-		if ((bool)$document->getSmallBusiness() !== (bool)($corrected ?? $company)->getSmallBusiness()) {
+		if ((bool)$document->getSmallBusiness() !== ($corrected !== null ? (bool)$corrected->getSmallBusiness() : $this->isSmallBusiness($company, $document))) {
 			throw new FinalizationException('tax_status', 'This draft was saved with another "Small business" setting than applies to it now. Open the draft, save it and check the VAT before finalizing.');
 		}
+	}
+
+	/** Whether a draft is one of a small business, see TaxHistory::smallBusinessFor(). */
+	public function isSmallBusiness(Company $company, Document $document): bool {
+		return TaxHistory::smallBusinessFor($company, $document, $this->countries->get($company->getCountryCode())->countsSmallBusinessTurnoverWhenPaid(), LocalDate::today($this->time));
 	}
 
 	/** The invoice a credit note corrects, if it may correct it. */

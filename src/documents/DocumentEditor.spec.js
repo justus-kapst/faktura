@@ -8,7 +8,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import DocumentEditor from './DocumentEditor.vue'
 import { api, ApiError } from '../api.js'
-import { canLeave } from '../store.js'
+import { canLeave, state } from '../store.js'
 
 vi.mock('@nextcloud/vue/functions/dialog', () => ({ spawnDialog: vi.fn() }))
 vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
@@ -31,9 +31,9 @@ const changed = () => new ApiError('The document was changed in the meantime. Pl
 describe('DocumentEditor', () => {
 	let wrapper
 	/** @param {object} data of the draft */
-	async function open(data) {
+	async function open(data, props = {}) {
 		api.documents.get.mockResolvedValue(draft(data))
-		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options } })
+		wrapper = mount(DocumentEditor, { props: { companyId: 1, id: 5, options, ...props } })
 		await flushPromises()
 	}
 	const type = (text) => wrapper.find('input.doc__title').setValue(text)
@@ -101,9 +101,25 @@ describe('DocumentEditor', () => {
 		expect(wrapper.find('.totals').text()).toMatch(/120[.,]00/)
 	})
 
+	it('goes by the day of the supply after a change of the small business setting', async () => {
+		Object.assign(state, { companies: [{ id: 1, countryCode: 'AT', smallBusiness: false, smallBusinessSince: '2027-01-01' }], companyId: 1 })
+		await open({ issueDate: '2026-12-20' })
+		expect(wrapper.find('.totals').text()).toMatch(/100[.,]00/)
+		expect(wrapper.text()).toContain('No VAT, because the supply was made while the company was still a small business.')
+		wrapper.vm.$.setupState.form.serviceDateTo = '2027-01-05'
+		await flushPromises()
+		expect(wrapper.find('.totals').text()).toMatch(/120[.,]00/)
+		wrapper.unmount()
+		Object.assign(state, { companies: [{ id: 1, countryCode: 'AT', smallBusiness: true, smallBusinessSince: '2027-01-01' }], companyId: 1 })
+		await open({ issueDate: '2026-12-20' }, { smallBusiness: true })
+		expect(wrapper.find('.totals').text()).toMatch(/120[.,]00/)
+		expect(wrapper.text()).toContain('With VAT, because the supply was made before the company became a small business.')
+		Object.assign(state, { companies: [], companyId: null })
+	})
+
 	it('lets the user overrule the small business limit after a question', async () => {
 		api.documents.check.mockRejectedValueOnce(new ApiError('Above', 409, 'small_business_previous'))
-		await open({ customerId: 9 })
+		await open({ customerId: 9 }, { smallBusiness: true })
 		expect(wrapper.text()).toContain('The turnover of the year before was above the small business limit')
 		spawnDialog.mockResolvedValueOnce(false)
 		await click('May still be without VAT')

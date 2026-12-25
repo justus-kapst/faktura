@@ -34,7 +34,7 @@
 				</fieldset>
 				<NcNoteCard v-if="taxChange === 'since'" type="info" :text="t('faktura', 'Reports of earlier periods stay as they are. Those from the given day on are calculated with the new setting: please check returns that you have already filed for them.')" />
 				<NcNoteCard v-if="taxChange === 'all'" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
-				<NcNoteCard v-if="!isNew && !!form.smallBusiness !== !!company.smallBusiness" type="info" :text="t('faktura', 'Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.')" />
+				<NcNoteCard v-if="!isNew && (!!form.smallBusiness !== !!company.smallBusiness || (form.smallBusinessSince || null) !== (company.smallBusinessSince || null))" type="info" :text="t('faktura', 'Drafts and recurring invoices are recalculated with the new setting. Drafts for supplies made before the first day entered here keep the old one: the date of supply decides or, without one, the invoice date. Please check the totals afterwards.')" />
 				<div class="company-settings__actions">
 					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
 						{{ isNew ? t('faktura', 'Create own company') : t('faktura', 'Save') }}

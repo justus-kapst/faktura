@@ -400,8 +400,13 @@
 						<p v-if="doc.type === 'delivery_note'" class="muted">
 							{{ t('faktura', 'Prices are not printed on the delivery note. They are kept for the invoice.') }}
 						</p>
+						<p v-if="!taxFree && props.smallBusiness && doc.type !== 'credit_note'" class="muted">
+							{{ t('faktura', 'With VAT, because the supply was made before the company became a small business.') }}
+						</p>
 						<p v-if="taxFree" class="muted">
-							{{ t('faktura', 'Small business: no VAT is charged.') }}
+							{{ props.smallBusiness || doc.type === 'credit_note'
+								? t('faktura', 'Small business: no VAT is charged.')
+								: t('faktura', 'No VAT, because the supply was made while the company was still a small business.') }}
 						</p>
 						<p v-else-if="doc.type === 'invoice' && !isTemplate" class="muted">
 							{{ t('faktura', 'Due {date}', { date: dueDateText }) }}
@@ -646,6 +651,7 @@ import { addDays, formatDate, formatDecimal, initials, inputDecimal, periodPrese
 import { centsToDecimal, parseDecimal, percentOf, sendDecimal, totals, typedLineNet } from '../money.js'
 import { frequencyLabel, modeLabel, warnSkipped } from '../recurring.js'
 import { vReveal } from '../reveal.js'
+import { smallBusinessFor } from '../smallBusiness.js'
 import { currentCompany, isViewer, returnTo, setLeaveGuard } from '../store.js'
 
 const props = defineProps({
@@ -725,8 +731,8 @@ const paymentMeansOptions = [
 
 const isTemplate = computed(() => doc.value?.status === 'template')
 const editable = computed(() => !isViewer.value && (doc.value?.status === 'draft' || isTemplate.value))
-/** A correction follows the tax setting of its invoice, everything else that of the company */
-const taxFree = computed(() => (doc.value?.type === 'credit_note' ? !!doc.value.smallBusiness : props.smallBusiness))
+/** A correction follows the tax setting of its invoice, everything else that of the company on the day of the supply */
+const taxFree = computed(() => (doc.value?.type === 'credit_note' ? !!doc.value.smallBusiness : smallBusinessFor(currentCompany.value ?? { smallBusiness: props.smallBusiness }, doc.value ?? {}, form.value ?? {}, localToday())))
 const dirty = computed(() => editable.value && JSON.stringify(payload()) !== savedJson.value)
 const hasItems = computed(() => payload().lines.length > 0)
 const selectedCustomer = computed(() => customers.value.find((c) => c.id === form.value.customerId) ?? null)
@@ -835,7 +841,7 @@ function toForm(d) {
 			...l,
 			key: ++keySeq,
 			// A line from the time as a small business may have none
-			vatRateKey: l.vatRateKey ?? (props.smallBusiness ? null : 'standard'),
+			vatRateKey: l.vatRateKey ?? 'standard',
 			quantity: inputDecimal(l.quantity),
 			unitPrice: inputDecimal(l.unitPrice),
 			discountPercent: l.discountPercent === '0' ? '' : inputDecimal(l.discountPercent),
@@ -1392,7 +1398,7 @@ function finalizeError(e) {
 	const missing = e.missing ?? []
 	return {
 		type: 'error',
-		text: SMALL_BUSINESS_ERRORS[e.code]
+		text: (e.code in SMALL_BUSINESS_ERRORS && !props.smallBusiness ? t('faktura', 'By the turnover, the company was no longer a small business on the day of this supply, so the invoice must show VAT. In the company settings, enter an earlier day from which the change of "Small business" counts.') : SMALL_BUSINESS_ERRORS[e.code])
 			?? (e.code === 'direct_debit'
 				? t('faktura', 'The invoice is to be paid by direct debit, but the customer has no usable SEPA mandate (or the creditor identifier or IBAN of the company is missing).')
 				: (missing.length ? missingDataText(missing) : errorText(e))),

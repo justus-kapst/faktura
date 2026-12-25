@@ -104,7 +104,7 @@ class CompanyService {
 			$company = $this->companies->update($company);
 			$this->amendCreditorId($companyId, $oldCreditorId, (string)$company->getSepaCreditorId());
 			$this->audit->record($companyId, $userId, 'company', $companyId, 'update', ['changes' => $changes]);
-			if (array_key_exists('smallBusiness', $changes)) {
+			if (array_intersect_key($changes, ['smallBusiness' => true, 'smallBusinessSince' => true]) !== []) {
 				$this->documents->followTaxSetting($companyId);
 			}
 			return $company;

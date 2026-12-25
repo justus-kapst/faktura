@@ -487,6 +487,52 @@ final class DocumentServiceTest extends TestCase {
 		self::assertSame(971000, $this->documents->finalize('alice', $id, $draft)->getGrossTotal());
 	}
 
+	/** The day of the supply decides, also for what is invoiced after the change (AT UStR 2000 Rz 996, DE UStAE 19.7) */
+	public function testSuppliesBeforeAChangeKeepTheirTax(): void {
+		$companies = Server::get(CompanyService::class);
+		$year = (int)substr(LocalDate::today(Server::get(ITimeFactory::class)), 0, 4);
+		$before = ($year - 1) . '-12-20';
+		$cases = [
+			'AT to VAT' => ['AT', true, $year . '-01-01', true],
+			'AT to small business' => ['AT', false, $year . '-01-01', false],
+			'AT above the limit within the year' => ['AT', true, ($year - 1) . '-12-22', true],
+			'DE to VAT' => ['DE', true, $year . '-01-01', true],
+			'DE to small business' => ['DE', false, $year . '-01-01', false],
+			// What is paid after the limit was exceeded is taxed (UStAE 19.7 Abs. 1)
+			'DE above the limit within the year' => ['DE', true, ($year - 1) . '-12-22', false],
+		];
+		foreach ($cases as $name => [$country, $small, $since, $old]) {
+			[$company, $customer] = $this->setUpCompany(smallBusiness: $small);
+			$id = $company->getId();
+			$set = static fn (array $change) => $companies->update('alice', $id, $change + ['vatId' => $country === 'AT' ? 'ATU12345678' : 'DE123456789', 'countryCode' => $country] + $companies->get('alice', $id)->jsonSerialize());
+			$set([]);
+			$input = fn (array $extra): array => ['lines' => [$this->lines()[0]]] + $this->draftInput($customer->getId(), $extra);
+			$create = fn (array $dates, string $status = 'draft', string $type = 'invoice'): int => (int)$this->documents->create('alice', $id, $input($dates + ['type' => $type]), $status)->getId();
+			$isSmall = fn (int $d): bool => (bool)$this->documents->get('alice', $id, $d)['document']->getSmallBusiness();
+			$drafts = [$create(['issueDate' => $before]), $create(['serviceDateFrom' => $before]), $create(['issueDate' => $before, 'serviceDateFrom' => $year . '-01-02']), $create([]),
+				$create(['issueDate' => $before], 'template'), $create(['issueDate' => $before], type: 'quote')];
+			self::assertSame(array_fill(0, 6, $small), array_map($isSmall, $drafts), $name);
+
+			$set(['smallBusiness' => !$small, 'smallBusinessSince' => $since]);
+			self::assertSame([$old, $old, !$small, !$small, !$small, !$small], array_map($isSmall, $drafts), $name);
+			// New ones, also with an invoice date after the change, and what is saved again
+			$late = $create(['serviceDateFrom' => $before, 'issueDate' => $year . '-01-08']);
+			$this->documents->update('alice', $id, $drafts[0], $input(['issueDate' => $before]));
+			self::assertSame([$old, $old], [$isSmall($late), $isSmall($drafts[0])], $name);
+			$issued = $this->documents->finalize('alice', $id, $late);
+			self::assertSame($old, $issued->getTaxTotal() === 0, $name);
+			// The quote becomes an invoice for a supply that was still made before
+			$fromQuote = (int)$this->documents->derive('alice', $id, $drafts[5], 'invoice')->getId();
+			self::assertSame(!$small, $isSmall($fromQuote), $name);
+			$this->documents->update('alice', $id, $fromQuote, $input(['serviceDateFrom' => $before]));
+			self::assertSame($old, $isSmall($fromQuote), $name);
+
+			// Only the day is corrected
+			$set(['smallBusiness' => !$small, 'smallBusinessSince' => ($year - 1) . '-01-01']);
+			self::assertSame(!$small, $isSmall($drafts[0]), $name);
+		}
+	}
+
 	public function testCreditNoteKeepsTheTaxOfItsInvoice(): void {
 		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
 		$id = $company->getId();
