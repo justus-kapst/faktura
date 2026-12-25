@@ -529,6 +529,7 @@ onMounted(() => {
 }
 
 .document-list__scroll {
+	container: document-list / inline-size;
 	overflow-x: auto;
 }
 
@@ -550,6 +551,14 @@ onMounted(() => {
 	padding: 4px 8px;
 	border-bottom: 1px solid var(--color-border);
 	white-space: nowrap;
+}
+
+/* Small laptops: closer together, so the actions stay in view */
+@container document-list (max-width: 900px) {
+	.document-list__table th,
+	.document-list__table td {
+		padding-inline: 4px;
+	}
 }
 
 /* A long name wraps instead of pushing the amounts out of the view */
