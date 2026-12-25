@@ -63,6 +63,7 @@ class AccountingExportService {
 		private ITempManager $temp,
 		private LateRecordMapper $late,
 		private CountryRegistry $countries,
+		private ChangedFigures $changed,
 	) {
 	}
 
@@ -99,12 +100,13 @@ class AccountingExportService {
 	/**
 	 * Counts and warnings of an export without producing or logging the file.
 	 *
-	 * @return array{count: int, warnings: list<array{code: string, document: string}>, from: string, until: string, late: ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>}}
+	 * @return array{count: int, warnings: list<array{code: string, document: string}>, from: string, until: string, late: ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>}, changed: ?array{since: int, documents: list<array{invoice: string, creditNotes: list<string>}>}}
 	 */
 	public function preview(string $userId, int $companyId, string $format, int $year, string $period): array {
 		$built = $this->build($userId, $companyId, $format, $year, $period, false);
 		return ['count' => count($built['bookings']), 'warnings' => $built['warnings'], 'from' => $built['from'], 'until' => $built['until'],
-			'late' => $this->late->find($companyId, $built['from'], $built['until'])];
+			'late' => $this->late->find($companyId, $built['from'], $built['until']),
+			'changed' => $this->changed->find($companyId, $built['from'], $built['until'], static fn (): bool => true)];
 	}
 
 	/**

@@ -45,6 +45,7 @@ class CashBasisService {
 		private VehicleMapper $vehicles,
 		private OpenDrafts $drafts,
 		private VatPaymentMapper $vatPayments,
+		private ChangedFigures $changed,
 	) {
 	}
 
@@ -59,6 +60,7 @@ class CashBasisService {
 	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
 	 *   allowances: ?array<string, mixed>,
 	 *   drafts: array{count: int, gross: int},
+	 *   changed: ?array{since: int, documents: list<array{invoice: string, creditNotes: list<string>}>},
 	 *   unregisteredAssets: list<array<string, mixed>>,
 	 *   assetWarnings: list<array{reason: string, asset: string}>,
 	 *   assetProceeds: list<array{name: string, kind: string, date: string, amount: int, counted: int}>,
@@ -260,6 +262,7 @@ class CashBasisService {
 			'profit' => $profit,
 			'allowances' => $this->allowances($company, $year, $profit),
 			'drafts' => $this->drafts->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1), false),
+			'changed' => $this->changed->find($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year), null),
 			'unregisteredAssets' => $depreciation['unregistered'],
 			'assetWarnings' => $assetWarnings,
 			'assetProceeds' => $assetProceeds,

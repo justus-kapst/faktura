@@ -19,7 +19,7 @@
 <script setup>
 import { n, t } from '@nextcloud/l10n'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
-import { formatDate } from '../documents.js'
+import { formatDate, localDay } from '../documents.js'
 import { formatMoney } from '../dunning.js'
 
 defineProps({
@@ -38,11 +38,5 @@ function label(kind) {
 		payment_deleted: t('faktura', 'Deleted payment'),
 		cash: t('faktura', 'Cash book'),
 	}[kind] ?? kind
-}
-
-/** @param {number} seconds Unix time */
-function localDay(seconds) {
-	const d = new Date(seconds * 1000)
-	return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((v) => String(v).padStart(2, '0')).join('-')
 }
 </script>

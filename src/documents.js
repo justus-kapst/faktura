@@ -56,6 +56,12 @@ export function formatDate(date) {
 	return new Intl.DateTimeFormat(getCanonicalLocale(), { dateStyle: 'medium', timeZone: 'UTC' }).format(Date.UTC(y, m - 1, d))
 }
 
+/** @param {number} seconds Unix time */
+export function localDay(seconds) {
+	const d = new Date(seconds * 1000)
+	return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((v) => String(v).padStart(2, '0')).join('-')
+}
+
 /**
  * What is unusual about the date of a draft, as a question before finalizing.
  *

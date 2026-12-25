@@ -43,6 +43,7 @@ class VatReturnService {
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
+		private ChangedFigures $changed,
 		private DownPaymentPeriods $downPayments,
 		private OpenDrafts $drafts,
 		private VatPaymentMapper $vatPayments,
@@ -75,6 +76,13 @@ class VatReturnService {
 		$unreported = [];
 		$outputTax = 0;
 		$fieldOf = static fn (array $r): ?string => $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
+		// Turnover of a small business is exempt, but only the annual return has a field for it.
+		// Documents only have this category when they were issued as a small business.
+		$keyOf = static function (array $r) use ($form, $fields, $fieldOf, $company): ?string {
+			$small = ($r['type'] ?? '') !== CashTypes::INCOME || $company->getSmallBusiness();
+			$key = $r['category'] === 'E' && $small ? $form['smallBusinessField'] ?? null : $fieldOf($r);
+			return $key !== null && isset($fields[$key]) ? $key : null;
+		};
 		// Down payments that do not count when they are paid
 		$chosen = array_flip($this->documents->findIdsWithVatMonth($companyId));
 		$deferred = static fn (array $r): bool => ($r['prepayment'] ?? false) && match ($country->getDownPaymentTiming($r['category'], $r['buyer_country'])) {
@@ -119,11 +127,8 @@ class VatReturnService {
 		$perInvoice = [];
 		foreach ($rows as $r) {
 			[$base, $tax] = [$r['base'], $r['tax']];
-			// Turnover of a small business is exempt, but only the annual return has a field for it.
-			// Documents only have this category when they were issued as a small business.
-			$small = ($r['type'] ?? '') !== CashTypes::INCOME || $company->getSmallBusiness();
-			$key = $r['category'] === 'E' && $small ? $form['smallBusinessField'] ?? null : $fieldOf($r);
-			if ($key === null || !isset($fields[$key])) {
+			$key = $keyOf($r);
+			if ($key === null) {
 				$unreported[] = ['document' => $r['number'], 'date' => $r['date'], 'category' => $r['category'], 'base' => $base];
 				continue;
 			}
@@ -205,6 +210,7 @@ class VatReturnService {
 			// Without cash-basis VAT only down payments and cash discounts change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false,
 				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r)),
+			'changed' => $this->changed->find($companyId, $from, $until, static fn (array $r): bool => !$cash || $byInvoiceDate($r), static fn (array $r): bool => $keyOf($r) !== null),
 		];
 	}
 

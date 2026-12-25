@@ -65,7 +65,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 	 * Invoices whose payments, credit notes or refunds fall into [from, to),
 	 * each with all its credit notes and all payments before $to.
 	 *
-	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool}>}> see Service\PaidTaxes::rows()
+	 * @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool, booked_at: int}>}> see Service\PaidTaxes::rows()
 	 */
 	public function findSettlements(int $companyId, string $from, string $to): array {
 		$roots = [];
@@ -92,7 +92,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 		foreach (array_chunk(array_values($roots), 500) as $chunk) {
 			$qb = $this->db->getQueryBuilder();
 			$ids = $qb->createNamedParameter($chunk, IQueryBuilder::PARAM_INT_ARRAY);
-			$qb->select('d.id', 'd.type', 'd.number', 'd.issue_date', 'd.gross_total', 'd.customer_id', 'd.customer_snapshot', 'd.prepayment', 'd.referenced_document_id', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
+			$qb->select('d.id', 'd.type', 'd.number', 'd.issue_date', 'd.gross_total', 'd.customer_id', 'd.customer_snapshot', 'd.prepayment', 'd.referenced_document_id', 'd.finalized_at', 't.vat_category', 't.vat_rate_e6', 't.base_amount', 't.tax_amount')
 				->from('faktura_documents', 'd')
 				->innerJoin('d', $this->getTableName(), 't', $qb->expr()->andX($qb->expr()->eq('t.document_id', 'd.id'), $qb->expr()->eq('t.company_id', 'd.company_id')))
 				->where($qb->expr()->eq('d.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
@@ -111,7 +111,7 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 				$rootOf[$id] = $row['type'] === 'credit_note' ? (int)$row['referenced_document_id'] : $id;
 				$documents[$id] ??= ['id' => $id, 'number' => (string)$row['number'], 'date' => substr((string)$row['issue_date'], 0, 10), 'gross' => (int)$row['gross_total'],
 					'buyer_country' => is_array($snapshot) ? (string)($snapshot['country_code'] ?? '') : '', 'customer_id' => $row['customer_id'] !== null ? (int)$row['customer_id'] : null, 'customer' => is_array($snapshot) ? $snapshot : [],
-					'prepayment' => (bool)$row['prepayment'], 'taxes' => []];
+					'prepayment' => (bool)$row['prepayment'], 'booked_at' => (int)$row['finalized_at'], 'taxes' => []];
 				$documents[$id]['taxes'][] = ['category' => (string)$row['vat_category'], 'rate_e6' => (int)$row['vat_rate_e6'], 'base' => (int)$row['base_amount'], 'tax' => (int)$row['tax_amount']];
 			}
 			$result->closeCursor();
@@ -124,14 +124,14 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 			}
 			foreach (array_chunk(array_keys($rootOf), 500) as $documentIds) {
 				$qb = $this->db->getQueryBuilder();
-				$qb->select('id', 'document_id', 'amount', 'paid_on', 'method')->from('faktura_payments')
+				$qb->select('id', 'document_id', 'amount', 'paid_on', 'method', 'created_at')->from('faktura_payments')
 					->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 					->andWhere($qb->expr()->in('document_id', $qb->createNamedParameter($documentIds, IQueryBuilder::PARAM_INT_ARRAY)))
 					->andWhere($qb->expr()->lt('paid_on', $qb->createNamedParameter($to)))
 					->orderBy('paid_on', 'ASC')->addOrderBy('id', 'ASC');
 				$result = $qb->executeQuery();
 				while ($row = $result->fetch()) {
-					$groups[$rootOf[(int)$row['document_id']]]['payments'][] = ['id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10), 'discount' => $row['method'] === Payment::DISCOUNT];
+					$groups[$rootOf[(int)$row['document_id']]]['payments'][] = ['id' => (int)$row['id'], 'document_id' => (int)$row['document_id'], 'amount' => (int)$row['amount'], 'date' => substr((string)$row['paid_on'], 0, 10), 'discount' => $row['method'] === Payment::DISCOUNT, 'booked_at' => (int)$row['created_at']];
 				}
 				$result->closeCursor();
 			}
