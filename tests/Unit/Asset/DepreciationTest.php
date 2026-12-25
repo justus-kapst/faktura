@@ -95,4 +95,20 @@ final class DepreciationTest extends TestCase {
 		self::assertSame(30.0, (new AtCountryModule())->getDepreciationRules()->maxDecliningPercent('2026-02-01', 3));
 		self::assertNull((new AtCountryModule())->getDepreciationRules()->maxDecliningPercent('2019-02-01', 5));
 	}
+
+	public function testElectricVehicle(): void {
+		$de = (new \OCA\Faktura\Country\De\DeCountryModule())->getDepreciationRules();
+		self::assertTrue($de->allowsElectric('2025-07-01'));
+		self::assertFalse($de->allowsElectric('2028-01-01'));
+		// The month of the purchase does not matter; the last year takes the rounding
+		$rows = Depreciation::schedule(3333333, '2025-12-20', 6, Depreciation::ELECTRIC, $de);
+		self::assertSame([2025 => 2500000, 2026 => 333333, 2027 => 166667, 2028 => 166667, 2029 => 100000, 2030 => 66666], array_column($rows, 'amount', 'year'));
+		self::assertSame(0, end($rows)['closing']);
+		// Sold in June: half of the 10 % of that year, the rest is book value
+		$sold = Depreciation::schedule(4000000, '2025-12-20', 6, Depreciation::ELECTRIC, $de, 0.0, '2026-06-10');
+		self::assertSame(['planned' => 200000, 'residual' => 800000, 'declining' => false], Depreciation::in($sold, 2026));
+		// Bought and sold in the same year
+		$short = Depreciation::schedule(4000000, '2026-07-01', 6, Depreciation::ELECTRIC, $de, 0.0, '2026-09-30');
+		self::assertSame(['planned' => 1500000, 'residual' => 2500000, 'declining' => false], Depreciation::in($short, 2026));
+	}
 }

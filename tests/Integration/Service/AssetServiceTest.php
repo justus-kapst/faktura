@@ -464,6 +464,17 @@ final class AssetServiceTest extends TestCase {
 		self::assertNull(Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2026)['allowances']);
 	}
 
+	public function testGermanElectricCar(): void {
+		$car = ['name' => 'E-Auto', 'acquiredOn' => '2026-11-15', 'inServiceOn' => '2027-01-10', 'cost' => '40000', 'method' => 'electric'];
+		self::assertArrayHasKey('method', $this->refused($car));
+		$this->smallGermanCompany();
+		self::assertArrayHasKey('method', $this->refused(['acquiredOn' => '2025-06-30'] + $car));
+		$asset = $this->assets->create(self::USER, $this->companyId, $car);
+		self::assertSame([2026 => 3000000, 2027 => 400000, 2028 => 200000, 2029 => 200000, 2030 => 120000, 2031 => 80000], array_column($asset['schedule'], 'amount', 'year'));
+		self::assertSame(3000000, array_column(Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2026)['expenses'], null, 'category')['depreciation']['amount']);
+		self::assertStringStartsWith('%PDF-', Server::get(AnnualReportService::class)->pdf(self::USER, $this->companyId, 2026)['content']);
+	}
+
 	public function testGermanyHasNoCarLimits(): void {
 		$this->smallGermanCompany();
 		$car = $this->assets->create(self::USER, $this->companyId, ['name' => 'Kombi', 'acquiredOn' => '2026-03-01', 'cost' => '60000', 'usefulLifeYears' => 6, 'assetType' => 'car', 'used' => true]);

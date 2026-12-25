@@ -2397,6 +2397,9 @@ OC.L10N.register(
  "Loss after allowances": "Verlust nach Freibeträgen",
  "The basic profit allowance (15 % of the profit, {law}) is granted once per person and year, also with several businesses. The tax office takes it into account by itself.": "Der Grundfreibetrag (15 % des Gewinns, {law}) steht jeder Person einmal im Jahr zu, auch bei mehreren Betrieben. Das Finanzamt berücksichtigt ihn von sich aus.",
  "In a partnership the partners divide it by their share of the profit.": "Bei einer Personengesellschaft teilen ihn die Gesellschafter nach ihrem Gewinnanteil auf.",
- "The investment allowance is limited to costs of EUR 1 million per year.": "Der Investitionsfreibetrag gilt höchstens für Anschaffungskosten von 1 Mio. Euro im Jahr."
+ "The investment allowance is limited to costs of EUR 1 million per year.": "Der Investitionsfreibetrag gilt höchstens für Anschaffungskosten von 1 Mio. Euro im Jahr.",
+ "Electric vehicle: 75 % in the first year": "E-Fahrzeug: 75 % im ersten Jahr",
+ "Only for electric vehicles bought in Germany from July 2025 to December 2027": "Nur für E-Fahrzeuge deutscher Firmen, die von Juli 2025 bis Dezember 2027 angeschafft wurden",
+ "Only for purely electric vehicles, new or used, bought from {from} to {to} ({law}); not for hybrids, not for vehicles taken over from private property, and not together with a special depreciation. 75 % of the cost count in the year of the purchase whatever the month, then 10, 5, 5, 3 and 2 %.": "Nur für rein elektrische Fahrzeuge, neu oder gebraucht, die von {from} bis {to} gekauft wurden ({law}); nicht für Hybride, nicht für Fahrzeuge aus dem Privatvermögen und nicht zusammen mit einer Sonderabschreibung. Im Jahr des Kaufs zählen 75 % der Kosten, egal in welchem Monat, danach 10, 5, 5, 3 und 2 %."
 },
 "nplurals=2; plural=(n != 1);");

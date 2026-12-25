@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Asset register: before a change alters the depreciation of past years, Faktura shows the years with the old and new amounts and asks.
 - Asset register: enter whether an asset was sold, taken for private use, scrapped or destroyed, and the sale price. The book value and the proceeds then appear in the right fields of the tax form (Austria: KZ 9210 and 9060, Germany: "Restbuchwerte der ausgeschiedenen Anlagegüter" and "Veräußerung oder Entnahme von Anlagevermögen"). In its last year an asset still has its regular depreciation. Faktura warns if something is missing.
 - Asset register: columns for additions and disposals of the year.
+- Germany: electric vehicles bought from July 2025 to December 2027 can be written off with 75 % of the cost in the first year, then 10, 5, 5, 3 and 2 % (§ 7 Abs. 2a EStG).
 - Austria: investment allowance (§ 11 EStG) in the asset register. The cash-basis summary and the year-end report show it with its form field, name new assets where it is still undecided, and add it back when an asset leaves within four years.
 - Austria: the cash-basis summary and the year-end report show the basic profit allowance (§ 10 EStG, KZ 9221) and the profit after allowances.
 - Company data, reminder settings and invoice design: Faktura asks before unsaved input is lost, as in the other forms.

@@ -20,6 +20,9 @@ use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
  * - declining: a percentage of the remaining book value (first year by the
  *   same rule); switches to linear for the rest of the useful life as soon as
  *   that gives more (allowed in AT and DE)
+ * - electric: fixed shares of the cost for electric vehicles (DE, § 7 Abs. 2a
+ *   EStG), 75 % in the year of the purchase whatever the month; $inService is
+ *   the day of the purchase then
  *
  * When the asset is sold or scrapped, the year still has its depreciation (AT:
  * half of it when used up to six months in that year, DE: by months, the month
@@ -30,7 +33,11 @@ final class Depreciation {
 	public const IMMEDIATE = 'immediate';
 	public const LINEAR = 'linear';
 	public const DECLINING = 'declining';
-	public const METHODS = [self::LINEAR, self::DECLINING, self::IMMEDIATE];
+	public const ELECTRIC = 'electric';
+	public const METHODS = [self::LINEAR, self::DECLINING, self::ELECTRIC, self::IMMEDIATE];
+
+	/** Percent of the cost, from the year of the purchase on */
+	public const ELECTRIC_SHARES = [75, 10, 5, 5, 3, 2];
 
 	/**
 	 * @param int $cost acquisition cost in cents
@@ -52,6 +59,9 @@ final class Depreciation {
 		}
 		if ($method === self::IMMEDIATE) {
 			return [['year' => $startYear, 'opening' => $cost, 'amount' => $cost, 'residual' => 0, 'closing' => 0, 'kind' => 'first', 'declining' => false]];
+		}
+		if ($method === self::ELECTRIC) {
+			return self::electric($cost, $inService, $disposedOn, $rules);
 		}
 		if ($usefulLifeYears < 1) {
 			throw new InvalidArgumentException('Useful life must be at least one year');
@@ -104,6 +114,34 @@ final class Depreciation {
 			if ($year > $startYear + $usefulLifeYears + 1) {
 				break; // safety net, the rest is taken above
 			}
+		}
+		return $rows;
+	}
+
+	/**
+	 * Fixed shares by year. The year of the disposal counts by months like with
+	 * the other methods (R 7.4 Abs. 8 EStR).
+	 *
+	 * @return list<array{year: int, opening: int, amount: int, residual: int, closing: int, kind: string, declining: bool}>
+	 */
+	private static function electric(int $cost, string $acquiredOn, ?string $disposedOn, DepreciationRules $rules): array {
+		$startYear = (int)substr($acquiredOn, 0, 4);
+		$disposalYear = $disposedOn !== null ? (int)substr($disposedOn, 0, 4) : null;
+		$rows = [];
+		$book = $cost;
+		$last = count(self::ELECTRIC_SHARES) - 1;
+		foreach (self::ELECTRIC_SHARES as $i => $share) {
+			$year = $startYear + $i;
+			$amount = $i === $last ? $book : min($book, self::percent($cost, $share));
+			if ($disposalYear !== null && $year >= $disposalYear) {
+				$fromMonth = $i === 0 ? (int)substr($acquiredOn, 5, 2) : 1;
+				$possible = 13 - $fromMonth;
+				$amount = self::part($amount, min(self::lastYearMonths($fromMonth, (int)substr((string)$disposedOn, 5, 2), $rules), $possible), $possible);
+				$rows[] = ['year' => $year, 'opening' => $book, 'amount' => $book, 'residual' => $book - $amount, 'closing' => 0, 'kind' => 'disposal', 'declining' => false];
+				break;
+			}
+			$rows[] = ['year' => $year, 'opening' => $book, 'amount' => $amount, 'residual' => 0, 'closing' => $book - $amount, 'kind' => $i === 0 ? 'first' : ($i === $last ? 'last' : 'regular'), 'declining' => false];
+			$book -= $amount;
 		}
 		return $rows;
 	}

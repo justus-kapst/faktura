@@ -232,6 +232,7 @@ final class DeCountryModule extends AbstractCountryModule {
 			'§ 7 Abs. 1 EStG',
 			// Without the VAT even if it cannot be deducted (R 9b Abs. 2 EStR)
 			true,
+			electric: ['from' => '2025-07-01', 'to' => '2027-12-31', 'law' => '§ 7 Abs. 2a EStG'],
 		);
 	}
 

@@ -404,6 +404,13 @@ class AssetService {
 		$method = (string)$v->oneOf('method', Depreciation::METHODS, Depreciation::LINEAR);
 		$a->setMethod($method);
 		$life = $v->int('usefulLifeYears', 0, 100) ?? 0;
+		if ($method === Depreciation::ELECTRIC) {
+			// Fixed shares by law, the useful life does not matter
+			$life = count(Depreciation::ELECTRIC_SHARES);
+			if ($acquired !== '' && !$rules->allowsElectric($acquired)) {
+				$v->addError('method', 'Only for electric vehicles bought in Germany from July 2025 to December 2027');
+			}
+		}
 		if ($method !== Depreciation::IMMEDIATE && $life < 1) {
 			$v->addError('usefulLifeYears', 'Required');
 		}
@@ -548,7 +555,7 @@ class AssetService {
 	/** @return array<int, int> deductible depreciation and investment allowance of the years that are over */
 	private function pastYears(Asset $a, DepreciationRules $rules): array {
 		$out = [];
-		for ($year = (int)substr($a->getInServiceOn(), 0, 4); $year < $this->currentYear(); $year++) {
+		for ($year = (int)substr($a->getAcquiredOn(), 0, 4); $year < $this->currentYear(); $year++) {
 			$parts = $this->deductibleIn($a, $rules, $year);
 			$out[$year] = $parts['planned'] + $parts['residual'];
 		}
@@ -588,7 +595,7 @@ class AssetService {
 	/** @return list<array{year: int, opening: int, amount: int, closing: int, kind: string}> */
 	private function schedule(Asset $a, DepreciationRules $rules, ?int $cost = null): array {
 		return Depreciation::schedule(
-			$cost ?? $a->getCost(), $a->getInServiceOn(), $a->getUsefulLifeYears(), $a->getMethod(), $rules,
+			$cost ?? $a->getCost(), $a->getMethod() === Depreciation::ELECTRIC ? $a->getAcquiredOn() : $a->getInServiceOn(), $a->getUsefulLifeYears(), $a->getMethod(), $rules,
 			$a->getDecliningRateE6() / 1_000_000, $a->getDisposedOn(),
 		);
 	}
@@ -643,6 +650,7 @@ class AssetService {
 			'linearLaw' => $rules->linearLaw,
 			'declining' => $rules->declining,
 			'decliningNewOnly' => $rules->decliningNewOnly,
+			'electric' => $rules->electric,
 			'cars' => $rules->cars,
 		];
 	}

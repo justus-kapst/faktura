@@ -25,6 +25,7 @@ final class DepreciationRules {
 	 * @param bool $lowValueNet the limit is meant without VAT, also when the VAT is part of the cost
 	 * @param ?CarRules $cars limits for cars, null when the country has none
 	 * @param bool $decliningNewOnly declining balance is not allowed for used assets
+	 * @param ?array{from: string, to: string, law: string} $electric purchase dates for which Depreciation::ELECTRIC is allowed, null when the country has none
 	 */
 	public function __construct(
 		public readonly int $lowValueLimit,
@@ -35,7 +36,12 @@ final class DepreciationRules {
 		public readonly bool $lowValueNet = false,
 		public readonly ?CarRules $cars = null,
 		public readonly bool $decliningNewOnly = false,
+		public readonly ?array $electric = null,
 	) {
+	}
+
+	public function allowsElectric(string $acquiredOn): bool {
+		return $this->electric !== null && $acquiredOn >= $this->electric['from'] && $acquiredOn <= $this->electric['to'];
 	}
 
 	/**

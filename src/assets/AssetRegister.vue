@@ -184,7 +184,7 @@ function plain(cents) {
 /** @param {object} a asset */
 function details(a) {
 	return [
-		methodLabel(a.method) + (a.method === 'immediate' ? '' : ', ' + n('faktura', '%n year', '%n years', a.usefulLifeYears)),
+		methodLabel(a.method) + (['immediate', 'electric'].includes(a.method) ? '' : ', ' + n('faktura', '%n year', '%n years', a.usefulLifeYears)),
 		t('faktura', 'from {date}', { date: formatDate(a.inServiceOn) }),
 		a.disposedOn && (disposals.find((d) => d.id === a.disposalKind)?.label ?? t('faktura', 'Left the business')) + ' ' + formatDate(a.disposedOn),
 		a.recognizedCost < a.cost && t('faktura', 'only {amount} of the cost count', { amount: money(a.recognizedCost) }),

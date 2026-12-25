@@ -5,11 +5,16 @@ import { t } from '@nextcloud/l10n'
 import { localToday } from '../documents.js'
 import { inputDecimal } from '../format.js'
 
-/** Depreciation methods for the select */
-export function methodOptions() {
+/**
+ * Depreciation methods for the select
+ *
+ * @param {object} [rules] rules of the country; without them all methods
+ */
+export function methodOptions(rules) {
 	return [
 		{ id: 'linear', label: t('faktura', 'Linear') },
 		{ id: 'declining', label: t('faktura', 'Declining balance') },
+		...(!rules || rules.electric ? [{ id: 'electric', label: t('faktura', 'Electric vehicle: 75 % in the first year') }] : []),
 		{ id: 'immediate', label: t('faktura', 'Low-value asset: written off at once') },
 	]
 }

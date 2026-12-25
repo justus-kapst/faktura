@@ -71,6 +71,7 @@
 - [x] Warnings before figures are wrong: purchases missing in the asset register, expense drafts of the period, changes of past years' depreciation; Austrian limits for cars (8 years, EUR 40,000, no declining balance with CO₂ emissions)
 - [x] Disposal of assets: sold, taken for private use, scrapped or destroyed, with proceeds and book value in their own form fields; AT KZ 9134 for declining balance; additions and disposals in the register
 - [x] Austria: investment allowance (§ 11 EStG) and basic profit allowance (§ 10 EStG) below the profit of the summary and the year-end report
+- [x] Germany: depreciation of electric vehicles with 75 % in the first year (§ 7 Abs. 2a EStG)
 - [x] Year-end report as PDF: values per field of the Beilage E 1a / Anlage EÜR, expenses by category, asset register, small-business turnover, single entries
 - [x] Cash book (docs/cash-book.md): automatic entries from cash payments and expenses, cash income with VAT, purchases, private and bank transfers, corrections and reversals with reason, cash count, daily cash report, own receipts, CSV, monthly closing with carry-over and PDF, DATEV/RZL export, MCP tools
 - [ ] Cash book follow-ups: several cash boxes

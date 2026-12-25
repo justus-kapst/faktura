@@ -57,7 +57,7 @@
 				:reduce="(o) => o.id"
 				:clearable="false" />
 			<NcTextField
-				v-if="form.method !== 'immediate'"
+				v-if="form.method !== 'immediate' && form.method !== 'electric'"
 				v-model="form.usefulLifeYears"
 				type="number"
 				min="1"
@@ -149,6 +149,9 @@
 		<p v-else-if="rules.cars && form.method === 'declining'" class="asset-dialog__hint">
 			{{ t('faktura', 'Declining balance is also not allowed for buildings, most intangible assets and equipment that runs on fossil energy ({law}).', { law: '§ 7 Abs. 1a EStG' }) }}
 		</p>
+		<p v-if="form.method === 'electric' && rules.electric" class="asset-dialog__hint">
+			{{ t('faktura', 'Only for purely electric vehicles, new or used, bought from {from} to {to} ({law}); not for hybrids, not for vehicles taken over from private property, and not together with a special depreciation. 75 % of the cost count in the year of the purchase whatever the month, then 10, 5, 5, 3 and 2 %.', { from: formatDate(rules.electric.from), to: formatDate(rules.electric.to), law: rules.electric.law }) }}
+		</p>
 		<p v-if="form.disposedOn && form.disposalKind === 'sold'" class="asset-dialog__hint">
 			{{ t('faktura', 'Please also write an invoice for the sale or enter it in the cash book. The price given here does not count a second time: it is only moved to the right line of the tax form.') }}
 		</p>
@@ -183,6 +186,7 @@ import AppDialog from '../components/AppDialog.vue'
 import { api, errorText } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { formatMoney } from '../dunning.js'
+import { formatDate } from '../format.js'
 import { parseAmount, sendDecimal } from '../money.js'
 import { vReveal } from '../reveal.js'
 import { allowanceRates, applyCandidate, assetToForm, disposalOptions, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice, typeOptions } from './assets.js'
@@ -205,7 +209,7 @@ const message = ref('')
 const saving = ref(false)
 const candidates = ref([])
 const candidate = ref(null)
-const methods = methodOptions()
+const methods = methodOptions(props.rules)
 const types = typeOptions()
 const disposals = disposalOptions()
 

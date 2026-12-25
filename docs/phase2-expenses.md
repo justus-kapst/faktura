@@ -107,7 +107,7 @@ costs have none.
 
 Table `faktura_assets`: name, category (`depreciation` or `low_value_assets`),
 acquisition and in-service date, cost (cents), useful life, method
-(`immediate`, `linear`, `declining`), declining rate, private share,
+(`immediate`, `linear`, `declining`, `electric`), declining rate, private share,
 disposal date, optional link to the receipt line it was bought with
 (`expense_id`, `expense_line_id`, unique per company).
 
@@ -132,6 +132,12 @@ when it was used more than six months of it, else half (§ 7 Abs. 2 EStG); DE by
 months, the month of the disposal included. The book value left (`residual`)
 is written off in the same year, in full even with a private share.
 The private share reduces the amount that counts as expense.
+
+German companies can write off purely electric vehicles bought from 1 July 2025
+to 31 December 2027, new or used, with fixed shares of the cost (method
+`electric`, § 7 Abs. 2a EStG): 75, 10, 5, 5, 3 and 2 %, the first in full
+whatever the month. The year of the purchase counts, not of the first use. In
+the year of the disposal the share counts by months (R 7.4 Abs. 8 EStR).
 
 Austrian cars (`Asset\CarRules`, chosen as "Kind of asset"): a useful life of at
 least 8 years (§ 8 Abs. 6 EStG; used cars keep the rest, counted in half years

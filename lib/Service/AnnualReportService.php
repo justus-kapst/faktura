@@ -98,6 +98,7 @@ class AnnualReportService {
 				'method' => 'ab ' . $date($a['inServiceOn']) . ', ' . match ($a['method']) {
 					Depreciation::IMMEDIATE => 'GWG sofort',
 					Depreciation::DECLINING => 'degressiv ' . $f->percent($a['decliningRate']) . ', ' . $a['usefulLifeYears'] . ' J.',
+					Depreciation::ELECTRIC => 'E-Fahrzeug 75/10/5/5/3/2 %',
 					default => 'linear, ' . $a['usefulLifeYears'] . ' J.',
 				},
 				'note' => implode(', ', array_filter([

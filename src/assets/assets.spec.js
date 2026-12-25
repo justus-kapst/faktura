@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { inputDecimal } from '../format.js'
-import { allowanceRates, applyCandidate, assetToForm, emptyAsset, maxDecliningRate, minCarLife, needsNewPrice } from './assets.js'
+import { allowanceRates, applyCandidate, assetToForm, emptyAsset, maxDecliningRate, methodOptions, minCarLife, needsNewPrice } from './assets.js'
 
 const de = { declining: [{ from: '2025-07-01', to: '2027-12-31', maxPercent: 30, maxFactor: 3 }] }
 
@@ -40,6 +40,12 @@ describe('assets', () => {
 		expect(allowanceRates(at, '2027-01-01').eco).toBe(15)
 		expect(allowanceRates(at, '2022-01-01')).toBeNull()
 		expect(allowanceRates({ allowances: null }, '2026-01-01')).toBeNull()
+	})
+
+	it('offers the shares for electric vehicles only where the country has them', () => {
+		const ids = (rules) => methodOptions(rules).map((m) => m.id)
+		expect(ids({ electric: null })).not.toContain('electric')
+		expect(ids({ electric: { from: '2025-07-01' } })).toContain('electric')
 	})
 
 	it('knows the shortest useful life of a car like the server', () => {
