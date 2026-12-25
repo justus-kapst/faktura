@@ -60,6 +60,7 @@ class ExpenseService {
 		private VehicleService $vehicles,
 		private AssetMapper $assets,
 		private BankEntryMapper $bankEntries,
+		private TurnOfYearService $turnOfYear,
 	) {
 	}
 
@@ -69,7 +70,7 @@ class ExpenseService {
 		return $this->expenses->search($companyId, $status, $year);
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string, revision: string} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string, turnOfYear: ?array<string, mixed>, revision: string} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -100,6 +101,8 @@ class ExpenseService {
 			'reversibleFrom' => $original && $reversal === null ? self::reversibleFrom($expense, LocalDate::today($this->time)) : null,
 			// Paid in cash before this day, the expense gets no entry in the cash book
 			'cashBookStart' => $this->cash->startDate($companyId),
+			// Years to choose from when it was paid around the turn of the year, null if there is no choice
+			'turnOfYear' => $this->turnOfYear->ofExpense($expense, $lines),
 			// Sent back with a change, it prevents overwriting somebody else's
 			'revision' => self::revision($expense, $lines),
 		];
@@ -336,6 +339,10 @@ class ExpenseService {
 			}
 			$reversal->setCompanyId($companyId);
 			$reversal->setPaidOn($date);
+			if ($original->getCountYear() !== null && substr($date, 0, 4) === substr((string)$original->getPaidOn(), 0, 4)) {
+				// Taken back in the year it was paid: both have to count in the same year
+				$reversal->setCountYear($original->getCountYear());
+			}
 			$reversal->setNetTotal(-$original->getNetTotal());
 			$reversal->setTaxTotal(-$original->getTaxTotal());
 			$reversal->setGrossTotal(-$original->getGrossTotal());

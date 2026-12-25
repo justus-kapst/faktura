@@ -15,12 +15,14 @@ use OCA\Faktura\Mcp\Tool;
 use OCA\Faktura\Mcp\ToolProvider;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
+use OCA\Faktura\Service\TurnOfYearService;
 
 /** Expenses (incoming receipts) of the cash-basis bookkeeping. */
 class ExpenseTools implements ToolProvider {
 	public function __construct(
 		private ExpenseService $expenses,
 		private ExpenseImportService $imports,
+		private TurnOfYearService $turnOfYear,
 	) {
 	}
 
@@ -74,6 +76,13 @@ class ExpenseTools implements ToolProvider {
 				Schema::company(['id' => Schema::int('ID of the booked expense'), 'date' => Schema::date('Date of the reversal, default today; for a cash expense in the cash book the first possible day while its month is open. Not before the receipt date or the payment date ("reversibleFrom" of get_expense) and not in the future. The VAT return counts the reversal on this day, or on the receipt date if that is still to come'), 'reason' => Schema::string('Why it is reversed; required for a cash expense that is in the cash book')], ['id']),
 				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), (int)$this->expenses->reverse($u, $a->companyId(), $a->int('id'), $a->optString('date'), $a->optString('reason'))->getId()),
 				destructive: true),
+			new Tool('set_expense_year', 'expenses', 'Set year of an expense',
+				'Year in which a booked, regularly recurring expense (rent, insurance, wages) counts that was paid shortly before or after the turn of the year. "turnOfYear" of get_expense and of the cash-basis report has the years to choose from and what decides: with "byDueDate" (Austria) the year in which it was due, otherwise (Germany) the year it is for, if it was also due within these days. Ask the user, do not guess. The VAT return does not change.',
+				Schema::company(['id' => Schema::int('ID of the booked expense'), 'year' => Schema::int('Year; leave it out to go back to the year of the payment')], ['id']),
+				function (Args $a, string $u): array {
+					$this->turnOfYear->choose($u, $a->companyId(), $a->int('id'), $a->optInt('year'));
+					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
+				}, idempotent: true),
 			new Tool('delete_expense', 'expenses', 'Delete expense', 'Deletes a draft expense.',
 				Schema::company(['id' => Schema::int('ID of the expense'), 'revision' => Schema::string('"revision" of get_expense: deletes only if the draft was not changed since')], ['id']),
 				function (Args $a, string $u): array {

@@ -430,6 +430,7 @@ export const api = {
 		remove: (companyId, id, revision) => request('delete', `/companies/${companyId}/expenses/${id}`, undefined, { revision }),
 		book: (companyId, id, revision) => request('post', `/companies/${companyId}/expenses/${id}/book`, { revision }),
 		reverse: (companyId, id, date, reason) => request('post', `/companies/${companyId}/expenses/${id}/reverse`, { date, reason }),
+		setYear: (companyId, id, year) => request('put', `/companies/${companyId}/expenses/${id}/count-year`, { year }),
 		fileUrl: (companyId, id) => url(`/companies/${companyId}/expenses/${id}/file`),
 		travelAllowance: (companyId, data) => request('post', `/companies/${companyId}/travel-allowance`, data),
 		importPaths: (companyId, paths) => request('post', `/companies/${companyId}/expense-import`, { paths }),

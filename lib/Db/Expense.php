@@ -30,6 +30,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setReceiptDate(?string $receiptDate)
  * @method ?string getPaidOn() "Y-m-d", decides the year (cash basis)
  * @method void setPaidOn(?string $paidOn)
+ * @method ?int getCountYear() year a payment around the turn of the year counts in, null: not chosen
+ * @method void setCountYear(?int $countYear)
  * @method ?string getPaymentMethod()
  * @method void setPaymentMethod(?string $paymentMethod)
  * @method string getCurrency()
@@ -79,6 +81,7 @@ class Expense extends Entity implements \JsonSerializable {
 	protected ?string $receiptNumber = null;
 	protected ?string $receiptDate = null;
 	protected ?string $paidOn = null;
+	protected ?int $countYear = null;
 	protected ?string $paymentMethod = null;
 	protected string $currency = 'EUR';
 	protected int $netTotal = 0;
@@ -109,6 +112,7 @@ class Expense extends Entity implements \JsonSerializable {
 		$this->addType('receiptNumber', 'string');
 		$this->addType('receiptDate', 'string');
 		$this->addType('paidOn', 'string');
+		$this->addType('countYear', 'integer');
 		$this->addType('paymentMethod', 'string');
 		$this->addType('currency', 'string');
 		$this->addType('netTotal', 'integer');

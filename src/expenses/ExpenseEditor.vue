@@ -78,6 +78,20 @@
 				</template>
 			</NcNoteCard>
 
+			<section v-if="turnOfYear" class="sidecard expense-editor__turn">
+				<h3>{{ t('faktura', 'Paid around the turn of the year') }}</h3>
+				<p>{{ turnOfYearText(turnOfYear) }}</p>
+				<p v-if="turnOfYear.due">
+					{{ t('faktura', 'Due according to the fixed cost: {date}', { date: formatDate(turnOfYear.due) }) }}
+				</p>
+				<YearChoice
+					:companyId="companyId"
+					:expenseId="expense.id"
+					:choice="turnOfYear"
+					:disabled="!canEdit"
+					@saved="fill" />
+			</section>
+
 			<NcNoteCard v-for="line in assetLines" :key="line.expenseLineId" type="warning">
 				{{ t('faktura', '{name} ({amount}) is not in the asset register and counts in full at once. Purchases above the limit for low-value assets are written off over their useful life.', { name: line.description || line.supplierName, amount: formatMoney(line.cost, currency) }) }}
 				<NcButton v-if="canEdit" class="expense-editor__asset" @click="$emit('asset', line.expenseLineId)">
@@ -364,12 +378,13 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
 import TripDialog from './TripDialog.vue'
+import YearChoice from './YearChoice.vue'
 import { answerLost, api, draftSaver, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
-import { expenseDateNotes, localToday } from '../documents.js'
+import { expenseDateNotes, formatDate, localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
-import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, usualVatRate } from '../expenses.js'
+import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, turnOfYearText, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
 import { centsToDecimal, parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
@@ -470,6 +485,8 @@ const cashEntry = ref(null)
 const reversedBy = ref(null)
 /** first day a reversal may have, null if it cannot be reversed */
 const reversibleFrom = ref(null)
+/** years to choose from for a payment around the turn of the year, null if there is no choice */
+const turnOfYear = ref(null)
 const status = computed(() => {
 	if (!expense.value) {
 		return ''
@@ -548,6 +565,7 @@ function fill(data) {
 	reversedBy.value = data.reversedBy ?? null
 	reversibleFrom.value = data.reversibleFrom ?? null
 	cashBookStart.value = data.cashBookStart ?? null
+	turnOfYear.value = data.turnOfYear ?? null
 	revision = data.revision
 	conflict.value = ''
 	const e = data.expense
@@ -976,6 +994,13 @@ async function toFixedCost() {
 
 .expense-editor__asset {
 	margin-top: 8px;
+}
+
+.expense-editor__turn {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
 }
 
 .expense-editor {

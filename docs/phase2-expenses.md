@@ -290,6 +290,31 @@ KZ 090, as the guide U 30a asks for in the U 30. KZ 000 is lowered or raised wit
 it, because the BMF checks that it fits the single fields and never lets it be
 negative (checks and XSD for the annual returns 2026).
 
+## Payments around the turn of the year
+
+Regularly recurring expenses paid shortly before or after 1 January may count
+in the other year. The rules differ, and Faktura does not know the facts they
+depend on. So it asks and changes nothing by itself.
+
+| | AT | DE |
+|---|---|---|
+| Law | § 19 Abs. 1 and 2 EStG, EStR 2000 Rz 4629–4632 | § 11 Abs. 1 S. 2, Abs. 2 S. 2 EStG, H 11 EStH |
+| Window | up to 15 days (Rz 4631; courts: about 10) | 22 December to 10 January |
+| Condition | due at the beginning or end of a year | due and paid in the window (BFH 16.2.2022, X R 2/21) |
+| Year | in which it was **due** (Rz 4632) | it is **for** |
+| Rent for December, due and paid on 5 January | new year | old year |
+
+`TurnOfYearService` lists in `turnOfYear` of the summary the payments of fixed
+costs due in the window (AT: only if they were due in the other year), rent,
+insurance, wages and interest, and other regular payments of about the same amount (`SuggestionFinder`). The answer is
+stored in `faktura_expenses.count_year` (`PUT
+/companies/{id}/expenses/{id}/count-year`), with an entry in the audit log. It
+is not part of the content hash, because neither the receipt nor the payment
+changes. A reversal in the year of the payment counts in the same year as its
+original. Without an answer the year of the payment counts.
+
+The VAT return and the booking export keep their dates. Income is not covered.
+
 ## Yearly summary
 
 `GET /companies/{id}/cash-basis/{year}`: income (net, VAT), expenses per

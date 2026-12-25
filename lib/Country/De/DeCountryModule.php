@@ -198,6 +198,9 @@ final class DeCountryModule extends AbstractCountryModule {
 			'vatRefundField' => 'Vom Finanzamt erstattete und ggf. verrechnete Umsatzsteuer (Kz 141)',
 			'vatNetted' => false,
 			'vatTenDays' => true,
+			// § 11 Abs. 2 S. 2 EStG, H 11 EStH; due and paid in these days (BFH X R 2/21)
+			'turnOfYearDays' => 10,
+			'turnOfYearByDueDate' => false,
 		];
 	}
 

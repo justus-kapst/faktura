@@ -284,3 +284,15 @@ export function importSummary(result) {
 	}
 	return { type: result.skipped.length > 0 || duplicates.length > 0 ? 'warning' : 'success', text: parts.join(' ') }
 }
+
+/**
+ * What decides the year of a recurring payment around the turn of the year
+ *
+ * @param {{byDueDate: boolean, days: number}} rule of the country, from the server
+ * @return {string}
+ */
+export function turnOfYearText({ byDueDate, days }) {
+	return byDueDate
+		? t('faktura', 'Regular payments such as rent, insurance or wages that are due at the turn of the year and paid up to {days} days before or after it count in the year in which they were due (§ 19 EStG): rent due on 1 January and paid on 30 December counts in the new year, rent due on 31 December and paid on 5 January in the old one. If a payment was due at another time, for example on 15 December, choose the year of the payment. The tax office accepts up to 15 days, courts have spoken of about 10. Until you choose, the year of the payment counts. The VAT return does not change.', { days })
+		: t('faktura', 'Regular payments such as rent, insurance or wages count in the year they are for if they were both due and paid between 22 December and 10 January (§ 11 EStG): rent for December, due and paid on 5 January, counts in the old year. If a payment was not due within these days, choose the year of the payment. Until you choose, the year of the payment counts. The VAT return does not change.')
+}

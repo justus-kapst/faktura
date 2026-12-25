@@ -210,6 +210,9 @@ final class AtCountryModule extends AbstractCountryModule {
 			'vatNetted' => true,
 			// Due and paid in January: counts in the new year (EStR 2000 Rz 4632)
 			'vatTenDays' => false,
+			// § 19 Abs. 1 and 2 EStG, EStR 2000 Rz 4629 to 4632
+			'turnOfYearDays' => 15,
+			'turnOfYearByDueDate' => true,
 		];
 	}
 

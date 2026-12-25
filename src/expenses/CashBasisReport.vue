@@ -41,6 +41,9 @@
 				{{ assetWarning(w) }}
 				<a href="#/assets" class="cash-basis__link">{{ t('faktura', 'Open the asset register') }}</a>
 			</NcNoteCard>
+			<NcNoteCard v-if="report.turnOfYear?.open" type="warning">
+				{{ n('faktura', 'For %n regular payment around the turn of the year it is not chosen yet in which year it counts, see below the table.', 'For %n regular payments around the turn of the year it is not chosen yet in which year they count, see below the table.', report.turnOfYear.open) }}
+			</NcNoteCard>
 			<p v-if="report.vatMethod === 'gross'" class="muted">
 				{{ t('faktura', 'Gross method: received VAT counts as income and paid input tax as expense, VAT paid to the tax office as expense and refunds as income.') }}
 			</p>
@@ -167,6 +170,12 @@
 					</tfoot>
 				</table>
 			</div>
+			<TurnOfYear
+				:companyId="companyId"
+				:turn="report.turnOfYear"
+				:currency="report.currency"
+				:canEdit="!isViewer"
+				@changed="load" />
 			<template v-if="allowanceRows.length || report.allowances?.open.length">
 				<h3>{{ t('faktura', 'Allowances') }}</h3>
 				<NcNoteCard v-for="o in report.allowances.open" :key="o.name" type="info">
@@ -263,7 +272,7 @@
 </template>
 
 <script setup>
-import { t } from '@nextcloud/l10n'
+import { n, t } from '@nextcloud/l10n'
 import { computed, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
@@ -271,8 +280,10 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import ChangedFigures from './ChangedFigures.vue'
 import DraftNote from './DraftNote.vue'
+import TurnOfYear from './TurnOfYear.vue'
 import { api, errorText } from '../api.js'
 import { formatMoney } from '../dunning.js'
+import { isViewer } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
