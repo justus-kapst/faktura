@@ -85,6 +85,8 @@ describe('listStatus', () => {
 	it('marks invoices with too much money', () => {
 		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 3000 }), '2027-02-01').key).toBe('overpaid')
 		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 0 }), '2027-02-01').key).toBe('paid')
+		expect(listStatus(invoice({ paymentStatus: 'paid', writtenOff: 5000 }), '2027-02-01').key).toBe('written_off')
+		expect(listStatus(invoice({ paymentStatus: 'partial', writtenOff: 5000 }), '2026-12-24').key).toBe('partial')
 		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 10, overpaidKept: 10 }), '2027-02-01').key).toBe('paid')
 		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 20, overpaidKept: 10 }), '2027-02-01').key).toBe('overpaid')
 	})

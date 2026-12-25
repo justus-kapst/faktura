@@ -60,6 +60,15 @@ amount and its VAT for what was paid by mistake, as the VAT return contains
 that VAT and the file does not, and `overpaid` for reminder fees and interest,
 which have no VAT.
 
+An invoice written off as uncollectible is booked on its day against the
+account for bad debts of its VAT rate ("Uncollectible invoices"), with its VAT,
+and clears the open item. If the customer pays after all, the same entry is
+booked the other way round on the day of the payment. Invoices without VAT use
+the revenue account of their VAT case, so export and VAT return agree; small
+businesses have an account of their own. Defaults: SKR03 2406 (19 %), 2401
+(7 %), 2400; SKR04 6936, 6931, 6930; EKR 7804 (20 %), 7806 (13 %), 7805 (10 %),
+7803 (4.9 %), 7807.
+
 Reverse charge on purchases is not supported yet: the VAT the company owes
 itself is neither in this file nor in the VAT return. Purchases without VAT
 from a foreign supplier (country or VAT ID) or in the category
@@ -107,7 +116,7 @@ with 9, because invoices and credit notes often have the same digits).
 The settings hold the chart (SKR03 or SKR04 in Germany, EKR in Austria) and
 one account per key: money accounts, revenue per rate and per VAT case
 (intra-community supply, export, EU services, domestic reverse charge, small
-business, exempt, German zero rate, not taxable) and one expense account per category.
+business, exempt, German zero rate, not taxable), bad debts per rate, and one expense account per category.
 "Fixed assets" (default SKR03 0490, SKR04 0690, EKR 0600) takes purchases that are in
 the asset register; their depreciation is not exported, the tax advisor books
 it from the register. Low-value assets written off at once stay on the
@@ -145,7 +154,7 @@ change the settings.
 - VAT keys: rate with USt-Code 2 (output) or 1 (input); 01 export, 02
   intra-community supply, 03 EU services; special codes 14 (domestic reverse
   charge), 22 (small business), 13 (exempt); 99 clears the open item on
-  payments and cash discounts (a discount keeps the special code of its invoice
+  payments, cash discounts and bad debts (a discount keeps the special code of its invoice
   if there is one). The discount comes before the payment of the same day. Belegkreise AR (invoices), ER (expenses), BA (payments).
 - Services to businesses outside the EU have no VAT key: which one RZL expects
   is open.

@@ -31,6 +31,9 @@ Reminders are issued in the name of the owner who switched the automatic
 dunning on or last saved its settings; if that person leaves the company,
 the run stops and the owners get a notification.
 
+An invoice that will never be paid can be written off on its page ("Write off as
+uncollectible"). It is then no longer reminded.
+
 ### When an invoice is reminded automatically
 
 All of these must hold (`lib/Dunning/AutoPolicy.php`):
