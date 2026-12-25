@@ -44,10 +44,14 @@ final class DeCountryModule extends AbstractCountryModule {
 	/**
 	 * § 19 UStG since 2025: previous year at most EUR 25,000, current year at
 	 * most EUR 100,000; the turnover that crosses 100,000 is already taxable.
-	 * In the founding year only EUR 25,000 applies (not modelled).
+	 * In the year the business starts EUR 25,000 is the limit (UStAE 19.1 Abs. 3).
 	 */
 	public function getSmallBusinessLimits(): array {
-		return ['previous' => '25000', 'current' => '100000', 'note' => 'previous year EUR 25,000, current year EUR 100,000'];
+		return ['previous' => '25000', 'current' => '100000', 'founding' => '25000', 'note' => 'previous year EUR 25,000, current year EUR 100,000'];
+	}
+	/** § 19 Abs. 2 UStG: the turnover "nach vereinnahmten Entgelten", down payments included (UStAE 19.2 Abs. 1). */
+	public function countsSmallBusinessTurnoverWhenPaid(): bool {
+		return true;
 	}
 
 	/**

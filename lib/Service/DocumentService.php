@@ -301,13 +301,7 @@ class DocumentService {
 		$this->finalizer->assertConsistent($company, $document);
 		$this->downPayments->assertDeductible($document, $this->lines->findByDocument($companyId, $id));
 		if ($company->getSmallBusiness() && $document->getType() === 'invoice') {
-			// The turnover that crosses the limit is already taxable (DE § 19 UStG,
-			// AT § 6 Abs. 1 Z 27 UStG beyond the tolerance), so such an invoice
-			// must not be issued without VAT.
-			$year = (int)substr($document->getIssueDate() ?? LocalDate::today($this->time), 0, 4);
-			if ($this->smallBusiness->excess($company, $year, $document->getGrossTotal()) > 0) {
-				throw new FinalizationException('small_business_limit', 'With this invoice the turnover exceeds the small business limit. The invoice must show VAT: turn off the small business setting and charge VAT.');
-			}
+			$this->smallBusiness->assertWithinLimits($company, $document);
 		}
 	}
 

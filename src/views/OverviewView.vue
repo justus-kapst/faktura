@@ -14,6 +14,7 @@
 		<NcLoadingIcon v-else-if="loading" :size="32" />
 		<template v-else>
 			<NcNoteCard v-if="failed.length" type="warning" :text="t('faktura', 'Not everything could be loaded, so these figures are incomplete: {list}. Please reload the page.', { list: failed.map((key) => PARTS[key]).join(', ') })" />
+			<NcNoteCard v-if="smallBusiness && smallBusiness.level !== 'ok'" :type="SMALL_BUSINESS_CARD[smallBusiness.level]" :text="smallBusinessText(smallBusiness)" />
 			<div class="overview__kpis">
 				<a class="kpi" href="#/invoices" @click.prevent="$emit('go', 'invoices')">
 					<span>{{ t('faktura', 'Open') }}</span>
@@ -170,6 +171,7 @@ import { api, errorText } from '../api.js'
 import { formatDate, listStatus, localToday, openCents, typeLabel, viewOf } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
+import { SMALL_BUSINESS_CARD, smallBusinessText } from '../smallBusiness.js'
 import { currentCompany } from '../store.js'
 
 const props = defineProps({
@@ -184,6 +186,8 @@ const invoices = ref([])
 const quotes = ref([])
 const overdue = ref([])
 const bankOpen = ref(0)
+/** turnover against the small business limits, null for other companies */
+const smallBusiness = ref(null)
 /** parts that could not be loaded, keys of PARTS */
 const failed = ref([])
 const PARTS = {
@@ -191,6 +195,7 @@ const PARTS = {
 	overdue: t('faktura', 'Past due'),
 	bank: t('faktura', 'Bank transactions to assign'),
 	cash: t('faktura', 'Cash sales'),
+	limit: t('faktura', 'Small business limit'),
 }
 const today = localToday()
 
@@ -308,22 +313,24 @@ async function loadReport() {
 onMounted(async () => {
 	loadReport()
 	try {
-		const [inv, quo, due, bank, cash] = await Promise.allSettled([
+		const [inv, quo, due, bank, cash, limit] = await Promise.allSettled([
 			api.documents.list(props.companyId, 'invoice,credit_note'),
 			api.documents.list(props.companyId, 'quote,order_confirmation,delivery_note'),
 			api.dunning.overdue(props.companyId),
 			api.bank.entries(props.companyId, 'open'),
 			// The chart may reach back into last year
 			api.cashBook.income(props.companyId, (Number(today.slice(0, 4)) - 1) + '-01-01'),
+			api.companies.smallBusiness(props.companyId),
 		])
 		if (inv.status === 'rejected') {
 			throw inv.reason
 		}
 		invoices.value = inv.value
-		failed.value = Object.entries({ quotes: quo, overdue: due, bank, cash }).filter(([, result]) => result.status === 'rejected').map(([key]) => key)
+		failed.value = Object.entries({ quotes: quo, overdue: due, bank, cash, limit }).filter(([, result]) => result.status === 'rejected').map(([key]) => key)
 		quotes.value = quo.status === 'fulfilled' ? quo.value : []
 		cashIncome.value = cash.status === 'fulfilled' ? cash.value : {}
 		overdue.value = due.status === 'fulfilled' ? due.value : []
+		smallBusiness.value = limit.status === 'fulfilled' ? limit.value.status : null
 		bankOpen.value = bank.status === 'fulfilled' ? bank.value.length : 0
 	} catch (e) {
 		error.value = errorText(e)

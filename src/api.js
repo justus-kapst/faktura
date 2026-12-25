@@ -229,6 +229,7 @@ export const api = {
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/documents/${id}`, data),
 		remove: (companyId, id, revision) => request('delete', `/companies/${companyId}/documents/${id}`, undefined, { revision }),
 		finalize: (companyId, id, revision) => request('post', `/companies/${companyId}/documents/${id}/finalize`, { revision }),
+		smallBusinessChecked: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/small-business-checked`),
 		check: (companyId, id) => request('get', `/companies/${companyId}/documents/${id}/check`),
 		setStatus: (companyId, id, status) => request('post', `/companies/${companyId}/documents/${id}/status`, { status }),
 		copy: (companyId, id) => request('post', `/companies/${companyId}/documents/${id}/copy`),

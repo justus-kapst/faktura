@@ -91,6 +91,9 @@
 					<NcButton v-if="message.fix.company" @click="fixCompany">
 						{{ t('faktura', 'Complete company data') }}
 					</NcButton>
+					<NcButton v-if="message.fix.smallBusiness" @click="keepWithoutVat">
+						{{ t('faktura', 'May still be without VAT') }}
+					</NcButton>
 					<NcButton v-if="message.fix.customer && form.customerId" @click="openCustomerEdit">
 						{{ t('faktura', 'Complete customer data') }}
 					</NcButton>
@@ -454,6 +457,9 @@
 							<div class="check__fix">
 								<NcButton v-if="check.fix.company" size="small" @click="fixCompany">
 									{{ t('faktura', 'Complete company data') }}
+								</NcButton>
+								<NcButton v-if="check.fix.smallBusiness" size="small" @click="keepWithoutVat">
+									{{ t('faktura', 'May still be without VAT') }}
 								</NcButton>
 								<NcButton v-if="check.fix.customer && form.customerId" size="small" @click="openCustomerEdit">
 									{{ t('faktura', 'Complete customer data') }}
@@ -1322,6 +1328,38 @@ async function finalize(next = '') {
 	}
 }
 
+/** The turnover is above a limit, see SmallBusinessMonitor */
+const SMALL_BUSINESS_ERRORS = {
+	small_business_previous: t('faktura', 'The turnover of the year before was above the small business limit, so this invoice must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply. If the supply was still made before 1 January, enter its date here: then no VAT is due.'),
+	small_business_limit: t('faktura', 'With this invoice the turnover exceeds the small business limit, so it must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply again.'),
+	small_business_when_paid: t('faktura', 'If this invoice is paid this year, the turnover exceeds the small business limit, and the invoice must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply.'),
+}
+
+/** The user knows better than the turnover counted by Faktura */
+async function keepWithoutVat() {
+	if (!await confirmAction({
+		title: t('faktura', 'Invoice without VAT all the same?'),
+		lines: [
+			t('faktura', 'Faktura cannot tell what does not count for the limit, for example the sale of assets or services taxable in another country.')
+			+ (currentCompany.value?.countryCode === 'DE' ? ' ' + t('faktura', 'What is only paid next year does not count this year either.') : ''),
+			t('faktura', 'If you confirm, Faktura no longer blocks invoices because of this limit in this year, also recurring ones. If the turnover counts after all, you owe the VAT yourself.'),
+		],
+		action: t('faktura', 'I have checked it'),
+	})) {
+		return
+	}
+	busy.value = true
+	try {
+		await api.documents.smallBusinessChecked(props.companyId, props.id)
+		message.value = null
+		await runCheck()
+	} catch (e) {
+		message.value = { type: 'error', text: errorText(e) }
+	} finally {
+		busy.value = false
+	}
+}
+
 /**
  * Message for a failed finalization check, with buttons that lead to the fix
  *
@@ -1335,13 +1373,13 @@ function finalizeError(e) {
 	const missing = e.missing ?? []
 	return {
 		type: 'error',
-		text: e.code === 'small_business_limit'
-			? t('faktura', 'With this invoice the turnover exceeds the small business limit, so it must show VAT. Turn off "Small business" in the company settings, then the VAT rates apply again.')
-			: e.code === 'direct_debit'
+		text: SMALL_BUSINESS_ERRORS[e.code]
+			?? (e.code === 'direct_debit'
 				? t('faktura', 'The invoice is to be paid by direct debit, but the customer has no usable SEPA mandate (or the creditor identifier or IBAN of the company is missing).')
-				: (missing.length ? missingDataText(missing) : errorText(e)),
+				: (missing.length ? missingDataText(missing) : errorText(e))),
 		fix: {
-			company: missing.some((k) => k.startsWith('seller.')) || e.code === 'small_business_limit',
+			company: missing.some((k) => k.startsWith('seller.')) || e.code in SMALL_BUSINESS_ERRORS,
+			smallBusiness: e.code in SMALL_BUSINESS_ERRORS,
 			customer: missing.some((k) => k.startsWith('buyer.')),
 		},
 	}

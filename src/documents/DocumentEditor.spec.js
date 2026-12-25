@@ -15,7 +15,7 @@ vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() 
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), pdfUrl: () => '/pdf', xmlUrl: () => '/xml' },
+		documents: { get: vi.fn(), downPayment: vi.fn(), update: vi.fn(), remove: vi.fn(), copy: vi.fn(), finalize: vi.fn(), check: vi.fn(), smallBusinessChecked: vi.fn(() => Promise.resolve({})), pdfUrl: () => '/pdf', xmlUrl: () => '/xml' },
 		customers: { list: vi.fn(() => Promise.resolve([])), create: vi.fn() },
 		articles: { list: vi.fn(() => Promise.resolve([])) },
 	},
@@ -94,6 +94,19 @@ describe('DocumentEditor', () => {
 		expect(wrapper.text()).toContain('This draft was changed in the meantime')
 		await wrapper.vm.$.setupState.remove()
 		expect(api.documents.remove.mock.calls).toEqual([[1, 5, 'r1+']])
+	})
+
+	it('lets the user overrule the small business limit after a question', async () => {
+		api.documents.check.mockRejectedValueOnce(new ApiError('Above', 409, 'small_business_previous'))
+		await open({ customerId: 9 })
+		expect(wrapper.text()).toContain('The turnover of the year before was above the small business limit')
+		spawnDialog.mockResolvedValueOnce(false)
+		await click('May still be without VAT')
+		expect(api.documents.smallBusinessChecked).not.toHaveBeenCalled()
+		spawnDialog.mockResolvedValueOnce(true)
+		await click('May still be without VAT')
+		expect(api.documents.smallBusinessChecked.mock.calls).toEqual([[1, 5]])
+		expect(wrapper.text()).toContain('All data for the invoice and e-invoice is complete.')
 	})
 
 	it('creates a customer without leaving the document and selects it', async () => {
