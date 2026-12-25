@@ -131,7 +131,7 @@ final class VatPaymentServiceTest extends TestCase {
 
 	public function testRefusesInvalidInput(): void {
 		$this->company('DE');
-		foreach ([['amount' => '0'], ['amount' => '-5'], ['period' => '13'], ['paidOn' => '2025-02-30'], ['paidOn' => '2099-01-01'], ['vatYear' => '']] as $wrong) {
+		foreach ([['amount' => '0'], ['amount' => '-5'], ['period' => '13'], ['paidOn' => '2025-02-30'], ['paidOn' => '0025-05-10'], ['paidOn' => '2099-01-01'], ['vatYear' => '']] as $wrong) {
 			try {
 				$this->pay($wrong);
 				self::fail(json_encode($wrong) ?: '');

@@ -282,8 +282,11 @@
 				]"
 				@update:open="(open) => { if (!open) confirm = null }">
 				<template v-if="confirm.kind === 'book'">
-					<NcNoteCard v-if="isFuture(form.receiptDate)" type="warning" :text="t('faktura', 'The receipt date {date} is in the future. Is that right?', { date: formatDate(form.receiptDate) })" />
-					<NcNoteCard v-if="isFuture(form.paidOn)" type="warning" :text="t('faktura', 'The payment date {date} is in the future. Is that right?', { date: formatDate(form.paidOn) })" />
+					<NcNoteCard
+						v-for="note in expenseDateNotes(form, cashBookStart)"
+						:key="note"
+						type="warning"
+						:text="note" />
 					<ul class="fk-dialog__facts">
 						<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
 						<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
@@ -356,7 +359,7 @@ import TripDialog from './TripDialog.vue'
 import { api, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
-import { formatDate, localToday } from '../documents.js'
+import { expenseDateNotes, localToday } from '../documents.js'
 import { formatMoney, paymentMethodOptions } from '../dunning.js'
 import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
@@ -467,6 +470,9 @@ const status = computed(() => {
 })
 const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10), taxDate: expense.value?.receiptDate?.slice(0, 10) }, confirm.value?.date ?? ''))
 
+/** first day of the cash book, null if none is kept */
+const cashBookStart = ref(null)
+
 /** the server found another expense with the same receipt number */
 const duplicate = ref(false)
 const loadedLines = ref('')
@@ -491,6 +497,7 @@ function fill(data) {
 	cashEntry.value = data.cashEntry ?? null
 	reversedBy.value = data.reversedBy ?? null
 	reversibleFrom.value = data.reversibleFrom ?? null
+	cashBookStart.value = data.cashBookStart ?? null
 	const e = data.expense
 	form.value = {
 		supplierName: e.supplierName ?? '',
@@ -644,11 +651,6 @@ async function doBook() {
 	} finally {
 		busy.value = false
 	}
-}
-
-/** @param {string} date "YYYY-MM-DD" or empty */
-function isFuture(date) {
-	return !!date && date > localToday()
 }
 
 function reverse() {

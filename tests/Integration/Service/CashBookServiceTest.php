@@ -194,7 +194,10 @@ final class CashBookServiceTest extends TestCase {
 		$this->pay($invoice, '19', $this->m2 . '-20'); // before the start: part of the opening balance
 		$this->expense('30', $this->m1 . '-05');
 		$this->pay($invoice, '50', $this->m1 . '-05');
+		$payments = Server::get(PaymentService::class);
+		self::assertNull($payments->cashBookStart(self::USER, $this->companyId));
 		$this->start('10', $this->m1 . '-01');
+		self::assertSame($this->m1 . '-01', $payments->cashBookStart(self::USER, $this->companyId));
 
 		$month = $this->month($this->m1);
 		self::assertSame([5000, -3000], array_column($month['entries'], 'amount'));

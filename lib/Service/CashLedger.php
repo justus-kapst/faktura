@@ -55,6 +55,12 @@ class CashLedger {
 		return LocalDate::today($this->time);
 	}
 
+	/** First day of the cash book, null if none is kept. */
+	public function startDate(int $companyId): ?string {
+		$book = $this->books->findOfCompany($companyId);
+		return $book === null ? null : substr($book->getStartDate(), 0, 10);
+	}
+
 	/** Whether cash movements of that day belong into the cash book. */
 	public function covers(int $companyId, string $date): bool {
 		$book = $this->books->findOfCompany($companyId);

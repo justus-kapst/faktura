@@ -78,7 +78,7 @@ class DirectDebitService {
 	 */
 	public function candidates(string $userId, int $companyId, ?string $collectionDate): array {
 		$this->access->requireMember($userId, $companyId);
-		$date = $collectionDate !== null && self::isDate($collectionDate) ? $collectionDate : $this->defaultCollectionDate();
+		$date = $collectionDate !== null && LocalDate::isDate($collectionDate) ? $collectionDate : $this->defaultCollectionDate();
 		$pending = $this->runItems->findByDocumentInRunStatus($companyId, [SepaRun::STATUS_CREATED]);
 		$byCustomer = [];
 		$items = [];
@@ -158,11 +158,9 @@ class DirectDebitService {
 	public function create(string $userId, int $companyId, array $input): array {
 		$this->access->requireEditor($userId, $companyId);
 		$v = new Validator($input);
-		$collectionDate = $v->string('collectionDate', true, 10);
+		$collectionDate = $v->date('collectionDate', true);
 		$today = $this->today();
-		if ($collectionDate !== null && !self::isDate($collectionDate)) {
-			$v->addError('collectionDate', 'Invalid date');
-		} elseif ($collectionDate !== null && $collectionDate < TargetCalendar::addBusinessDays($today, 1)) {
+		if ($collectionDate !== null && $collectionDate < TargetCalendar::addBusinessDays($today, 1)) {
 			$v->addError('collectionDate', 'Must be at least one bank business day after today');
 		} elseif ($collectionDate !== null && !TargetCalendar::isBusinessDay($collectionDate)) {
 			$v->addError('collectionDate', 'Not a bank business day (weekend or TARGET holiday)');
@@ -445,11 +443,9 @@ class DirectDebitService {
 				throw new FinalizationException('sepa_run_status', 'This file is already booked or cancelled.');
 			}
 			$v = new Validator($input);
-			$explicit = $v->string('paidOn', false, 10);
+			$explicit = $v->date('paidOn');
 			$paidOn = $explicit ?? substr($run->getCollectionDate(), 0, 10);
-			if (!self::isDate($paidOn)) {
-				$v->addError('paidOn', 'Invalid date');
-			} elseif ($explicit !== null && $paidOn > $this->today()) {
+			if ($explicit !== null && $paidOn > $this->today()) {
 				$v->addError('paidOn', 'Must not be in the future');
 			}
 			$v->throwIfInvalid();
@@ -631,10 +627,5 @@ class DirectDebitService {
 	 */
 	private function defaultCollectionDate(): string {
 		return TargetCalendar::addBusinessDays($this->today(), 2);
-	}
-
-	private static function isDate(string $value): bool {
-		$d = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-		return $d !== false && $d->format('Y-m-d') === $value;
 	}
 }

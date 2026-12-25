@@ -65,10 +65,7 @@ class PaymentService {
 		$this->access->requireEditor($userId, $companyId);
 		$v = new Validator($input);
 		$amount = $v->cents('amount', 1);
-		$paidOn = $v->string('paidOn', true, 10);
-		if ($paidOn !== null && !LocalDate::isDate($paidOn)) {
-			$v->addError('paidOn', 'Invalid date');
-		}
+		$paidOn = $v->date('paidOn', true);
 		$method = (string)$v->oneOf('method', Payment::METHODS, 'transfer');
 		$reference = $v->string('reference');
 		$bankAccountId = $v->int('bankAccountId', 1);
@@ -240,6 +237,12 @@ class PaymentService {
 	public function cashBookIds(string $userId, int $companyId, int $documentId): array {
 		$this->access->requireMember($userId, $companyId);
 		return $this->cashEntries->paymentIdsOfDocument($companyId, $documentId);
+	}
+
+	/** First day of the cash book, null if none is kept: a cash payment before that gets no entry there */
+	public function cashBookStart(string $userId, int $companyId): ?string {
+		$this->access->requireMember($userId, $companyId);
+		return $this->cash->startDate($companyId);
 	}
 
 	/**

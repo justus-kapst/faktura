@@ -375,12 +375,7 @@ class AssetService {
 		$category = $v->oneOf('category', self::ASSET_CATEGORIES, 'depreciation');
 		$a->setCategory((string)$category);
 		foreach (['acquiredOn' => true, 'inServiceOn' => false, 'disposedOn' => false, 'firstRegisteredOn' => false, 'proceedsOn' => false] as $field => $required) {
-			$value = $v->string($field, $required, 10);
-			if ($value !== null && $value !== '' && !self::isDate($value)) {
-				$v->addError($field, 'Invalid date');
-				$value = null;
-			}
-			$values[$field] = $value !== '' ? $value : null;
+			$values[$field] = $v->date($field, $required);
 		}
 		$acquired = (string)($values['acquiredOn'] ?? '');
 		$a->setAcquiredOn($acquired);
@@ -666,9 +661,5 @@ class AssetService {
 			'asset_type' => $a->getAssetType(), 'used' => $a->getUsed(), 'first_registered_on' => $a->getFirstRegisteredOn(),
 			'new_price' => $a->getNewPrice(), 'recognized_cost' => $a->getRecognizedCost(),
 		];
-	}
-
-	private static function isDate(string $value): bool {
-		return (DateTimeImmutable::createFromFormat('!Y-m-d', $value) ?: null)?->format('Y-m-d') === $value;
 	}
 }

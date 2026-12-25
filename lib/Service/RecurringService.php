@@ -439,27 +439,14 @@ class RecurringService {
 		$v = new Validator($input);
 		$frequency = $v->oneOf('frequency', array_keys(Schedule::FREQUENCIES), $existing?->getFrequency() ?? 'monthly');
 		$mode = $v->oneOf('mode', self::MODES, $existing?->getMode() ?? 'draft');
-		$start = self::date($v, 'startDate', true);
-		$end = self::date($v, 'endDate', false);
+		$start = $v->date('startDate', true);
+		$end = $v->date('endDate', openEnd: true);
 		if ($start !== null && $end !== null && $end < $start) {
 			$v->addError('endDate', 'Must not be before the start date');
 		}
 		$active = $v->bool('active', $existing === null ? true : (bool)$existing->getActive());
 		$v->throwIfInvalid();
 		return ['frequency' => (string)$frequency, 'startDate' => (string)$start, 'endDate' => $end, 'mode' => (string)$mode, 'active' => $active];
-	}
-
-	private static function date(Validator $v, string $field, bool $required): ?string {
-		$value = $v->string($field, $required, 10);
-		if ($value === null) {
-			return null;
-		}
-		$date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-		if ($date === false || $date->format('Y-m-d') !== $value) {
-			$v->addError($field, 'Invalid date');
-			return null;
-		}
-		return $value;
 	}
 
 	/**

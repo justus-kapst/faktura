@@ -7,6 +7,8 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Expense\Ai;
 
+use OCA\Faktura\Service\LocalDate;
+
 /**
  * The instruction and answer format for reading a receipt with AI, and the
  * check of the answer. The answer is a JSON object; normalize() turns it
@@ -258,6 +260,6 @@ final class ReceiptAiPrompt {
 		if (!is_string($value) || preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', trim($value), $m) !== 1) {
 			return null;
 		}
-		return checkdate((int)$m[2], (int)$m[3], (int)$m[1]) && (int)$m[1] >= 2000 ? trim($value) : null;
+		return checkdate((int)$m[2], (int)$m[3], (int)$m[1]) && (int)$m[1] >= 2000 && LocalDate::isPossibleYear(trim($value)) ? trim($value) : null;
 	}
 }
