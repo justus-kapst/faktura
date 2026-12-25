@@ -12,6 +12,7 @@ use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentLineMapper;
 use OCA\Faktura\Db\DocumentMapper;
+use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Exception\FinalizationException;
@@ -39,6 +40,7 @@ class PaymentService {
 		private PaymentMapper $payments,
 		private DocumentMapper $documents,
 		private DocumentLineMapper $lines,
+		private DocumentTaxMapper $taxes,
 		private CompanyAccess $access,
 		private AuditLogService $audit,
 		private ITimeFactory $time,
@@ -59,6 +61,7 @@ class PaymentService {
 
 	/**
 	 * @param array<string, mixed> $input amount (decimal string), paidOn, method, reference, bankAccountId, withDiscount (the rest is the agreed cash discount),
+	 *                                    refund (true: money paid back to the customer who paid too much on the invoice; amount stays positive),
 	 *                                    requestId (optional, chosen by the client: sending the same request again returns the payment of the first time)
 	 */
 	public function add(string $userId, int $companyId, int $documentId, array $input): Payment {
@@ -75,6 +78,12 @@ class PaymentService {
 		$requestId = $v->string('requestId', false, 64);
 		$v->throwIfInvalid();
 		$withDiscount = in_array($input['withDiscount'] ?? false, [true, 1, '1', 'true'], true);
+		$refund = in_array($input['refund'] ?? false, [true, 1, '1', 'true'], true);
+		if ($refund && $this->documents->findInCompany($companyId, $documentId)->getType() !== 'invoice') {
+			// Everything recorded on a credit note is a refund
+			$refund = false;
+		}
+		$amount = $refund ? -(int)$amount : (int)$amount;
 		$repeated = fn (): ?Payment => $this->repeated($companyId, $documentId, $amount, (string)$paidOn, $method, $withDiscount, $requestId);
 		$first = $repeated();
 		if ($first !== null) {
@@ -84,13 +93,13 @@ class PaymentService {
 			$this->bankAccounts->activeAccount($companyId, $bankAccountId);
 		}
 		$discount = 0;
-		if ($withDiscount) {
+		if ($withDiscount && !$refund) {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
-			$discount = self::discountFor($document, (int)$amount);
+			$discount = self::discountFor($document, $amount);
 		}
 		try {
-			return $this->record($companyId, $documentId, $amount, (string)$paidOn, $method, $reference, null, $userId, $bankAccountId, discount: $discount, requestId: $requestId, withDiscount: $withDiscount);
+			return $this->record($companyId, $documentId, $amount, (string)$paidOn, $method, $reference, null, $userId, $bankAccountId, discount: $discount, requestId: $requestId, withDiscount: $withDiscount, refund: $refund);
 		} catch (Throwable $e) {
 			// Both arrived at the same time and the other one was faster
 			return $repeated() ?? throw $e;
@@ -117,19 +126,23 @@ class PaymentService {
 	 * @param int $amount cents; negative for return debits and reversals
 	 * @param ?int $reversesId cash payment taken back by this one
 	 * @param int $discount cash discount in cents granted with this payment
+	 * @param bool $refund the negative amount is paid back to the customer, who had paid too much
 	 */
-	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null, ?int $reversesId = null, ?string $reason = null, int $discount = 0, ?string $requestId = null, bool $withDiscount = false): Payment {
+	public function record(int $companyId, int $documentId, int $amount, string $paidOn, string $method, ?string $reference, ?string $fingerprint, ?string $userId, ?int $bankAccountId = null, ?int $reversesId = null, ?string $reason = null, int $discount = 0, ?string $requestId = null, bool $withDiscount = false, bool $refund = false): Payment {
 		if ($method === 'cash') {
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			$this->cash->prepare($companyId, $paidOn, $document->getType() === 'credit_note' ? -$amount : $amount);
 		}
-		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason, $discount, $requestId, $withDiscount): Payment {
+		return $this->atomic(function () use ($companyId, $documentId, $amount, $paidOn, $method, $reference, $fingerprint, $userId, $bankAccountId, $reversesId, $reason, $discount, $requestId, $withDiscount, $refund): Payment {
 			$this->audit->lock($companyId);
 			/** @var Document $document */
 			$document = $this->documents->findInCompany($companyId, $documentId);
 			if ($document->getStatus() !== 'final' || !in_array($document->getType(), ['invoice', 'credit_note'], true)) {
 				throw new FinalizationException('payment', 'Payments can only be recorded for issued invoices and credit notes.');
+			}
+			if ($refund && -$amount > ($left = $this->refundable($document))) {
+				throw new ValidationException(['amount' => $left > 0 ? 'More than was paid too much' : 'Nothing was paid too much on this invoice']);
 			}
 			$payment = new Payment();
 			$payment->setCompanyId($companyId);
@@ -150,7 +163,7 @@ class PaymentService {
 				'payment_id' => $payment->getId(), 'amount' => $amount, 'paid_on' => $paidOn, 'method' => $method,
 			] + ($reversesId !== null ? ['reverses' => $reversesId] : []));
 			$this->cash->recordPayment($payment, $document, $userId, true, $reason);
-			if ($amount < 0 && $document->getType() === 'invoice') {
+			if ($amount < 0 && !$refund && $document->getType() === 'invoice') {
 				// The money went back (returned debit, reversal): so does the discount it earned
 				$discount = -$this->discounted($document);
 			}
@@ -421,8 +434,66 @@ class PaymentService {
 		return array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $this->payments->findByDocument($document->getCompanyId(), (int)$document->getId())));
 	}
 
+	/**
+	 * What the customer has paid beyond an invoice: by mistake, and as reminder
+	 * fees and default interest.
+	 *
+	 * @return array{surplus: int, charges: int} cents
+	 */
+	public function overpaid(Document $document): array {
+		$settlement = $document->getType() === 'invoice' && $document->getStatus() === 'final' && $this->received($document) > 0
+			? $this->taxes->findSettlement($document->getCompanyId(), (int)$document->getId()) : null;
+		return $settlement === null ? ['surplus' => 0, 'charges' => 0] : PaidTaxes::overpaid($settlement['invoice'], $settlement['credits'], $settlement['payments']);
+	}
+
+	/** Cents that can be paid back on the invoice itself, fees and interest included */
+	private function refundable(Document $document): int {
+		return array_sum($this->overpaid($document));
+	}
+
+	/**
+	 * How much of what was paid beyond an invoice are reminder fees and default
+	 * interest. They have no VAT, unlike what was paid by mistake.
+	 *
+	 * @param mixed $amount decimal string; null: what the reminders asked for
+	 */
+	public function setCharges(string $userId, int $companyId, int $documentId, mixed $amount): Document {
+		$this->access->requireEditor($userId, $companyId);
+		$charges = null;
+		if ($amount !== null) {
+			$v = new Validator(['amount' => $amount]);
+			$charges = $v->cents('amount', 0);
+			if ($charges === null) {
+				$v->addError('amount', 'Required');
+			}
+			$v->throwIfInvalid();
+		}
+		return $this->atomic(function () use ($userId, $companyId, $documentId, $charges): Document {
+			$this->audit->lock($companyId);
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			if ($charges !== null && $charges > $this->refundable($document)) {
+				throw new ValidationException(['amount' => 'More than was paid beyond the invoice']);
+			}
+			if ($document->getPaidCharges() !== $charges) {
+				$this->audit->record($companyId, $userId, 'document', $documentId, 'paid_charges', ['amount' => $charges, 'before' => $document->getPaidCharges()]);
+				$document->setPaidCharges($charges);
+				$this->documents->update($document);
+			}
+			return $this->recalculate($companyId, $documentId);
+		}, $this->db);
+	}
+
+	/** Stores what was paid too much, for all invoices: once after the update, and for a restored backup. */
+	public function recalculateOverpaid(?int $companyId = null): void {
+		foreach ($this->documents->findPaidBeyond($companyId) as ['company_id' => $company, 'id' => $id]) {
+			$this->recalculate($company, $id);
+		}
+	}
+
 	private function setPaid(Document $document, int $paid): Document {
 		$document->setPaidTotal($paid);
+		$document->setOverpaid($this->overpaid($document)['surplus']);
 		$document->setPaymentStatus(match (true) {
 			$paid >= $document->getGrossTotal() => 'paid',
 			$paid > 0 => 'partial',

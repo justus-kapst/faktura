@@ -53,8 +53,11 @@ document was issued or the expense booked, also when the company became or
 stopped being a small business since.
 
 A payment is always booked in full against the customer. If it exceeds the
-invoice, the excess has no VAT, stays open on the debtor account and is
-reported as a warning (`overpaid`).
+invoice, the excess stays open on the debtor account until it is paid back
+(a negative payment) and is reported as a warning: `overpaid_vat` with the
+amount and its VAT for what was paid by mistake, as the VAT return contains
+that VAT and the file does not, and `overpaid` for reminder fees and interest,
+which have no VAT.
 
 Reverse charge on purchases is not supported yet: the VAT the company owes
 itself is neither in this file nor in the VAT return. Purchases without VAT

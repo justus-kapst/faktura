@@ -15,11 +15,13 @@ use OCA\Faktura\Money\Money;
  *
  * Invoices are paid by incoming money, correction documents (stored with
  * positive amounts, type 381) are paid out to the customer, so they match
- * outgoing transactions.
+ * outgoing transactions. So does what was paid too much on an invoice.
  */
 final class OpenItem {
 	public const TYPE_INVOICE = 'invoice';
 	public const TYPE_CREDIT_NOTE = 'credit_note';
+	/** Invoice on which the customer has paid too much: that is paid back */
+	public const TYPE_OVERPAID = 'overpaid';
 
 	/**
 	 * @param list<string> $customerNames customer name, contact name, known alternative spellings
@@ -40,7 +42,7 @@ final class OpenItem {
 		if ($openAmount->getMinor() <= 0) {
 			throw new InvalidArgumentException('The open amount must be positive.');
 		}
-		if (!in_array($type, [self::TYPE_INVOICE, self::TYPE_CREDIT_NOTE], true)) {
+		if (!in_array($type, [self::TYPE_INVOICE, self::TYPE_CREDIT_NOTE, self::TYPE_OVERPAID], true)) {
 			throw new InvalidArgumentException('Unknown document type: ' . $type);
 		}
 	}

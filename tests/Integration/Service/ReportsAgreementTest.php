@@ -25,6 +25,7 @@ use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentPreviewService;
 use OCA\Faktura\Service\DocumentService;
+use OCA\Faktura\Service\DunningService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaidTaxes;
 use OCA\Faktura\Service\PaymentService;
@@ -663,16 +664,136 @@ final class ReportsAgreementTest extends TestCase {
 		$documents->finalize(self::USER, $this->companyId, (int)$note->getId());
 	}
 
-	public function testOverpaymentIsIncomeWithoutVat(): void {
+	public function testOverpaymentIsTurnover(): void {
 		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']]);
 		$this->pay($invoice, '700');
 		$this->pay($invoice, '700');
 		$f = $this->vatReturn()['fields'];
-		self::assertSame([100000, 19000], [$f['81']['base'], $f['81']['tax']]);
+		self::assertSame([117647, 22353], [$f['81']['base'], $f['81']['tax']]);
 		$income = $this->summary()['income'];
-		self::assertSame([140000, 19000, 21000], [$income['gross'], $income['tax'], $income['taxFree']]);
-		$overpaid = array_column($this->warnings(), 'document', 'code')['overpaid'];
-		self::assertStringEndsWith('(210,00 EUR)', $overpaid);
+		self::assertSame([140000, 22353, 0], [$income['gross'], $income['tax'], $income['taxFree']]);
+		$overpaid = array_column($this->warnings(), 'document', 'code')['overpaid_vat'];
+		self::assertStringEndsWith('(210,00 EUR, 33,53 EUR)', $overpaid);
+	}
+
+	/** @return iterable<string, array{string, bool, bool, list<int>}> country, VAT when paid, small business, base by month (the whole year for a small business) */
+	public static function overpayments(): iterable {
+		// 1,000 net in January, paid in February and once more in March; half of that paid back in April, the rest in May
+		yield 'DE by invoice' => ['DE', false, false, [100000, 0, 100000, -50000, -50000]];
+		yield 'DE by payment' => ['DE', true, false, [0, 100000, 100000, -50000, -50000]];
+		yield 'AT by invoice' => ['AT', false, false, [100000, 0, 100000, -50000, -50000]];
+		yield 'AT by payment' => ['AT', true, false, [0, 100000, 100000, -50000, -50000]];
+		yield 'DE small business' => ['DE', false, true, []];
+		yield 'AT small business' => ['AT', false, true, []];
+	}
+
+	/**
+	 * DE UStAE 10.1 Abs. 3 S. 6, AT UStR Rz 651: turnover until it is paid back.
+	 *
+	 * @param list<int> $expected
+	 */
+	#[DataProvider('overpayments')]
+	public function testWhatWasPaidTwiceCountsUntilItIsPaidBack(string $country, bool $cashBasis, bool $small, array $expected): void {
+		$this->change(static function ($c) use ($country, $cashBasis, $small): void {
+			$c->setCountryCode($country);
+			$c->setVatCashBasis($cashBasis);
+			$c->setSmallBusiness($small);
+		});
+		$year = (int)date('Y') - 1;
+		$rate = $country === 'DE' ? 19 : 20;
+		$gross = $small ? 1000 : 1000 + 10 * $rate;
+		$payments = Server::get(PaymentService::class);
+		$export = Server::get(AccountingExportService::class);
+		$format = $country === 'DE' ? 'datev' : 'rzl';
+		$documents = Server::get(DocumentMapper::class);
+		$overpaid = fn (int $id): int => $documents->findInCompany($this->companyId, $id)->getOverpaid();
+		$pay = fn (int $id, float $amount, string $month, bool $refund = false) => $payments->add(self::USER, $this->companyId, $id, ['amount' => (string)$amount, 'paidOn' => "$year-$month-20", 'refund' => $refund]);
+		$invoice = $this->document($this->customer($country), [['1000', $small ? 'exempt' : 'standard']], ['type' => 'invoice', 'issueDate' => "$year-01-05"]);
+		$pay($invoice, $gross, '02');
+		self::assertSame(0, $overpaid($invoice));
+		$pay($invoice, $gross, '03');
+		self::assertSame($gross * 100, $overpaid($invoice));
+		$export->export(self::USER, $this->companyId, $format, $year, '04');
+		sleep(2);
+		$pay($invoice, $gross / 2, '04', true);
+		try {
+			$pay($invoice, $gross / 2 + 0.01, '05', true);
+			self::fail('more than was paid too much');
+		} catch (ValidationException $e) {
+			self::assertArrayHasKey('amount', $e->errors);
+		}
+		self::assertSame($gross * 50, $overpaid($invoice));
+
+		$report = fn (string $period): array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period);
+		$income = fn (): array => Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year)['income'];
+		self::assertSame($gross * 150, $income()['gross']);
+		if (!$small) {
+			self::assertSame($gross * 50, $report('year')['overpaid'][0]['amount']);
+			self::assertCount(1, $report('04')['late']['records'], 'the refund was entered after the export');
+			$warned = array_column($export->preview(self::USER, $this->companyId, $format, $year, '03')['warnings'], 'document', 'code')['overpaid_vat'];
+			self::assertStringContainsString(number_format($rate * 10, 2, ',', '.') . ' EUR)', $warned);
+		}
+		$pay($invoice, $gross / 2, '05', true);
+		self::assertSame([0, $gross * 100], [$overpaid($invoice), $income()['gross']]);
+		self::assertSame('paid', $documents->findInCompany($this->companyId, $invoice)->getPaymentStatus());
+		foreach ($expected as $i => $base) {
+			$r = $report(sprintf('%02d', $i + 1));
+			self::assertSame((int)round($base * $rate / 100), $r['payable'], 'month ' . ($i + 1));
+		}
+		self::assertSame($small ? 0 : $rate * 1000, $report('year')['payable']);
+		self::assertSame([], $report('year')['overpaid']);
+
+		// Periods that were over before the update
+		$config = Server::get(IAppConfig::class);
+		$since = $config->getValueInt('faktura', ChangedFigures::SINCE);
+		try {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, time() + 5);
+			self::assertSame($small ? [0, 0, 0, 0, 0] : [0, 0, 1, 1, 1], array_map(static fn (int $m): int => count($report(sprintf('%02d', $m))['changed']['documents'] ?? []), [1, 2, 3, 4, 5]));
+		} finally {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
+		}
+	}
+
+	/** Reminder fees are damages without VAT, whatever else was paid too much. */
+	public function testReminderFeesPaidWithTheInvoice(): void {
+		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => date('Y-m-d', (int)strtotime('-60 days'))]);
+		$dunning = Server::get(DunningService::class);
+		$settings = $dunning->settings(self::USER, $this->companyId);
+		$settings['levels'][0]['fee'] = '5';
+		$dunning->updateSettings(self::USER, $this->companyId, $settings);
+		$dunning->create(self::USER, $this->companyId, $invoice);
+		$payments = Server::get(PaymentService::class);
+		$this->pay($invoice, '1200');
+		$document = Server::get(DocumentMapper::class)->findInCompany($this->companyId, $invoice);
+		self::assertSame(['surplus' => 500, 'charges' => 500], $payments->overpaid($document));
+		self::assertSame(500, $document->getOverpaid());
+		self::assertSame(19000 + 80, $this->vatReturn()['outputTax']);
+		self::assertStringEndsWith('(5,00 EUR)', array_column($this->warnings(), 'document', 'code')['overpaid']);
+		$income = $this->summary()['income'];
+		self::assertSame([120000, 19080, 500], [$income['gross'], $income['tax'], $income['taxFree']]);
+
+		// The user knows better
+		self::assertSame(0, $payments->setCharges(self::USER, $this->companyId, $invoice, '10')->getOverpaid());
+		self::assertSame(19000, $this->vatReturn()['outputTax']);
+		self::assertSame(1000, $payments->setCharges(self::USER, $this->companyId, $invoice, '0')->getOverpaid());
+		self::assertSame(500, $payments->setCharges(self::USER, $this->companyId, $invoice, null)->getOverpaid());
+		$this->expectException(ValidationException::class);
+		$payments->setCharges(self::USER, $this->companyId, $invoice, '10.01');
+	}
+
+	/** By invoice the discount has lowered the turnover already, so 23.80 more are turnover again. */
+	public function testDiscountPaidLater(): void {
+		$this->change(static fn ($c) => $c->setVatCashBasis(false));
+		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']], ['type' => 'invoice', 'discountPercent' => '2', 'discountDays' => '14']);
+		$payments = Server::get(PaymentService::class);
+		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '1166.20', 'paidOn' => $this->today, 'withDiscount' => true]);
+		self::assertSame(18620, $this->vatReturn()['outputTax']);
+		$this->pay($invoice, '23.80');
+		self::assertSame(19000, $this->vatReturn()['outputTax']);
+		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '23.80', 'paidOn' => $this->today, 'refund' => true]);
+		self::assertSame(18620, $this->vatReturn()['outputTax']);
+		$document = Server::get(DocumentMapper::class)->findInCompany($this->companyId, $invoice);
+		self::assertSame(['paid', 0], [$document->getPaymentStatus(), $document->getOverpaid()], 'the discount stays');
 	}
 
 	public function testReverseChargeOutsideTheEu(): void {

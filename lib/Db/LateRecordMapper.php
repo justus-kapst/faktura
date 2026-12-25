@@ -154,6 +154,7 @@ class LateRecordMapper {
 	 * @return list<array{kind: string, number: string, date: string, amount: int}>
 	 */
 	private function changingLater(int $companyId, string $from, string $until, array $earlier, ?callable $byInvoice, ?callable $whenRefunded): array {
+		$surplus = $whenRefunded !== null;
 		$whenRefunded ??= static fn (array $r): bool => false;
 		$records = [];
 		$to = date('Y-m-d', (int)strtotime($until . ' +1 day'));
@@ -165,11 +166,13 @@ class LateRecordMapper {
 			$before = [...array_filter($payments, static fn (array $p): bool => !in_array($p['id'], $added, true)), ...$deleted];
 			$found = [];
 			foreach ([false, true] as $whenPaid) {
-				$sums = static function (array $payments) use ($invoice, $credits, $from, $until, $byInvoice, $whenPaid, $whenRefunded): array {
+				$sums = static function (array $payments) use ($invoice, $credits, $from, $until, $byInvoice, $whenPaid, $whenRefunded, $surplus): array {
 					$sums = [];
 					$rows = $whenPaid ? PaidTaxes::rows($invoice, $credits, $payments) : [
 						...array_filter(PaidTaxes::correctionRows($invoice, $credits, $payments), $whenRefunded),
 						...array_filter(PaidTaxes::discountRows($invoice, $credits, $payments), static fn (array $r): bool => !$whenRefunded($r)),
+						// Not in the export, which leaves the surplus on the customer account
+						...($surplus ? PaidTaxes::surplusRows($invoice, $credits, $payments) : []),
 					];
 					foreach ($rows as $r) {
 						if ($r['date'] >= $from && $r['date'] <= $until && $r['category'] !== PaidTaxes::EXCESS

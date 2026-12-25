@@ -213,6 +213,14 @@ scoped libraries and validating it with Mustang.
   method `discount`, so the invoice is paid without a change to it. It is no
   income: the VAT return and the booking export reduce turnover and VAT in the
   ratio of the invoice's VAT rates on the day of the payment.
+- Paid beyond the invoice: what was paid by mistake is turnover at the rates of
+  the invoice until it is paid back (DE UStAE 10.1 Abs. 3 S. 6, AT UStR Rz 651),
+  with both VAT methods. Reminder fees and default interest are damages without
+  VAT: what the reminders had asked for on the day of the payment, or
+  `documents.paid_charges` if the user has entered it. `PaidTaxes` calculates
+  both (`surplusRows()` where the VAT goes by the invoice, `rows()` where it
+  goes by the payment). `documents.overpaid` stores the surplus for lists and
+  the bank matching. A refund is a negative payment on the invoice.
 - Credit notes for paid invoices, where the VAT goes by the invoice: in Germany
   they lower turnover and VAT when the money is paid back
   (`CountryModule::correctsVatWhenRefunded()`, `PaidTaxes::correctionRows()`),

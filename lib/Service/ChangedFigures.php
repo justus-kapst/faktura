@@ -13,8 +13,8 @@ use OCP\IAppConfig;
 
 /**
  * Periods that were over before the update after release 0.12.0 and show
- * other figures since then, because credit notes and refunds are calculated
- * in another way. They may have been filed with the old figures.
+ * other figures since then, because credit notes, refunds and what was paid
+ * beyond an invoice are calculated in another way. They may have been filed with the old figures.
  *
  * Only what was recorded before the update counts, so the old and the new
  * calculation are compared for the same documents and payments.
@@ -60,6 +60,7 @@ class ChangedFigures {
 			];
 			$now = [
 				...array_filter(PaidTaxes::rows($invoice, $credits, $payments), $whenPaid),
+				...array_filter(PaidTaxes::surplusRows($invoice, $credits, $payments), static fn (array $r): bool => !$whenPaid($r)),
 				...array_filter(PaidTaxes::correctionRows($invoice, $credits, $payments), static fn (array $r): bool => !$whenPaid($r) && $whenRefunded($r)),
 				...array_filter(self::corrections($invoice, $credits, PaidTaxes::discountRows($invoice, $credits, $payments)), static fn (array $r): bool => !$whenPaid($r) && !$whenRefunded($r)),
 			];

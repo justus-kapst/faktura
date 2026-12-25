@@ -22,11 +22,13 @@ use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
  * - A cash discount is no payment: like a credit note over all rates it lowers
  *   what the invoice is worth. It belongs to what is left of the invoice after
  *   its credit notes and falls away with it, see discountRows().
- * - What was paid beyond the total (dunning fee, overpayment) has no VAT, nor
- *   has what was paid back beyond the money received.
+ * - What was paid beyond the total by mistake is turnover as well, at the rates
+ *   of the invoice, until it is paid back (DE UStAE 10.1 Abs. 3 S. 6, AT UStR
+ *   Rz 651). Reminder fees and default interest are damages without VAT. So is
+ *   what was paid back beyond the money received.
  */
 class PaidTaxes {
-	/** Category of an amount paid beyond the total of the document */
+	/** Category of reminder fees and interest paid with the document, and of money paid back beyond what was received */
 	public const EXCESS = 'excess';
 
 	public function __construct(
@@ -136,6 +138,158 @@ class PaidTaxes {
 			$before = $now;
 		}
 		return $rows;
+	}
+
+	/**
+	 * What was paid beyond the invoices, for the VAT that goes by the invoice.
+	 *
+	 * @param string $from first day, Y-m-d
+	 * @param string $to day after the last day, Y-m-d
+	 * @return list<array<string, mixed>> see surplusRows()
+	 */
+	public function surplus(int $companyId, string $from, string $to): array {
+		$rows = [];
+		foreach ($this->taxes->findSettlements($companyId, $from, $to) as ['invoice' => $invoice, 'credits' => $credits, 'payments' => $payments]) {
+			foreach (self::surplusRows($invoice, $credits, $payments) as $row) {
+				if ($row['date'] >= $from && $row['date'] < $to) {
+					$rows[] = $row;
+				}
+			}
+		}
+		usort($rows, static fn (array $a, array $b): int => $a['date'] <=> $b['date']);
+		return $rows;
+	}
+
+	/**
+	 * What was paid beyond an invoice until now, in cents.
+	 *
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param list<array<string, mixed>> $credits
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @return array{surplus: int, charges: int} surplus: paid by mistake; charges: reminder fees and interest
+	 */
+	public static function overpaid(array $invoice, array $credits, array $payments): array {
+		$steps = self::steps($invoice, $credits, $payments);
+		$last = end($steps);
+		return $last === false ? ['surplus' => 0, 'charges' => 0] : ['surplus' => $last['surplus'], 'charges' => $last['charges']];
+	}
+
+	/**
+	 * Net and VAT of what was paid beyond the invoice, on the day it changes:
+	 * with the payment, and negative when it is paid back.
+	 *
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param list<array<string, mixed>> $credits
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @return list<array{type: string, number: string, date: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, prepayment: bool, document_id: int, invoice_id: int}>
+	 */
+	public static function surplusRows(array $invoice, array $credits, array $payments): array {
+		$rows = [];
+		$before = [];
+		foreach (self::steps($invoice, $credits, $payments) as $step) {
+			$now = self::surplusTaxes($invoice['taxes'], $step['surplus']);
+			foreach (self::difference($now, $before) as $t) {
+				if ($t['base'] !== 0 || $t['tax'] !== 0) {
+					$rows[] = ['type' => 'surplus', 'number' => $invoice['number'], 'date' => $step['date'], 'buyer_country' => $invoice['buyer_country'],
+						'prepayment' => $invoice['prepayment'] ?? false, 'document_id' => $invoice['id'], 'invoice_id' => $invoice['id']] + $t;
+				}
+			}
+			$before = $now;
+		}
+		return $rows;
+	}
+
+	/**
+	 * What was paid beyond the invoice after each event. Unlike in rows(), a
+	 * cash discount counts as paid: here it has lowered the invoice already.
+	 *
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param list<array<string, mixed>> $credits
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @return list<array{date: string, surplus: int, charges: int}>
+	 */
+	private static function steps(array $invoice, array $credits, array $payments): array {
+		$events = [];
+		foreach ($credits as $c) {
+			$events[] = [$c['date'], 0, $c['id'], $c['id'], 0];
+		}
+		foreach ($payments as $p) {
+			$events[] = [$p['date'], ($p['discount'] ?? false) ? 2 : 1, $p['id'], $p['document_id'], $p['amount']];
+		}
+		sort($events);
+		$paid = $issued = $discount = $steps = [];
+		$granted = 0;
+		$over = ['excess' => 0, 'surplus' => 0, 'charges' => 0];
+		foreach ($events as [$date, $kind, , $documentId, $amount]) {
+			if ($kind === 0) {
+				$issued[$documentId] = true;
+			} elseif ($kind === 1) {
+				$paid[$documentId] = ($paid[$documentId] ?? 0) + $amount;
+			} else {
+				$granted += $amount;
+			}
+			$discount = self::discountParts($invoice, array_values(array_filter($credits, static fn (array $c): bool => isset($issued[$c['id']]))), $granted, $discount);
+			$excess = max(0, ($paid[$invoice['id']] ?? 0) + array_sum(array_map(self::gross(...), $discount)) - $invoice['gross']);
+			foreach ($credits as $c) {
+				$excess -= max(0, ($paid[$c['id']] ?? 0) - $c['gross']);
+			}
+			$over = self::withoutCharges($invoice, $excess, $over, $date);
+			$steps[] = ['date' => $date, 'surplus' => $over['surplus'], 'charges' => $over['charges']];
+		}
+		return $steps;
+	}
+
+	/**
+	 * Divides what was paid beyond the invoice into reminder fees and interest,
+	 * and the rest. Without a choice of the user, the fees are what the
+	 * reminders had asked for on the day of the payment. Money paid back lowers
+	 * the rest first.
+	 *
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param int $excess paid beyond the invoice in all
+	 * @param array{excess: int, surplus: int, charges: int} $before
+	 * @return array{excess: int, surplus: int, charges: int}
+	 */
+	private static function withoutCharges(array $invoice, int $excess, array $before, string $date): array {
+		$excess = max(0, $excess);
+		if (($invoice['charges'] ?? null) !== null) {
+			$charges = min($excess, $invoice['charges']);
+		} else {
+			$claimed = 0;
+			foreach ($invoice['claims'] ?? [] as $claim) {
+				if ($claim['date'] <= $date) {
+					$claimed = $claim['amount'];
+				}
+			}
+			$more = max(0, min($excess - $before['excess'], $claimed - $before['charges']));
+			$charges = min($excess, $before['charges'] + $more);
+		}
+		return ['excess' => $excess, 'surplus' => $excess - $charges, 'charges' => $charges];
+	}
+
+	/**
+	 * Net and VAT of a surplus, split like the invoice.
+	 *
+	 * @param list<array{category: string, rate_e6: int, base: int, tax: int}> $taxes of the invoice
+	 * @return array<string, array{category: string, rate_e6: int, base: int, tax: int}> by category and rate
+	 */
+	private static function surplusTaxes(array $taxes, int $amount): array {
+		if ($amount === 0 || $taxes === []) {
+			return [];
+		}
+		if (array_sum(array_map(self::gross(...), $taxes)) > 0) {
+			$parts = self::discountTaxes($taxes, $amount);
+		} else {
+			// Nothing left to pay after the down payments: there is no ratio, so the highest rate
+			usort($taxes, static fn (array $a, array $b): int => $b['rate_e6'] <=> $a['rate_e6']);
+			$tax = self::share($taxes[0]['rate_e6'], $amount, 100000000 + $taxes[0]['rate_e6']);
+			$parts = [['base' => $amount - $tax, 'tax' => $tax] + $taxes[0]];
+		}
+		$result = [];
+		foreach ($parts as $t) {
+			$result[$t['category'] . '|' . $t['rate_e6']] = $t;
+		}
+		return $result;
 	}
 
 	/**
@@ -322,7 +476,7 @@ class PaidTaxes {
 	/**
 	 * All rows of one invoice with its credit notes.
 	 *
-	 * @param array{id: int, number: string, date: string, gross: int, buyer_country: string, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>} $invoice
+	 * @param array{id: int, number: string, date: string, gross: int, buyer_country: string, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>, charges?: ?int, claims?: list<array{date: string, amount: int}>} $invoice charges: reminder fees and interest among the money, null: as claimed; claims: fees and interest the reminders asked for in all, by their day
 	 * @param list<array{id: int, number: string, date: string, gross: int, buyer_country: string, taxes: list<array{category: string, rate_e6: int, base: int, tax: int}>}> $credits
 	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments of all of them
 	 * @return list<array{number: string, date: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, payment_id: ?int}>
@@ -344,6 +498,7 @@ class PaidTaxes {
 		$granted = 0;
 		$discount = [];
 		$before = [];
+		$over = ['excess' => 0, 'surplus' => 0, 'charges' => 0];
 		$rows = [];
 		foreach ($events as [$date, $kind, $id, $documentId, $amount]) {
 			if ($kind === 1) {
@@ -355,14 +510,20 @@ class PaidTaxes {
 			}
 			$discount = self::discountParts($invoice, array_values(array_filter($credits, static fn (array $c): bool => isset($issued[$c['id']]))), $granted, $discount);
 			$now = self::settled($invoice, array_values(array_filter($credits, static fn (array $c): bool => isset($issued[$c['id']]) || isset($paid[$c['id']]))), $paid, array_values($discount));
-			foreach ($now as $key => $sum) {
+			$over = self::withoutCharges($invoice, $now[self::EXCESS . '|0'][0], $over, $date);
+			foreach (self::surplusTaxes($invoice['taxes'], $over['surplus']) as $key => $t) {
+				// Of its own, so that it is neither booked as revenue nor mixed with the invoice
+				$now[$key . '|surplus'] = [$t['base'], $t['tax']];
+				$now[self::EXCESS . '|0'][0] -= $t['base'] + $t['tax'];
+			}
+			foreach ($now + array_map(static fn (): array => [0, 0], $before) as $key => $sum) {
 				[$base, $tax] = [$sum[0] - ($before[$key][0] ?? 0), $sum[1] - ($before[$key][1] ?? 0)];
 				if ($base === 0 && $tax === 0) {
 					continue;
 				}
-				[$category, $rate] = explode('|', $key);
+				[$category, $rate, $surplus] = [...explode('|', $key), ''];
 				$rows[] = ['number' => $numbers[$documentId], 'date' => $date, 'buyer_country' => $invoice['buyer_country'], 'category' => $category,
-					'rate_e6' => (int)$rate, 'base' => $base, 'tax' => $tax, 'payment_id' => $kind === 1 ? $id : null,
+					'rate_e6' => (int)$rate, 'base' => $base, 'tax' => $tax, 'surplus' => $surplus !== '', 'payment_id' => $kind === 1 ? $id : null,
 					'prepayment' => $invoice['prepayment'] ?? false, 'customer_id' => $invoice['customer_id'] ?? null, 'customer' => $invoice['customer'] ?? [], 'document_id' => $documentId, 'invoice_id' => $invoice['id']];
 			}
 			$before = $now;

@@ -69,7 +69,17 @@ class PaymentController extends Controller {
 		}, Http::STATUS_CREATED);
 	}
 
-	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, discountAmount: int, discountUntil: ?string} */
+	/** How much of what was paid beyond the invoice are reminder fees and interest; without an amount: what the reminders asked for. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/documents/{id}/paid-charges')]
+	public function charges(int $companyId, int $id, ?string $amount = null): Response {
+		return $this->handle(function () use ($companyId, $id, $amount): array {
+			$this->payments->setCharges($this->userId(), $companyId, $id, $amount);
+			return $this->state($companyId, $id);
+		});
+	}
+
+	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, overpaid: array{surplus: int, charges: int}, chargesChosen: bool, discountAmount: int, discountUntil: ?string} */
 	private function state(int $companyId, int $id): array {
 		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
 		return [
@@ -80,6 +90,8 @@ class PaymentController extends Controller {
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),
+			'overpaid' => $this->payments->overpaid($document),
+			'chargesChosen' => $document->getPaidCharges() !== null,
 			'discountAmount' => CashDiscount::amount($document),
 			'discountUntil' => CashDiscount::until($document),
 		];

@@ -141,6 +141,9 @@ final class PaymentMatcher {
 		usort($proposals, static fn (MatchProposal $a, MatchProposal $b) => $b->score <=> $a->score);
 
 		$settledHits = $settled === null ? [] : $this->settledHits($tx, $payer, $text, $short, $settled, $proposals[0] ?? null);
+		// Paid too much and now paid back: settled, but meant all the same
+		$proposed = array_merge(...array_map(static fn (MatchProposal $p): array => array_map(static fn (Allocation $a): int => $a->item->documentId, $p->allocations), $proposals));
+		$settledHits = array_values(array_filter($settledHits, static fn (OpenItem $i): bool => !in_array($i->documentId, $proposed, true)));
 		if ($proposals === []) {
 			return new MatchResult($tx, MatchResult::NONE, [], $settledHits, $settledHits !== []);
 		}

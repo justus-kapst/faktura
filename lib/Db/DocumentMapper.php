@@ -162,6 +162,44 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $rows;
 	}
 
+	/** @return list<array{company_id: int, id: int}> invoices with more payments and cash discounts than their total */
+	public function findPaidBeyond(?int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('d.company_id', 'd.id')
+			->from($this->getTableName(), 'd')
+			->innerJoin('d', 'faktura_payments', 'p', $qb->expr()->andX(
+				$qb->expr()->eq('p.company_id', 'd.company_id'),
+				$qb->expr()->eq('p.document_id', 'd.id'),
+			))
+			->where($qb->expr()->eq('d.type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->eq('d.status', $qb->createNamedParameter('final')))
+			->groupBy('d.company_id', 'd.id', 'd.gross_total')
+			->having($qb->expr()->gt($qb->func()->sum('p.amount'), 'd.gross_total'));
+		if ($companyId !== null) {
+			$qb->andWhere($qb->expr()->eq('d.company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)));
+		}
+		$result = $qb->executeQuery();
+		$rows = [];
+		while ($row = $result->fetch()) {
+			$rows[] = ['company_id' => (int)$row['company_id'], 'id' => (int)$row['id']];
+		}
+		$result->closeCursor();
+		return $rows;
+	}
+
+	/** @return list<Document> invoices on which the customer has paid too much */
+	public function findOverpaid(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->gt('overpaid', $qb->createNamedParameter(0, IQueryBuilder::PARAM_INT)))
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	/**
 	 * Finalized invoices not fully paid whose due date is before the given day.
 	 *
