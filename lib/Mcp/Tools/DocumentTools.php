@@ -225,8 +225,8 @@ class DocumentTools implements ToolProvider {
 			// --- documents ---
 			new Tool('finalize_document', 'documents', 'Finalize document',
 				'Finalizes (issues) a draft invoice or credit note: assigns the next number, freezes it and archives PDF and e-invoice XML in Nextcloud Files. Cannot be undone. Call check_document first and tell the user about its "dateNotes", then ask before calling.',
-				Schema::company($id, ['id']),
-				fn (Args $a, string $u) => $this->finalize($u, $a->companyId(), $a->int('id')),
+				Schema::company($id + ['revision' => Schema::string('"revision" of get_document: finalizes only if the draft was not changed since')], ['id']),
+				fn (Args $a, string $u) => $this->finalize($u, $a->companyId(), $a->int('id'), $a->optString('revision')),
 				destructive: true),
 			new Tool('create_credit_note', 'documents', 'Create credit note draft (cancellation)',
 				'Creates a credit note draft for a finalized invoice, copying its lines (full cancellation). Edit the lines for a partial correction, then finalize it.',
@@ -397,10 +397,12 @@ class DocumentTools implements ToolProvider {
 	}
 
 	/** @return array<string, mixed> */
-	private function finalize(string $userId, int $companyId, int $id): array {
+	private function finalize(string $userId, int $companyId, int $id, ?string $revision): array {
 		$document = $this->documents->get($userId, $companyId, $id)['document'];
 		if ($document->getStatus() === 'draft') {
-			$this->documents->finalize($userId, $companyId, $id);
+			$this->documents->finalize($userId, $companyId, $id, $revision);
+		} else {
+			$this->documents->assertFinalizedFrom($userId, $companyId, $id, $revision);
 		}
 		$warning = null;
 		try {

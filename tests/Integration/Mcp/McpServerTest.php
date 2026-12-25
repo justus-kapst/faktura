@@ -221,6 +221,29 @@ final class McpServerTest extends TestCase {
 		self::assertSame([true, ['paidOn' => $message]], [$error, $refused['fields']]);
 	}
 
+	/** An assistant issues or books only what it has shown to the user */
+	public function testRevisionWhenFinalizingAndBooking(): void {
+		$this->settings->save(true, ['read', 'drafts', 'documents', 'expenses']);
+		[$companyId, $customerId] = $this->company();
+		$draft = $this->draft($companyId, $customerId);
+		$of = ['companyId' => $companyId, 'id' => $draft['id']];
+		$this->call('mcp-alice', 'update_document_draft', $of + ['title' => 'Neu']);
+		[$error, $refused] = $this->call('mcp-alice', 'finalize_document', $of + ['revision' => $draft['revision']]);
+		self::assertSame([true, 'changed'], [$error, $refused['error']]);
+		$current = $this->call('mcp-alice', 'get_document', $of)[1]['revision'];
+		[$error, $final] = $this->call('mcp-alice', 'finalize_document', $of + ['revision' => $current]);
+		self::assertFalse($error, json_encode($final));
+		self::assertSame($final['number'], $this->call('mcp-alice', 'finalize_document', $of + ['revision' => $current])[1]['number']);
+
+		$expense = $this->call('mcp-alice', 'create_expense', ['companyId' => $companyId, 'supplierName' => 'Papier', 'receiptDate' => '2026-12-01', 'paidOn' => '2026-12-01', 'lines' => [['category' => 'office', 'amount' => '12']]])[1];
+		$of = ['companyId' => $companyId, 'id' => $expense['expense']['id']];
+		$this->call('mcp-alice', 'update_expense', $of + ['note' => 'Neu']);
+		self::assertSame('changed', $this->call('mcp-alice', 'book_expense', $of + ['revision' => $expense['revision']])[1]['error']);
+		[$error, $booked] = $this->call('mcp-alice', 'book_expense', $of + ['revision' => $this->call('mcp-alice', 'get_expense', $of)[1]['revision']]);
+		self::assertFalse($error, json_encode($booked));
+		self::assertSame('booked', $booked['expense']['status']);
+	}
+
 	public function testDownPaymentAndCashDiscount(): void {
 		$this->settings->save(true, ['read', 'drafts', 'payments']);
 		[$companyId, $customerId] = $this->company();
