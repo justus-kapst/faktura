@@ -58,7 +58,9 @@ class DownPayments {
 		$v->throwIfInvalid();
 		$net = [];
 		foreach ($lines as $line) {
-			$net[(string)$line->getVatRateKey()] = ($net[(string)$line->getVatRateKey()] ?? 0) + $line->getNetAmount();
+			// Without VAT the rate is only kept for later, one line is enough
+			$key = $source->getSmallBusiness() ? '' : (string)$line->getVatRateKey();
+			$net[$key] = ($net[$key] ?? 0) + $line->getNetAmount();
 		}
 		$net = array_filter($net, static fn (int $amount): bool => $amount > 0);
 		if ($net === []) {
