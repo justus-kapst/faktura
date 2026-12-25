@@ -27,6 +27,7 @@ class InputTax {
 	public function __construct(
 		private ExpenseMapper $expenses,
 		private CountryRegistry $countries,
+		private ExpenseParts $parts,
 	) {
 	}
 
@@ -73,12 +74,31 @@ class InputTax {
 			return $found;
 		}
 		$found = [...array_filter($found, static fn (Expense $e): bool => $e->getReversesId() !== null), ...$this->expenses->findForInputTaxByPayment($companyId, $from, $to)];
-		$found = array_filter($found, function (Expense $e) use ($company, $from, $to): bool {
+		$found = array_filter($this->byPayment($company, $found), function (Expense $e) use ($company, $from, $to): bool {
 			$day = $this->day($company, $e);
 			return $day !== null && $day >= $from && $day < $to;
 		});
 		usort($found, static fn (Expense $a, Expense $b): int => $a->getId() <=> $b->getId());
 		return $found;
+	}
+
+	/**
+	 * Splits what was paid in parts, where the input tax counts by payment:
+	 * each part has its share (UStR 2000 Rz 1819).
+	 *
+	 * @param list<Expense> $expenses
+	 * @return list<Expense>
+	 */
+	private function byPayment(Company $company, array $expenses): array {
+		$whole = $split = [];
+		foreach ($expenses as $e) {
+			if ($e->getReversesId() === null && $e->getInputTaxRule() !== null && $this->needsPayment($company, $e->taxDate())) {
+				$split[] = $e;
+			} else {
+				$whole[] = $e;
+			}
+		}
+		return [...$whole, ...$this->parts->split((int)$company->getId(), $split)];
 	}
 
 	/** Whether there is any day on which the company deducts only what is paid. */
@@ -97,7 +117,7 @@ class InputTax {
 		if (!$this->mayNeedPayment($company)) {
 			return [];
 		}
-		return array_values(array_filter($this->expenses->findForInputTaxByPayment((int)$company->getId(), $to, $to),
+		return array_values(array_filter($this->byPayment($company, $this->expenses->findForInputTaxByPayment((int)$company->getId(), $to, $to)),
 			fn (Expense $e): bool => $e->getDeductibleTax() !== 0 && $e->getPaymentMethod() !== \OCA\Faktura\Db\Payment::OFFSET
 				&& (($day = $this->day($company, $e)) === null || $day >= $to)));
 	}

@@ -49,7 +49,7 @@
 					{{ t('faktura', 'The input tax of these expenses is not included, because they were not paid by the end of the period. With taxation on payments received (Ist-Besteuerung) it only counts once the invoice is paid (§ 12 Abs. 1 Z 1 lit. a UStG).') }}
 				</p>
 				<ul>
-					<li v-for="e in report.unpaidExpenses" :key="e.id">
+					<li v-for="(e, i) in report.unpaidExpenses" :key="i">
 						<a :href="'#/expenses/' + e.id" class="vat-return__link">{{ e.number }}</a> · {{ e.supplierName }} · {{ t('faktura', '{amount} input tax', { amount: money(e.tax) }) }} · {{ e.paidOn ? t('faktura', 'paid on {date}', { date: formatDate(e.paidOn) }) : t('faktura', 'Unpaid') }}
 					</li>
 				</ul>
@@ -89,7 +89,7 @@
 					{{ t('faktura', 'Since the change to VAT on invoices issued, the input tax of these expenses counts here, although they were not paid yet (UStR 2000 Rz 2481). Their later payments do not count again.') }}
 				</p>
 				<ul>
-					<li v-for="e in report.openExpenses" :key="e.id">
+					<li v-for="(e, i) in report.openExpenses" :key="i">
 						<a :href="'#/expenses/' + e.id" class="vat-return__link">{{ e.number }}</a> · {{ e.supplierName }} · {{ t('faktura', '{amount} input tax', { amount: money(e.tax) }) }}
 					</li>
 				</ul>

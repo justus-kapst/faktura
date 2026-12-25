@@ -14,8 +14,6 @@ use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
-use OCA\Faktura\Db\ExpenseLineMapper;
-use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Db\VatPayment;
 use OCA\Faktura\Db\VatPaymentMapper;
@@ -36,8 +34,7 @@ class CashBasisService {
 		private CompanyAccess $access,
 		private CompanyMapper $companies,
 		private PaymentMapper $payments,
-		private ExpenseMapper $expenses,
-		private ExpenseLineMapper $lines,
+		private ExpenseParts $parts,
 		private CountryRegistry $countries,
 		private AssetService $assets,
 		private CashEntryMapper $cashEntries,
@@ -146,14 +143,14 @@ class CashBasisService {
 
 		$depreciation = $this->assets->forCashBasis($companyId, $year);
 		$assetLines = array_flip($depreciation['linkedLines']);
-		$booked = $this->expenses->findBookedPaidIn($companyId, $year);
-		$linesByExpense = $this->lines->findByExpenses($companyId, array_map(static fn ($e): int => (int)$e->getId(), $booked));
+		$booked = $this->parts->countingIn($companyId, $year);
+		$linesOf = $this->parts->linesOf($companyId, $booked);
 		$categories = [];
 		$perVehicle = [];
 		$nonDeductible = [];
 		$inputTax = 0;
 		foreach ($booked as $expense) {
-			$lines = $linesByExpense[$expense->getId()] ?? [];
+			$lines = $linesOf($expense);
 			$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$company->getSmallBusiness());
 			$date = substr((string)$expense->getPaidOn(), 0, 10);
 			$reference = trim($expense->getNumber() . ' ' . $expense->getSupplierName());

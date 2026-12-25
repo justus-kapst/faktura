@@ -114,6 +114,13 @@ class Expense extends Entity implements \JsonSerializable {
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
 
+	/** Only set by Service\ExpenseParts, never stored: the share of one payment, and its lines */
+	public bool $isPart = false;
+	/** @var ?list<ExpenseLine> */
+	public ?array $lines = null;
+	/** Cents still to pay, set for lists of unpaid expenses */
+	public ?int $open = null;
+
 	public function __construct() {
 		$this->addType('companyId', 'integer');
 		$this->addType('number', 'string');
@@ -162,7 +169,7 @@ class Expense extends Entity implements \JsonSerializable {
 				$data[$date] = substr($data[$date], 0, 10);
 			}
 		}
-		return $data;
+		return $this->open === null ? $data : $data + ['open' => $this->open];
 	}
 
 	/** Booked before it was paid: the payment is missing or was added later. */

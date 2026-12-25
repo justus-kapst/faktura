@@ -219,7 +219,9 @@
 				{ label: t('faktura', 'Write off'), variant: 'primary', disabled: busy, callback: () => { writeOff(); return false } },
 			]"
 			@update:open="(open) => { if (!open) writingOff = null }">
-			<p class="payments__explain">{{ t('faktura', 'Only if you can no longer expect the money: insolvency proceedings were opened, enforcement failed, or the customer cannot pay for the foreseeable future. A late payment or an instalment agreement is not enough. Keep the proof, the tax office may ask for it.') }}</p>
+			<p class="payments__explain">
+				{{ t('faktura', 'Only if you can no longer expect the money: insolvency proceedings were opened, enforcement failed, or the customer cannot pay for the foreseeable future. A late payment or an instalment agreement is not enough. Keep the proof, the tax office may ask for it.') }}
+			</p>
 			<AmountField
 				v-model="writingOff.amount"
 				:currency="document.currency"

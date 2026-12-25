@@ -73,6 +73,7 @@ function details(e) {
 		e.receiptNumber,
 		e.paidOn ? t('faktura', 'paid on {date}', { date: formatDate(e.paidOn) }) : formatDate(e.receiptDate),
 		e.unpaid ? t('faktura', 'Unpaid') : null,
+		e.leavesOpen > 0 ? t('faktura', '{total}, part payment, {amount} stays open', { total: formatMoney(e.grossTotal, e.currency), amount: formatMoney(e.leavesOpen, e.currency) }) : null,
 		e.discount > 0 ? t('faktura', '{total}, paid less {amount} cash discount', { total: formatMoney(e.grossTotal, e.currency), amount: formatMoney(e.discount, e.currency) }) : null,
 	].filter(Boolean).join(' · ')
 }

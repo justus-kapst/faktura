@@ -18,6 +18,8 @@ use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\ExpensePart;
+use OCA\Faktura\Db\ExpensePartMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\FinalizationException;
@@ -62,16 +64,17 @@ class ExpenseService {
 		private AssetMapper $assets,
 		private BankEntryMapper $bankEntries,
 		private TurnOfYearService $turnOfYear,
+		private ExpensePartMapper $parts,
 	) {
 	}
 
 	/** @return list<Expense> */
 	public function search(string $userId, int $companyId, ?string $status = null, ?int $year = null): array {
 		$this->access->requireMember($userId, $companyId);
-		return $this->expenses->search($companyId, $status, $year);
+		return $this->withOpen($companyId, $this->expenses->search($companyId, $status, $year));
 	}
 
-	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string, turnOfYear: ?array<string, mixed>, discount: ?array{id: int, number: ?string, amount: int}, payable: bool, unpayable: bool, revision: string} */
+	/** @return array{expense: Expense, lines: list<ExpenseLine>, fileName: ?string, duplicate: bool, cashEntry: ?array{number: string, date: string, closed: bool}, reversedBy: ?array{id: int, number: ?string}, reversibleFrom: ?string, cashBookStart: ?string, turnOfYear: ?array<string, mixed>, discount: ?array{id: int, number: ?string, amount: int}, payable: bool, parts: list<ExpensePart>, open: int, unpayable: bool, revision: string} */
 	public function get(string $userId, int $companyId, int $id): array {
 		$this->access->requireMember($userId, $companyId);
 		/** @var Expense $expense */
@@ -90,6 +93,7 @@ class ExpenseService {
 		$reversal = $original ? $this->expenses->findReversalOf($companyId, $id) : null;
 		$lines = $this->lines->findByExpense($companyId, $id);
 		$discount = $original ? $this->expenses->findDiscountOf($companyId, $id) : null;
+		$parts = $original ? $this->parts->findByExpense($companyId, $id) : [];
 		return [
 			'expense' => $expense, 'lines' => $lines, 'fileName' => $fileName,
 			// Looked up each time: the other expense may have come or gone since the import
@@ -100,7 +104,7 @@ class ExpenseService {
 			],
 			'reversedBy' => $reversal === null ? null : ['id' => (int)$reversal->getId(), 'number' => $reversal->getNumber()],
 			// First day a reversal may have, null if it cannot be reversed (any more)
-			'reversibleFrom' => $original && $reversal === null ? self::reversibleFrom($expense, LocalDate::today($this->time)) : null,
+			'reversibleFrom' => $original && $reversal === null && ($parts === [] || $expense->getPaidOn() !== null) ? self::reversibleFrom($expense, LocalDate::today($this->time)) : null,
 			// Paid in cash before this day, the expense gets no entry in the cash book
 			'cashBookStart' => $this->cash->startDate($companyId),
 			// Years to choose from when it was paid around the turn of the year, null if there is no choice
@@ -108,8 +112,12 @@ class ExpenseService {
 			'discount' => $discount === null ? null : ['id' => (int)$discount->getId(), 'number' => $discount->getNumber(), 'amount' => -$discount->getGrossTotal()],
 			// Booked, but not paid yet
 			'payable' => $original && $expense->getPaidOn() === null,
-			// The payment was added later and can be taken back
-			'unpayable' => $original && $reversal === null && $entry === null && $expense->getPaidAt() !== null && $this->bankEntries->findByExpense($companyId, $id) === [],
+			// Payments that left something open; the last one is that of the expense itself
+			'parts' => $parts,
+			// Still to pay if "payable", otherwise what the last payment was over
+			'open' => $expense->getGrossTotal() - self::paidInParts($parts) - ($discount === null ? 0 : -$discount->getGrossTotal()),
+			// The (last) payment was added later and can be taken back
+			'unpayable' => $original && $reversal === null && $entry === null && $this->undoable($expense, $parts),
 			// Sent back with a change, it prevents overwriting somebody else's
 			'revision' => self::revision($expense, $lines),
 		];
@@ -372,13 +380,33 @@ class ExpenseService {
 	/** @return list<Expense> booked expenses that are not paid yet, the first due first */
 	public function unpaid(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
-		return $this->expenses->findUnpaid($companyId);
+		return $this->withOpen($companyId, $this->expenses->findUnpaid($companyId));
+	}
+
+	/**
+	 * Notes what is still to pay on unpaid expenses.
+	 *
+	 * @param list<Expense> $expenses
+	 * @return list<Expense>
+	 */
+	public function withOpen(int $companyId, array $expenses): array {
+		$unpaid = array_filter($expenses, static fn (Expense $e): bool => $e->getStatus() === 'booked' && $e->getPaidOn() === null);
+		$parts = $this->parts->findByExpenses($companyId, array_values(array_map(static fn (Expense $e): int => (int)$e->getId(), $unpaid)));
+		foreach ($unpaid as $e) {
+			$e->open = $e->getGrossTotal() - self::paidInParts($parts[(int)$e->getId()] ?? []);
+		}
+		return $expenses;
+	}
+
+	/** @param list<ExpensePart> $parts */
+	private static function paidInParts(array $parts): int {
+		return array_sum(array_map(static fn (ExpensePart $p): int => $p->getAmount(), $parts));
 	}
 
 	/**
 	 * Adds the payment to an expense that was booked before it was paid.
 	 *
-	 * @param array<string, mixed> $input paidOn, paymentMethod, optional amount (default: all of it) and discount (true: the rest is a cash discount)
+	 * @param array<string, mixed> $input paidOn, paymentMethod, optional amount (default: all that is open; less is a part payment) and discount (true: the rest is a cash discount)
 	 */
 	public function pay(string $userId, int $companyId, int $id, array $input): Expense {
 		$this->access->requireEditor($userId, $companyId);
@@ -413,20 +441,29 @@ class ExpenseService {
 	 * Adds a payment. Within a transaction, after locking and preparePayment();
 	 * no access check: the caller has checked the role.
 	 *
-	 * @param ?int $amount cents, null: all of it
-	 * @param bool $discount whether the rest is a cash discount
+	 * @param ?int $amount cents, null: all that is open
+	 * @param bool $discount whether the rest is a cash discount; otherwise it stays open
+	 * @param ?int $bankEntryId bank transaction that paid it
 	 */
-	public function recordPayment(string $userId, int $companyId, int $id, string $paidOn, string $method, ?int $amount, bool $discount): Expense {
+	public function recordPayment(string $userId, int $companyId, int $id, string $paidOn, string $method, ?int $amount, bool $discount, ?int $bankEntryId = null): Expense {
 		$expense = $this->payable($companyId, $id);
 		$lines = $this->lines->findByExpense($companyId, $id);
 		$gross = $expense->getGrossTotal();
-		$rest = $gross - ($amount ?? $gross);
+		$parts = $this->parts->findByExpense($companyId, $id);
+		$open = $gross - self::paidInParts($parts);
+		$rest = $open - ($amount ?? $open);
+		if ($method === 'cash' && ($parts !== [] || ($rest !== 0 && !$discount))) {
+			throw new FinalizationException('expense_payment', 'An expense paid in parts cannot be paid in cash. Please choose another payment method.');
+		}
+		if ($parts !== [] && $paidOn < end($parts)->getPaidOn() && ($rest === 0 || $discount)) {
+			throw new ValidationException(['paidOn' => 'The last payment cannot be before a part payment.']);
+		}
 		if ($rest !== 0) {
-			if ($gross <= 0 || $rest < 0 || $rest >= $gross) {
+			if ($gross <= 0 || $rest < 0 || $rest >= $open) {
 				throw new ValidationException(['amount' => 'Out of range']);
 			}
 			if (!$discount) {
-				throw new ValidationException(['amount' => 'This is less than the invoice. Faktura cannot record part payments; if the supplier granted a cash discount, please confirm it.']);
+				return $this->recordPart($userId, $expense, $paidOn, $method, $open - $rest, $bankEntryId);
 			}
 			if ($method === 'cash') {
 				throw new ValidationException(['amount' => 'A cash discount cannot be recorded for a cash payment. Please reverse the expense and enter it again with the amount paid.']);
@@ -445,15 +482,84 @@ class ExpenseService {
 		$expense = $this->expenses->update($expense);
 		$taken = $rest !== 0 ? $this->insertDiscount($expense, $lines, $rest, $userId) : null;
 		$this->audit->record($companyId, $userId, 'expense', $id, 'pay', [
-			'number' => $expense->getNumber(), 'paid_on' => $paidOn, 'method' => $method, 'amount' => $gross - $rest,
+			'number' => $expense->getNumber(), 'paid_on' => $paidOn, 'method' => $method, 'amount' => $open - $rest,
 			'discount' => $taken?->getNumber(), 'content_hash' => $expense->getContentHash(),
 		]);
 		$this->cash->recordExpense($expense, $lines, $userId);
 		return $expense;
 	}
 
+	/** A payment that leaves something open. The booked expense itself does not change. */
+	private function recordPart(string $userId, Expense $expense, string $paidOn, string $method, int $amount, ?int $bankEntryId): Expense {
+		$part = new ExpensePart();
+		$part->setCompanyId($expense->getCompanyId());
+		$part->setExpenseId((int)$expense->getId());
+		$part->setPaidOn($paidOn);
+		$part->setMethod($method);
+		$part->setAmount($amount);
+		$part->setBankEntryId($bankEntryId);
+		$part->setCreatedBy($userId);
+		$part->setCreatedAt($this->time->getTime());
+		$part = $this->parts->insert($part);
+		$this->audit->record($expense->getCompanyId(), $userId, 'expense', (int)$expense->getId(), 'pay_part', [
+			'part_id' => (int)$part->getId(), 'number' => $expense->getNumber(), 'paid_on' => $paidOn, 'method' => $method, 'amount' => $amount,
+		]);
+		return $expense;
+	}
+
+	/** Deletes a part payment; within a transaction, after locking. */
+	private function deletePart(string $userId, Expense $expense, ExpensePart $part): void {
+		$this->parts->delete($part);
+		$this->audit->record($expense->getCompanyId(), $userId, 'expense', (int)$expense->getId(), 'unpay', [
+			'part_id' => (int)$part->getId(), 'number' => $expense->getNumber(), 'paid_on' => $part->getPaidOn(), 'paid_at' => $part->getCreatedAt(),
+			'method' => $part->getMethod(), 'amount' => $part->getAmount(),
+		]);
+	}
+
 	/**
-	 * Takes back a payment that was added by mistake. A cash discount is
+	 * Whether the last payment was added by hand after booking.
+	 *
+	 * @param list<ExpensePart> $parts
+	 */
+	private function undoable(Expense $expense, array $parts): bool {
+		if ($expense->getPaidOn() === null) {
+			return $parts !== [] && end($parts)->getBankEntryId() === null;
+		}
+		return $expense->getPaidAt() !== null && !$this->paidFromBank($expense, $parts);
+	}
+
+	/**
+	 * Whether a bank transaction made the last payment, not only parts.
+	 *
+	 * @param list<ExpensePart> $parts
+	 */
+	private function paidFromBank(Expense $expense, array $parts): bool {
+		$ofParts = array_map(static fn (ExpensePart $p): ?int => $p->getBankEntryId(), $parts);
+		return array_filter($this->bankEntries->findByExpense($expense->getCompanyId(), (int)$expense->getId()),
+			static fn (BankEntry $b): bool => !in_array((int)$b->getId(), $ofParts, true)) !== [];
+	}
+
+	/**
+	 * Takes back the part payment a bank transaction made.
+	 *
+	 * @return bool false if it made none
+	 */
+	public function unpayPartFromBank(string $userId, int $companyId, int $id, int $bankEntryId): bool {
+		$part = array_values(array_filter($this->parts->findByExpense($companyId, $id), static fn (ExpensePart $p): bool => $p->getBankEntryId() === $bankEntryId))[0] ?? null;
+		if ($part === null) {
+			return false;
+		}
+		/** @var Expense $expense */
+		$expense = $this->expenses->findInCompany($companyId, $id);
+		if ($expense->getPaidOn() !== null) {
+			throw new FinalizationException('expense_payment', 'The expense was paid in full after this part payment. Take back the last payment first.');
+		}
+		$this->deletePart($userId, $expense, $part);
+		return true;
+	}
+
+	/**
+	 * Takes back the last payment if it was added by mistake. A cash discount is
 	 * reversed on its own day.
 	 *
 	 * @param bool $fromBank the bank transaction that paid it is reopened
@@ -466,6 +572,15 @@ class ExpenseService {
 			$this->audit->lock($companyId);
 			/** @var Expense $expense */
 			$expense = $this->expenses->findInCompany($companyId, $id);
+			$parts = $this->parts->findByExpense($companyId, $id);
+			if (!$fromBank && $expense->getPaidOn() === null && $parts !== []) {
+				$last = end($parts);
+				if ($last->getBankEntryId() !== null) {
+					throw new FinalizationException('expense_payment', 'This payment comes from a bank transaction. Please reopen it in the bank view.');
+				}
+				$this->deletePart($userId, $expense, $last);
+				return $expense;
+			}
 			if (!$expense->isPaidLater() || $expense->getPaidOn() === null || $expense->getReversesId() !== null || $expense->getDiscountOfId() !== null
 				|| $this->expenses->countReversals($companyId, $id) > 0) {
 				throw new FinalizationException('expense_payment', 'Only the payment of an expense that was booked unpaid can be taken back.');
@@ -473,10 +588,10 @@ class ExpenseService {
 			if ($this->cash->entryOfExpense($companyId, $id) !== null) {
 				throw new FinalizationException('expense_payment', 'This payment is in the cash book. Please reverse the expense instead.');
 			}
-			if (!$fromBank && $this->bankEntries->findByExpense($companyId, $id) !== []) {
+			if (!$fromBank && $this->paidFromBank($expense, $parts)) {
 				throw new FinalizationException('expense_payment', 'This payment comes from a bank transaction. Please reopen it in the bank view.');
 			}
-			$payload = ['number' => $expense->getNumber(), 'paid_on' => substr((string)$expense->getPaidOn(), 0, 10), 'paid_at' => $expense->getPaidAt(), 'method' => $expense->getPaymentMethod(), 'amount' => $expense->getGrossTotal()];
+			$payload = ['number' => $expense->getNumber(), 'paid_on' => substr((string)$expense->getPaidOn(), 0, 10), 'paid_at' => $expense->getPaidAt(), 'method' => $expense->getPaymentMethod(), 'amount' => $expense->getGrossTotal() - self::paidInParts($parts)];
 			$discount = $this->expenses->findDiscountOf($companyId, $id);
 			if ($discount !== null) {
 				$this->insertReversal($discount, $userId, substr((string)$discount->getPaidOn(), 0, 10), $today, null);
@@ -644,6 +759,9 @@ class ExpenseService {
 		}
 		if ($this->expenses->countReversals($companyId, $id) > 0) {
 			throw new FinalizationException('expense', 'This expense has already been reversed.');
+		}
+		if ($original->getPaidOn() === null && $this->parts->findByExpense($companyId, $id) !== []) {
+			throw new FinalizationException('expense_parts', 'Part of this expense is paid. Take back the part payments first, then reverse the expense.');
 		}
 		if ($original->getDiscountOfId() !== null) {
 			throw new FinalizationException('expense_discount', 'This is the cash discount of another expense. Take back the payment of that expense, or reverse it.');

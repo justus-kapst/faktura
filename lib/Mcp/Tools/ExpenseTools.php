@@ -41,7 +41,7 @@ class ExpenseTools implements ToolProvider {
 				fn (Args $a, string $u) => $this->expenses->get($u, $a->companyId(), $a->int('id')),
 				readOnly: true, idempotent: true),
 			new Tool('list_unpaid_expenses', 'read', 'List unpaid expenses',
-				'Booked supplier invoices that are not paid yet, the first due first. "dueOn" may be missing. Amounts are integer cents.', Schema::company(),
+				'Booked supplier invoices that are not paid yet, the first due first. "open" is what is still to pay, less than "grossTotal" after part payments. "dueOn" may be missing. Amounts are integer cents.', Schema::company(),
 				fn (Args $a, string $u) => $this->expenses->unpaid($u, $a->companyId()),
 				readOnly: true, idempotent: true),
 			new Tool('list_expense_categories', 'read', 'List expense categories',
@@ -81,7 +81,7 @@ class ExpenseTools implements ToolProvider {
 					'id' => Schema::int('ID of the booked expense'),
 					'paidOn' => Schema::date('Payment date, not in the future'),
 					'paymentMethod' => Schema::string('Payment method, default transfer', Payment::METHODS),
-					'amount' => Schema::decimal('Amount paid, default all of it. Less is only possible with a cash discount: part payments cannot be recorded'),
+					'amount' => Schema::decimal('Amount paid, default all that is open. Less is a part payment and the rest stays open, unless "discount" is true. Not possible in cash'),
 					'discount' => Schema::bool('true: the rest is a cash discount the supplier granted. Ask the user'),
 				], ['id', 'paidOn']),
 				function (Args $a, string $u): array {
@@ -89,7 +89,7 @@ class ExpenseTools implements ToolProvider {
 					return $this->expenses->get($u, $a->companyId(), $a->int('id'));
 				}, destructive: true),
 			new Tool('undo_expense_payment', 'expenses', 'Take back the payment of an expense',
-				'Removes a payment that was added by mistake with pay_expense ("unpayable" of get_expense). The expense is unpaid again; a cash discount is reversed.', $id,
+				'Removes the last payment if it was added by mistake with pay_expense ("unpayable" of get_expense). What it paid is open again; a cash discount is reversed.', $id,
 				function (Args $a, string $u): array {
 					$this->expenses->unpay($u, $a->companyId(), $a->int('id'));
 					return $this->expenses->get($u, $a->companyId(), $a->int('id'));

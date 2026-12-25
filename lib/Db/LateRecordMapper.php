@@ -33,6 +33,7 @@ class LateRecordMapper {
 		private AuditLogEntryMapper $log,
 		private DocumentMapper $documents,
 		private DocumentTaxMapper $taxes,
+		private ExpensePartMapper $parts,
 	) {
 	}
 
@@ -120,7 +121,8 @@ class LateRecordMapper {
 					continue;
 				}
 				$sign = ($document?->getType() ?? $row['type'] ?? '') === 'credit_note' ? -1 : 1;
-				$record = ['kind' => $kind, 'number' => (string)($document?->getNumber() ?? $row[$number]), 'date' => $day, 'amount' => $sign * (int)$row[$amount]];
+				$record = ['kind' => $kind, 'number' => (string)($document?->getNumber() ?? $row[$number]), 'date' => $day, 'amount' => $sign * (int)$row[$amount]
+					- ($kind === 'expense_payment' ? array_sum(array_map(static fn (ExpensePart $p): int => $p->getAmount(), $this->parts->findByExpense($companyId, (int)$row['id']))) : 0)];
 				if (!$certain || ($kind === 'payment' && $day < $from)) {
 					$earlier[] = ['record' => $record, 'payment' => self::payment((int)$row['id'], $row, (int)$row['document_id'])];
 				} else {
@@ -130,6 +132,7 @@ class LateRecordMapper {
 			$result->closeCursor();
 		}
 		if (in_array('expense_payment', $kinds, true)) {
+			array_push($records, ...$this->partPayments($companyId, $from, $until, $since, $byPayment, $inputTaxDay));
 			array_push($records, ...$this->deletedExpensePayments($companyId, $from, $until, $since, $byPayment, $inputTaxDay));
 		}
 		if (in_array('payment', $kinds, true)) {
@@ -147,6 +150,46 @@ class LateRecordMapper {
 	}
 
 	/**
+	 * Part payments of expenses recorded after the export.
+	 *
+	 * @param callable(Expense): ?string $inputTaxDay see find()
+	 * @return list<array{kind: string, number: string, date: string, amount: int}>
+	 */
+	private function partPayments(int $companyId, string $from, string $until, int $since, bool $byPayment, callable $inputTaxDay): array {
+		$records = [];
+		foreach ($this->parts->findRecordedSince($companyId, $since, $until) as $part) {
+			$expense = $this->expense($companyId, $part->getExpenseId());
+			if ($expense === null) {
+				continue;
+			}
+			$paid = clone $expense;
+			$paid->setPaidOn($part->getPaidOn());
+			$taxDay = $inputTaxDay($paid);
+			$counts = $taxDay !== null && $taxDay >= $from && $taxDay <= $until;
+			if ($counts && self::dayUnpaid($expense, $inputTaxDay) !== $taxDay) {
+				$day = $taxDay;
+			} elseif ($byPayment && $part->getPaidOn() >= $from && !($counts && $expense->getBookedAt() > $since)) {
+				$day = $part->getPaidOn();
+			} else {
+				continue;
+			}
+			$records[] = ['kind' => 'expense_payment', 'number' => (string)$expense->getNumber(), 'date' => $day, 'amount' => $part->getAmount()];
+		}
+		return $records;
+	}
+
+	private function expense(int $companyId, int $id): ?Expense {
+		$qb = $this->db->getQueryBuilder();
+		$result = $qb->select('*')->from('faktura_expenses')
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('id', $qb->createNamedParameter($id, IQueryBuilder::PARAM_INT)))
+			->executeQuery();
+		$row = $result->fetch();
+		$result->closeCursor();
+		return $row === false ? null : Expense::fromRow($row);
+	}
+
+	/**
 	 * Payments of expenses in the period that were exported and taken back afterwards.
 	 *
 	 * @param callable(Expense): ?string $inputTaxDay see find()
@@ -161,14 +204,7 @@ class LateRecordMapper {
 			}
 			if (!$byPayment) {
 				// Only where the input tax waits for the payment
-				$qb = $this->db->getQueryBuilder();
-				$result = $qb->select('*')->from('faktura_expenses')
-					->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
-					->andWhere($qb->expr()->eq('id', $qb->createNamedParameter((int)$entry->getEntityId(), IQueryBuilder::PARAM_INT)))
-					->executeQuery();
-				$row = $result->fetch();
-				$result->closeCursor();
-				$expense = $row === false ? null : Expense::fromRow($row);
+				$expense = $this->expense($companyId, (int)$entry->getEntityId());
 				if ($expense === null || self::dayUnpaid($expense, $inputTaxDay) !== null) {
 					continue;
 				}

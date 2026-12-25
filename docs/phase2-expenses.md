@@ -61,7 +61,18 @@ If less is paid because of a cash discount, the difference is booked as an
 entry of its own with negative amounts, split over the lines, on the day of the
 payment. This has to be confirmed (`discount: true`), an amount that differs
 is otherwise refused. Not possible for cash payments and for purchases in an
-asset category. Part payments are not supported.
+asset category.
+
+Less without a cash discount is a part payment (`faktura_expense_parts`: day,
+method, amount, bank transaction). What is left stays in the list; the last
+payment is the one on the expense itself (`paid_on`) and cannot be before a
+part. `ExpenseParts` splits such an expense into one share per payment, line
+by line and rounded so that the shares add up. The cash-basis summary counts
+each share on its day, and so does the input tax where it depends on the
+payment. Payments are taken back one by one, the last one first; an expense
+paid only in part cannot be reversed before that. Parts cannot be paid in cash.
+The year chosen for a payment around the turn of the year is that of the last
+payment.
 
 Reversing an unpaid expense sets both entries off against each other on the
 day of the reversal; no money moves. Reversing an expense with a cash discount
@@ -77,7 +88,8 @@ reverses the discount as well.
 - Austria with cash-basis VAT: only once the invoice is paid as well (§ 12
   Abs. 1 Z 1 lit. a UStG 1994, UStR 2000 Rz 1819), so on the later of receipt
   date and payment. The VAT return names the invoices whose input tax is still
-  missing for this reason.
+  missing for this reason. Of an invoice paid in parts, each payment has its
+  share (Rz 1819, example of the minibus).
 - Austria, change of the method (UStR 2000 Rz 2481): the method on the receipt
   date decides. Input tax deducted by receipt date does not count again when
   the invoice is paid later; invoices unpaid on a change to VAT by invoice date

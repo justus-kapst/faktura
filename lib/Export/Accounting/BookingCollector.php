@@ -20,12 +20,12 @@ use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
-use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\Payment;
 use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Money\ScaledDecimal;
+use OCA\Faktura\Service\ExpenseParts;
 use OCA\Faktura\Service\InputTax;
 use OCA\Faktura\Service\PaidTaxes;
 use OCA\Faktura\Service\TaxHistory;
@@ -59,7 +59,7 @@ class BookingCollector {
 	public function __construct(
 		private DocumentTaxMapper $taxes,
 		private ExpenseMapper $expenses,
-		private ExpenseLineMapper $expenseLines,
+		private ExpenseParts $expenseParts,
 		private PaymentMapper $payments,
 		private BankAccountMapper $bankAccounts,
 		private CashBookMapper $cashBooks,
@@ -148,7 +148,7 @@ class BookingCollector {
 		}
 
 		$expenses = $this->inputTax->between($company, $from, $to);
-		$byExpense = $this->expenseLines->findByExpenses($companyId, array_map(fn ($e) => (int)$e->getId(), $expenses));
+		$linesOf = $this->expenseParts->linesOf($companyId, $expenses);
 		// Assets bought are written off in the asset register, not on the day of the purchase
 		$assetLines = [];
 		foreach ($this->assets->findByCompany($companyId) as $asset) {
@@ -183,7 +183,7 @@ class BookingCollector {
 			$account = $creditorOf($expense);
 			$contra = $account ?? $money;
 			$number = $numberOf($expense);
-			$lines = $byExpense[$expense->getId()] ?? [];
+			$lines = $linesOf($expense);
 			$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$company->getSmallBusiness());
 			foreach ($lines as $line) {
 				if (self::mayBeReverseCharge($expense, $line, $company)) {
@@ -234,7 +234,7 @@ class BookingCollector {
 			$warnings[] = ['code' => 'reverse_charge', 'document' => $document];
 		}
 
-		foreach ($this->expenses->findPaidForExport($companyId, $from, $to) as $expense) {
+		foreach ($this->expenseParts->paidBetween($companyId, $from, $to) as $expense) {
 			if ($expense->getGrossTotal() === 0) {
 				continue;
 			}
@@ -244,7 +244,7 @@ class BookingCollector {
 					continue;
 				}
 				// Payments clear the creditor; a reversal takes back the payment of the reversed expense
-				$paid = $expense->getGrossTotal() + ($expense->isPaidLater() ? $this->expenses->findDiscountOf($companyId, (int)$expense->getId())?->getGrossTotal() ?? 0 : 0);
+				$paid = $expense->getGrossTotal() + ($expense->isPaidLater() && !$expense->isPart ? $this->expenses->findDiscountOf($companyId, (int)$expense->getId())?->getGrossTotal() ?? 0 : 0);
 				$reversal = $paid < 0;
 				$bookings[] = new Booking(
 					kind: 'expense_payment', date: (string)$expense->getPaidOn(), number: (string)$expense->getNumber(),

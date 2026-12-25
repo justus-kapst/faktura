@@ -539,8 +539,10 @@ class BankImportService {
 			'id' => (int)$e->getId(), 'number' => $e->getNumber(), 'status' => $e->getStatus(), 'supplierName' => $e->getSupplierName(),
 			'receiptNumber' => $e->getReceiptNumber(), 'receiptDate' => self::day($e->getReceiptDate()), 'paidOn' => self::day($e->getPaidOn()),
 			'grossTotal' => $e->getGrossTotal(), 'currency' => $e->getCurrency(),
-			// Paid with this debit, less a cash discount if the amount is lower
-			'unpaid' => $e->getStatus() === 'booked' && $e->getPaidOn() === null, 'discount' => $e->getGrossTotal() + $entry->getAmount(),
+			'unpaid' => $e->open !== null,
+			// Paid with this debit. If less is paid: a cash discount, or a part payment that leaves this open
+			'discount' => $e->open !== null && !self::isPartOf($entry, $e) ? $e->open + $entry->getAmount() : 0,
+			'leavesOpen' => $e->open !== null && self::isPartOf($entry, $e) ? $e->open + $entry->getAmount() : 0,
 		], $this->unlinkedExpenses($entry));
 	}
 
@@ -553,11 +555,27 @@ class BankImportService {
 		$found = $this->expenseMapper->findByGross($entry->getCompanyId(), -$entry->getAmount(),
 			$day->modify('-' . self::EXPENSE_DAYS . ' days')->format('Y-m-d'), $day->modify('+' . self::EXPENSE_DAYS . ' days')->format('Y-m-d'));
 		// Booked before they were paid: whenever the invoice came
-		$unpaid = $this->expenseMapper->findUnpaidBetween($entry->getCompanyId(), -$entry->getAmount(), intdiv(-$entry->getAmount() * 100, 100 - self::DISCOUNT_PERCENT));
+		$unpaid = array_filter($this->expenses->withOpen($entry->getCompanyId(), $this->expenseMapper->findUnpaid($entry->getCompanyId())),
+			static fn (Expense $e): bool => $e->open >= -$entry->getAmount() && (!self::isPartOf($entry, $e) || self::names($entry, $e)));
+		usort($unpaid, static fn (Expense $a, Expense $b): int => $a->open <=> $b->open);
 		$found = [...$unpaid, ...array_filter($found, static fn (Expense $e): bool => $e->getStatus() !== 'booked' || $e->getPaidOn() !== null)];
 		$linked = array_flip($this->entries->linkedExpenseIds($entry->getCompanyId(), array_map(static fn (Expense $e): int => (int)$e->getId(), $found)));
-		return array_values(array_filter($found, fn (Expense $e): bool => !isset($linked[(int)$e->getId()]) && $e->getCurrency() === $entry->getCurrency()
+		return array_values(array_filter($found, fn (Expense $e): bool => ($e->open !== null || !isset($linked[(int)$e->getId()])) && $e->getCurrency() === $entry->getCurrency()
 			&& $this->expenseMapper->countReversals($entry->getCompanyId(), (int)$e->getId()) === 0));
+	}
+
+	/** Whether a debit is too low to have paid what is open less a cash discount. */
+	private static function isPartOf(BankEntry $entry, Expense $expense): bool {
+		return $expense->open > intdiv(-$entry->getAmount() * 100, 100 - self::DISCOUNT_PERCENT);
+	}
+
+	/** Whether a debit names the supplier or the invoice. */
+	private static function names(BankEntry $entry, Expense $expense): bool {
+		$payee = mb_strtolower(trim((string)$entry->getCounterpartyName()));
+		$supplier = mb_strtolower(trim($expense->getSupplierName()));
+		$receipt = mb_strtolower(trim((string)$expense->getReceiptNumber()));
+		return ($payee !== '' && $supplier !== '' && (str_contains($payee, $supplier) || str_contains($supplier, $payee)))
+			|| (mb_strlen($receipt) >= 3 && str_contains(mb_strtolower((string)$entry->getRemittance()), $receipt));
 	}
 
 	/**
@@ -591,7 +609,7 @@ class BankImportService {
 					$expense->setUpdatedAt($this->time->getTime());
 					$expense = $this->expenseMapper->update($expense);
 				} elseif ($expense->getPaidOn() === null) {
-					$expense = $this->expenses->recordPayment($userId, $companyId, $expenseId, $date, 'transfer', -$entry->getAmount(), true);
+					$expense = $this->expenses->recordPayment($userId, $companyId, $expenseId, $date, 'transfer', -$entry->getAmount(), !self::isPartOf($entry, $expense), $entryId);
 				}
 			}
 			$entry->setExpenseId((int)$expense->getId());
@@ -683,7 +701,9 @@ class BankImportService {
 				/** @var Expense $expense */
 				$expense = $this->expenseMapper->findInCompany($companyId, $entry->getExpenseId());
 				// Paid with this assignment, not by hand before it
-				if ($expense->isPaidLater() && $expense->getPaidOn() !== null && $expense->getPaidAt() >= $entry->getResolvedAt()
+				if ($this->expenses->unpayPartFromBank($userId, $companyId, (int)$expense->getId(), $entryId)) {
+					// a part payment
+				} elseif ($expense->isPaidLater() && $expense->getPaidOn() !== null && $expense->getPaidAt() >= $entry->getResolvedAt()
 					&& $this->expenseMapper->countReversals($companyId, (int)$expense->getId()) === 0) {
 					$this->expenses->unpay($userId, $companyId, (int)$expense->getId(), true);
 				}

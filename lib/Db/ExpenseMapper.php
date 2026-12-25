@@ -68,19 +68,6 @@ class ExpenseMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
-	/**
-	 * Booked expenses without payment that a debit may have paid, in full or
-	 * less a cash discount.
-	 *
-	 * @param int $most highest total, cents
-	 * @return list<Expense> the closest amount first
-	 */
-	public function findUnpaidBetween(int $companyId, int $gross, int $most): array {
-		$found = array_values(array_filter($this->findUnpaid($companyId), static fn (Expense $e): bool => $e->getGrossTotal() >= $gross && $e->getGrossTotal() <= $most));
-		usort($found, static fn (Expense $a, Expense $b): int => $a->getGrossTotal() <=> $b->getGrossTotal());
-		return $found;
-	}
-
 	/** @return list<Expense> booked expenses that count in the year: paid in it, unless another year was chosen */
 	public function findBookedPaidIn(int $companyId, int $year): array {
 		$qb = $this->db->getQueryBuilder();

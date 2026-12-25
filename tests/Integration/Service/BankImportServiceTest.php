@@ -32,7 +32,7 @@ use OCP\Server;
 use PHPUnit\Framework\TestCase;
 
 final class BankImportServiceTest extends TestCase {
-	private const TABLES = ['faktura_expense_lines', 'faktura_expenses', 'faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
+	private const TABLES = ['faktura_expense_parts', 'faktura_expense_lines', 'faktura_expenses', 'faktura_document_lines', 'faktura_document_taxes', 'faktura_documents', 'faktura_payments',
 		'faktura_bank_entries', 'faktura_bank_imports', 'faktura_bank_accounts', 'faktura_customers', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users'];
 	private const USER = 'faktura-bank-test';
 
@@ -573,7 +573,7 @@ final class BankImportServiceTest extends TestCase {
 		$exact = $book('120.00', '2026-08-02');
 		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::debit('120.00', 'D1')));
 		$entry = $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id'];
-		self::assertSame([[$exact, true, 0], [$discounted, true, 245]], array_map(static fn (array $e): array => [$e['id'], $e['unpaid'], $e['discount']], $this->bank->expensesFor(self::USER, $this->companyId, $entry)));
+		self::assertSame([[$exact, true, 0], [$discounted, true, 245], [$more, true, 0]], array_map(static fn (array $e): array => [$e['id'], $e['unpaid'], $e['discount']], $this->bank->expensesFor(self::USER, $this->companyId, $entry)));
 
 		$this->bank->assignExpense(self::USER, $this->companyId, $entry, $discounted);
 		$read = $expenses->get(self::USER, $this->companyId, $discounted);
@@ -592,6 +592,41 @@ final class BankImportServiceTest extends TestCase {
 		$this->bank->assignExpense(self::USER, $this->companyId, $entry, $exact);
 		$this->bank->reopen(self::USER, $this->companyId, $entry);
 		self::assertSame('2026-12-07', substr((string)$expenses->get(self::USER, $this->companyId, $exact)['expense']->getPaidOn(), 0, 10));
+	}
+
+	public function testDebitPaysPartOfAnExpense(): void {
+		$expenses = Server::get(\OCA\Faktura\Service\ExpenseService::class);
+		$book = fn (string $supplier): int => (int)$expenses->book(self::USER, $this->companyId, (int)$expenses->create(self::USER, $this->companyId, [
+			'supplierName' => $supplier, 'receiptNumber' => 'T-778', 'receiptDate' => '2026-08-01', 'lines' => [['category' => 'office', 'amount' => '500', 'vatRate' => '20']],
+		])->getId(), unpaid: true)->getId();
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::debit('120.00', 'D1') . self::debit('130.00', 'D2')));
+		$entries = array_column($this->bank->entries(self::USER, $this->companyId, 'open'), null, 'amount');
+		[$a, $b] = [$entries[-12000]['id'], $entries[-13000]['id']];
+		$payee = $entries[-12000]['counterpartyName'];
+		$book('Somebody else entirely');
+		$other = $expenses->unpaid(self::USER, $this->companyId)[0];
+		$other->setReceiptNumber('X-999');
+		Server::get(\OCA\Faktura\Db\ExpenseMapper::class)->update($other);
+		$id = $book($payee);
+		$offered = fn (int $entry): array => array_map(static fn (array $e): array => [$e['id'], $e['discount'], $e['leavesOpen']], $this->bank->expensesFor(self::USER, $this->companyId, $entry));
+		self::assertSame([[$id, 0, 38000]], $offered($a));
+
+		$this->bank->assignExpense(self::USER, $this->companyId, $a, $id);
+		self::assertSame([[$id, 0, 25000]], $offered($b));
+		$this->bank->assignExpense(self::USER, $this->companyId, $b, $id);
+		self::assertSame([25000, false], [$expenses->get(self::USER, $this->companyId, $id)['open'], $expenses->get(self::USER, $this->companyId, $id)['unpayable']]);
+
+		$expenses->pay(self::USER, $this->companyId, $id, ['paidOn' => '2026-12-20']);
+		self::assertTrue($expenses->get(self::USER, $this->companyId, $id)['unpayable']);
+		try {
+			$this->bank->reopen(self::USER, $this->companyId, $a);
+			self::fail('A part was taken back although the rest is paid');
+		} catch (FinalizationException $e) {
+			self::assertSame('expense_payment', $e->reason);
+		}
+		$expenses->unpay(self::USER, $this->companyId, $id);
+		$this->bank->reopen(self::USER, $this->companyId, $a);
+		self::assertSame([37000, 1], [$expenses->get(self::USER, $this->companyId, $id)['open'], count($expenses->get(self::USER, $this->companyId, $id)['parts'])]);
 	}
 
 	public function testMoneyInIsNoExpense(): void {

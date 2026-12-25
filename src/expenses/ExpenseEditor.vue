@@ -91,7 +91,9 @@
 					{{ expense.dueOn
 						? t('faktura', 'Booked, but not paid yet. Due on {date}.', { date: formatDate(expense.dueOn) })
 						: t('faktura', 'Booked, but not paid yet.') }}
-					{{ t('faktura', 'It counts in the cash-basis summary once the payment is recorded.') }}
+					{{ parts.length
+						? t('faktura', 'Each payment counts in the cash-basis summary on its day.')
+						: t('faktura', 'It counts in the cash-basis summary once the payment is recorded.') }}
 				</template>
 				<template v-else>
 					{{ t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.') }}
@@ -101,6 +103,18 @@
 			<NcNoteCard v-if="discount" type="info">
 				{{ t('faktura', 'Paid less {amount} cash discount.', { amount: formatMoney(discount.amount, currency) }) }}
 				<a href="#" class="expense-editor__link" @click.prevent="$emit('open', discount.id)">{{ t('faktura', 'Open the cash discount {number}', { number: discount.number }) }}</a>
+			</NcNoteCard>
+
+			<NcNoteCard v-if="parts.length" type="info">
+				<p>{{ payable ? t('faktura', 'Paid in part, {amount} still to pay.', { amount: formatMoney(open, currency) }) : t('faktura', 'Paid in parts:') }}</p>
+				<ul>
+					<li v-for="p in parts" :key="p.id">
+						{{ formatDate(p.paidOn) }} · {{ formatMoney(p.amount, currency) }} · {{ paymentMethodLabel(p.method) }}
+					</li>
+					<li v-if="!payable">
+						{{ formatDate(expense.paidOn) }} · {{ formatMoney(open, currency) }} · {{ paymentMethodLabel(expense.paymentMethod) }}
+					</li>
+				</ul>
 			</NcNoteCard>
 
 			<section v-if="turnOfYear" class="sidecard expense-editor__turn">
@@ -376,6 +390,7 @@
 				v-if="paying"
 				:companyId="companyId"
 				:expense="expense"
+				:unpaid="open"
 				:currency="currency"
 				@close="paying = false"
 				@saved="onPaid" />
@@ -535,6 +550,10 @@ const payable = ref(false)
 const unpayable = ref(false)
 /** cash discount taken with the payment: { id, number, amount } */
 const discount = ref(null)
+/** payments that left something open: { id, paidOn, method, amount } */
+const parts = ref([])
+/** cents still to pay, or what the last payment was over */
+const open = ref(0)
 const paying = ref(false)
 /** The methods to choose from, and the one of a cash discount or an unpaid expense that was reversed */
 const methodOptions = computed(() => {
@@ -624,6 +643,8 @@ function fill(data) {
 	payable.value = !!data.payable
 	unpayable.value = !!data.unpayable
 	discount.value = data.discount ?? null
+	parts.value = data.parts ?? []
+	open.value = data.open ?? data.expense.grossTotal
 	revision = data.revision
 	conflict.value = ''
 	const e = data.expense
@@ -808,7 +829,9 @@ async function unpay() {
 	if (!await confirmAction({
 		title: t('faktura', 'Take back the payment?'),
 		lines: [
-			t('faktura', 'The expense is unpaid again and does not count in the cash-basis summary until a payment is recorded.'),
+			parts.value.length
+				? t('faktura', 'Only the last payment is taken back. What it paid is open again.')
+				: t('faktura', 'The expense is unpaid again and does not count in the cash-basis summary until a payment is recorded.'),
 			...(discount.value ? [t('faktura', 'The cash discount is reversed.')] : []),
 		],
 		action: t('faktura', 'Take back the payment'),

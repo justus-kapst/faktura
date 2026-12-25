@@ -14,6 +14,8 @@ use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
 use OCA\Faktura\Db\ExpenseLineMapper;
 use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Db\ExpensePart;
+use OCA\Faktura\Db\ExpensePartMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Expense\TurnOfYear;
@@ -42,6 +44,7 @@ class TurnOfYearService {
 	public function __construct(
 		private ExpenseMapper $expenses,
 		private ExpenseLineMapper $lines,
+		private ExpensePartMapper $parts,
 		private CompanyMapper $companies,
 		private CompanyAccess $access,
 		private CountryRegistry $countries,
@@ -74,7 +77,9 @@ class TurnOfYearService {
 				|| $this->expenses->countReversals($companyId, (int)$e->getId()) > 0) {
 				continue;
 			}
-			$out[] = ['id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'gross' => $e->getGrossTotal()] + $choice;
+			// The choice is for the last payment; parts paid before count when they were paid
+			$before = array_sum(array_map(static fn (ExpensePart $p): int => $p->getAmount(), $this->parts->findByExpense($companyId, (int)$e->getId())));
+			$out[] = ['id' => (int)$e->getId(), 'number' => $e->getNumber(), 'supplierName' => $e->getSupplierName(), 'gross' => $e->getGrossTotal() - $before] + $choice;
 		}
 		usort($out, static fn (array $a, array $b): int => [$a['paidOn'], $a['id']] <=> [$b['paidOn'], $b['id']]);
 		return [

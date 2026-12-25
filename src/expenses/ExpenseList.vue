@@ -107,6 +107,8 @@
 						</td>
 						<td v-if="isUnpaid(row)">
 							<span class="badge badge--first" :class="{ 'badge--warning': row.dueOn && row.dueOn < today }">{{ row.dueOn ? t('faktura', 'due on {date}', { date: formatDate(row.dueOn) }) : t('faktura', 'Unpaid') }}</span>
+							<br v-if="row.open < row.grossTotal">
+							<span v-if="row.open < row.grossTotal" class="badge badge--first">{{ t('faktura', '{amount} open', { amount: formatMoney(row.open, row.currency) }) }}</span>
 						</td>
 						<td v-else>
 							{{ row.paidOn ? formatDate(row.paidOn) : '–' }}

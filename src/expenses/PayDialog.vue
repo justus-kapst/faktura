@@ -18,6 +18,9 @@
 			:text="message" />
 		<p>
 			{{ t('faktura', '{supplier}, {amount}', { supplier: expense.supplierName, amount: formatMoney(expense.grossTotal, currency) }, undefined, { escape: false }) }}
+			<template v-if="open !== expense.grossTotal">
+				· {{ t('faktura', '{amount} still to pay', { amount: formatMoney(open, currency) }) }}
+			</template>
 			<template v-if="expense.dueOn">
 				· {{ t('faktura', 'due on {date}', { date: formatDate(expense.dueOn) }) }}
 			</template>
@@ -46,10 +49,12 @@
 				:error="errors.amount ?? ''" />
 		</div>
 		<NcCheckboxRadioSwitch v-if="rest > 0" v-model="form.discount">
-			{{ t('faktura', 'The supplier granted {amount} cash discount', { amount: formatMoney(rest, currency) }) }}
+			{{ t('faktura', 'The rest of {amount} is a cash discount of the supplier', { amount: formatMoney(rest, currency) }) }}
 		</NcCheckboxRadioSwitch>
 		<p v-if="rest > 0" class="pay__hint">
-			{{ t('faktura', 'The cash discount is booked as an expense of its own with a negative amount; it lowers the expense and the input tax. Part payments cannot be recorded: enter the payment when everything is paid.') }}
+			{{ form.discount
+				? t('faktura', 'The cash discount is booked as an expense of its own with a negative amount; it lowers the expense and the input tax.')
+				: t('faktura', 'This is recorded as a part payment. {amount} stays open.', { amount: formatMoney(rest, currency) }) }}
 		</p>
 	</AppDialog>
 </template>
@@ -73,20 +78,23 @@ import { vReveal } from '../reveal.js'
 const props = defineProps({
 	companyId: { type: Number, required: true },
 	expense: { type: Object, required: true },
+	/** Cents still to pay, null: the whole expense */
+	unpaid: { type: Number, default: null },
 	currency: { type: String, default: 'EUR' },
 })
 /** "saved": the expense as the server returns it */
 const emit = defineEmits(['close', 'saved'])
 
-const form = ref({ paidOn: localToday(), paymentMethod: 'transfer', amount: inputDecimal(centsToDecimal(props.expense.grossTotal)), discount: false })
+const open = props.unpaid ?? props.expense.grossTotal
+const form = ref({ paidOn: localToday(), paymentMethod: 'transfer', amount: inputDecimal(centsToDecimal(open)), discount: false })
 const errors = ref({})
 const message = ref('')
 const saving = ref(false)
 
-/** Less than the invoice, in cents */
+/** What this payment leaves open, in cents */
 const rest = computed(() => {
 	const cents = amountCents(form.value.amount)
-	return cents !== null && cents > 0 ? props.expense.grossTotal - cents : 0
+	return cents !== null && cents > 0 ? open - cents : 0
 })
 
 const buttons = computed(() => [

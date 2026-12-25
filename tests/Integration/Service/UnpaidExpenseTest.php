@@ -43,7 +43,7 @@ final class UnpaidExpenseTest extends TestCase {
 	protected function tearDown(): void {
 		$db = Server::get(IDBConnection::class);
 		foreach ($this->companies as $id) {
-			foreach (['faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users', 'faktura_creditors'] as $table) {
+			foreach (['faktura_expense_parts', 'faktura_expense_lines', 'faktura_expenses', 'faktura_number_ranges', 'faktura_audit_log', 'faktura_company_users', 'faktura_creditors'] as $table) {
 				$qb = $db->getQueryBuilder();
 				$qb->delete($table)->where($qb->expr()->eq('company_id', $qb->createNamedParameter($id)))->executeStatement();
 			}
@@ -162,7 +162,7 @@ final class UnpaidExpenseTest extends TestCase {
 		]]);
 		$id = (int)$expense->getId();
 		$pay = fn (array $more) => $this->expenses->pay(self::USER, $company, $id, $more + ['paidOn' => '2026-05-04']);
-		foreach ([['amount' => '1176'], ['amount' => '1300', 'discount' => true], ['amount' => '0', 'discount' => true], ['amount' => '1176', 'discount' => true, 'paymentMethod' => 'cash'], ['paidOn' => '2100-01-01']] as $refused) {
+		foreach ([['amount' => '1300'], ['amount' => '1300', 'discount' => true], ['amount' => '0', 'discount' => true], ['amount' => '1176', 'discount' => true, 'paymentMethod' => 'cash'], ['paidOn' => '2100-01-01']] as $refused) {
 			try {
 				$pay($refused);
 				self::fail('Accepted ' . json_encode($refused));
@@ -195,6 +195,108 @@ final class UnpaidExpenseTest extends TestCase {
 		$this->expenses->reverse(self::USER, $company, $id, '2026-06-01');
 		self::assertSame(0, $this->spent($company));
 		self::assertSame(0, array_sum($this->inputTax($company)));
+	}
+
+	/** @return array<string, array{string, bool, array<string, int>}> country, taxed when paid, input tax by month */
+	public static function parts(): array {
+		return [
+			'AT by invoice' => ['AT', false, ['03' => 16667]],
+			// UStR 2000 Rz 1819: in proportion to what was paid
+			'AT when paid' => ['AT', true, ['04' => 4167, '05' => 4166, '06' => 8334]],
+			'DE when paid' => ['DE', true, ['03' => 16667]],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('parts')]
+	public function testEachPartCountsWhenItIsPaid(string $country, bool $whenPaid, array $inputTax): void {
+		$company = $this->company($country, $whenPaid);
+		// 1,000 incl. 20 %, half of the second line is private
+		$expense = $this->book($company, ['lines' => [
+			['category' => 'office', 'amount' => '1000', 'vatRate' => '20'],
+			['category' => 'telecom', 'amount' => '200', 'vatRate' => '0', 'privatePercent' => '50'],
+		]]);
+		$id = (int)$expense->getId();
+		$unpaidSpent = $this->spent($company);
+		$pay = fn (string $day, ?string $amount = null) => $this->expenses->pay(self::USER, $company, $id, ['paidOn' => $day, 'amount' => $amount]);
+		$pay('2026-04-10', '300');
+		$first = $this->spent($company);
+		$pay('2026-05-04', '300');
+		$read = $this->expenses->get(self::USER, $company, $id);
+		self::assertSame([true, true, 60000, null, 2], [$read['payable'], $read['unpayable'], $read['open'], $read['reversibleFrom'], count($read['parts'])]);
+		self::assertSame([60000], array_map(static fn (Expense $e): ?int => $e->open, $this->expenses->unpaid(self::USER, $company)));
+		self::assertSame(['04' => 4167, '05' => 4166], $whenPaid && $country === 'AT' ? $this->inputTax($company) : ['04' => 4167, '05' => 4166]);
+		try {
+			$this->expenses->reverse(self::USER, $company, $id);
+			self::fail('Reversed although part of it is paid');
+		} catch (FinalizationException $e) {
+			self::assertSame('expense_parts', $e->reason);
+		}
+		try {
+			$pay('2026-04-30');
+			self::fail('The last payment is before a part');
+		} catch (ValidationException $e) {
+			self::assertSame(['paidOn'], array_keys($e->errors));
+		}
+
+		// Taken back one by one, the last one first
+		$this->expenses->unpay(self::USER, $company, $id);
+		self::assertSame([$first, 90000], [$this->spent($company), $this->expenses->get(self::USER, $company, $id)['open']]);
+		$pay('2026-05-04', '300');
+		$pay('2026-06-03');
+		self::assertSame($inputTax, $this->inputTax($company));
+		self::assertSame([], $this->expenses->unpaid(self::USER, $company));
+		$whole = $this->spent($company);
+		self::assertSame([0, true, true], [$unpaidSpent, $first > 0, abs($whole - 4 * $first) <= 4]);
+		$bank = $country === 'AT' ? '2800' : '1200';
+		$creditors = $country === 'AT' ? '33000' : '70000';
+		self::assertSame([-120000, 0], [$this->balances($company, $country)[$bank], $this->balances($company, $country)[$creditors]]);
+
+		// The same as paid at once
+		$other = $this->company($country, $whenPaid);
+		$once = $this->book($other, ['lines' => [
+			['category' => 'office', 'amount' => '1000', 'vatRate' => '20'],
+			['category' => 'telecom', 'amount' => '200', 'vatRate' => '0', 'privatePercent' => '50'],
+		]]);
+		$this->expenses->pay(self::USER, $other, (int)$once->getId(), ['paidOn' => '2026-06-03']);
+		self::assertSame($this->spent($other), $whole);
+
+		$this->expenses->reverse(self::USER, $company, $id, '2026-06-10');
+		self::assertSame([0, 0], [$this->spent($company), array_sum($this->inputTax($company))]);
+		self::assertSame([0, 0], [$this->balances($company, $country)[$bank], $this->balances($company, $country)[$creditors]]);
+	}
+
+	public function testPartsCountInTheirYearAndTheRestCanBeADiscount(): void {
+		$company = $this->company('DE', false);
+		$expense = $this->book($company, ['receiptDate' => '2025-11-20']);
+		$id = (int)$expense->getId();
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2025-12-01', 'amount' => '600']);
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-02-02', 'amount' => '576', 'discount' => true]);
+		$years = array_map(static fn (int $year): int => Server::get(CashBasisService::class)->year(self::USER, $company, $year)['expenseTotal'], [2025, 2026]);
+		self::assertSame([50000, 48000], $years);
+		self::assertSame(2400, $this->expenses->get(self::USER, $company, $id)['discount']['amount']);
+		$this->expectException(FinalizationException::class);
+		$this->expenses->pay(self::USER, $company, (int)$this->partly($company)->getId(), ['paidOn' => '2026-03-20', 'paymentMethod' => 'cash']);
+	}
+
+	private function partly(int $company): Expense {
+		return $this->expenses->pay(self::USER, $company, (int)$this->book($company)->getId(), ['paidOn' => '2026-03-10', 'amount' => '100']);
+	}
+
+	/** UStR 2000 Rz 2481: on the change to VAT by invoice date the rest counts, what was paid did already */
+	public function testChangeOfTheMethodCountsOnlyTheRest(): void {
+		$company = $this->company('AT', true);
+		$expense = $this->partly($company);
+		$mapper = Server::get(CompanyMapper::class);
+		$entity = $mapper->find($company);
+		$entity->setVatCashBasis(false);
+		TaxHistory::change($entity, TaxHistory::CASH_BASIS, true, '2026-04-01');
+		$mapper->update($entity);
+		$counted = ['03' => 1667, '04' => 18333];
+		self::assertSame($counted, $this->inputTax($company));
+		$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-05-04', 'amount' => '500']);
+		self::assertSame($counted, $this->inputTax($company));
+		$this->expenses->pay(self::USER, $company, (int)$expense->getId(), ['paidOn' => '2026-06-04']);
+		self::assertSame($counted, $this->inputTax($company));
 	}
 
 	public function testDiscountOfAnAssetIsRefused(): void {
@@ -273,6 +375,16 @@ final class UnpaidExpenseTest extends TestCase {
 		self::assertSame([[], []], $late());
 		$this->expenses->unpay(self::USER, $company, $id);
 		$undone = [['expense_payment_deleted', $number, -120000]];
+		self::assertSame([$undone, $whenPaid ? $undone : []], $late());
+
+		// A part payment is named the same way
+		$export();
+		$this->expenses->pay(self::USER, $company, $id, ['paidOn' => '2026-05-06', 'amount' => '500']);
+		$paid = [['expense_payment', $number, 50000]];
+		self::assertSame([$paid, $whenPaid ? $paid : []], $late());
+		$export();
+		$this->expenses->unpay(self::USER, $company, $id);
+		$undone = [['expense_payment_deleted', $number, -50000]];
 		self::assertSame([$undone, $whenPaid ? $undone : []], $late());
 	}
 

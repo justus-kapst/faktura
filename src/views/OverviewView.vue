@@ -123,12 +123,12 @@
 							<li v-for="e in unpaid.slice(0, 5)" :key="e.id">
 								<a :href="'#/expenses/' + e.id" @click.prevent="$emit('go', 'expenses', e.id)">{{ e.supplierName }}</a>
 								<span>{{ e.receiptNumber || e.number }}</span>
-								<span class="list__amount">{{ money(e.grossTotal, e.currency) }}</span>
+								<span class="list__amount">{{ money(e.open ?? e.grossTotal, e.currency) }}</span>
 								<span v-if="e.dueOn" class="list__meta" :class="{ 'list__meta--alert': e.dueOn < today }">{{ t('faktura', 'due on {date}', { date: formatDate(e.dueOn) }) }}</span>
 							</li>
 						</ul>
 						<p class="muted">
-							{{ n('faktura', '%n supplier invoice, {amount}', '%n supplier invoices, together {amount}', unpaid.length, { amount: money(unpaid.reduce((s, e) => s + e.grossTotal, 0)) }) }}
+							{{ n('faktura', '%n supplier invoice, {amount}', '%n supplier invoices, together {amount}', unpaid.length, { amount: money(unpaid.reduce((s, e) => s + (e.open ?? e.grossTotal), 0)) }) }}
 						</p>
 					</template>
 					<p v-else class="muted">

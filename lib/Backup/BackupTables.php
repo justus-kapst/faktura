@@ -42,6 +42,8 @@ final class BackupTables {
 		// after the expenses: fee_expense_id of return debits
 		'faktura_bank_imports' => Db\BankImport::class,
 		'faktura_bank_entries' => Db\BankEntry::class,
+		// after the expenses and the bank transactions that paid them
+		'faktura_expense_parts' => Db\ExpensePart::class,
 		'faktura_assets' => Db\Asset::class,
 		'faktura_vat_payments' => Db\VatPayment::class,
 		// after the documents, payments and expenses they were made from
@@ -102,6 +104,7 @@ final class BackupTables {
 		'faktura_bank_entries' => ['import_id' => 'faktura_bank_imports', 'bank_account_id' => 'faktura_bank_accounts', 'customer_id' => 'faktura_customers', 'fee_expense_id' => 'faktura_expenses', 'expense_id' => 'faktura_expenses'],
 		'faktura_expenses' => ['reverses_id' => 'faktura_expenses', 'discount_of_id' => 'faktura_expenses', 'fixed_cost_id' => 'faktura_fixed_costs'],
 		'faktura_expense_lines' => ['expense_id' => 'faktura_expenses'],
+		'faktura_expense_parts' => ['expense_id' => 'faktura_expenses', 'bank_entry_id' => 'faktura_bank_entries'],
 		'faktura_inbox_items' => ['source_id' => 'faktura_inbox_sources', 'expense_id' => 'faktura_expenses'],
 		'faktura_assets' => ['expense_id' => 'faktura_expenses', 'expense_line_id' => 'faktura_expense_lines'],
 		'faktura_cash_entries' => ['document_id' => 'faktura_documents', 'payment_id' => 'faktura_payments', 'expense_id' => 'faktura_expenses', 'reverses_id' => 'faktura_cash_entries'],

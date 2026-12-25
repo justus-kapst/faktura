@@ -96,7 +96,7 @@ publicly available).
 Expenses are booked **directly against bank or cash** by default. Those that
 were booked before they were paid are the exception: they go to the collective
 creditor account (default 70000 for DATEV, 33000 for RZL) on the receipt date,
-and the payment clears it on its own date. A cash discount taken when paying is
+and the payment clears it on its own date, each part payment for its amount. A cash discount taken when paying is
 a booking of its own with the number of the expense, so the open item is zero.
 Austrian companies with cash-basis VAT deduct input tax only when they have
 paid; for expenses booked before they were paid, the export follows the VAT
