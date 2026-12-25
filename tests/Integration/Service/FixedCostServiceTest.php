@@ -238,6 +238,49 @@ final class FixedCostServiceTest extends TestCase {
 		self::assertSame(self::second(2), substr((string)$result['expense']->getPaidOn(), 0, 10));
 	}
 
+	/** @return array<string, mixed> */
+	private function rent(array $override = []): array {
+		return $this->fixedCosts->create(self::USER, $this->companyId, $override + [
+			'name' => 'Büro', 'supplierName' => 'Immobilien Huber GmbH', 'receiptVia' => 'contract', 'contractNumber' => 'M-17',
+			'contractPath' => 'fc-receipt.pdf', 'frequency' => 'monthly', 'startDate' => self::first(), 'paymentMethod' => 'transfer',
+			'lines' => [['category' => 'rent', 'description' => 'Miete {month}', 'amount' => '600', 'vatRate' => '20']],
+		]);
+	}
+
+	public function testAContractIsTheReceiptOfEveryPeriod(): void {
+		try {
+			$this->rent(['contractPath' => null, 'variableAmount' => true]);
+			self::fail('expected a validation error');
+		} catch (ValidationException $e) {
+			self::assertSame(['variableAmount', 'contractPath'], array_keys($e->errors));
+		}
+		$file = $this->file();
+		$fc = $this->rent();
+		self::assertSame('fc-receipt.pdf', $fc['contractFileName']);
+		$content = $file->getContent();
+		// The archived copy counts, whatever happens to the user's file
+		$file->delete();
+
+		self::assertSame(['created' => 2, 'booked' => 2], $this->fixedCosts->runDue(null, $this->companyId));
+		$booked = $this->drafts($fc['id']);
+		foreach ([self::first(), self::second()] as $i => $due) {
+			self::assertSame('booked', $booked[$i]->getStatus());
+			self::assertSame($due, substr((string)$booked[$i]->getReceiptDate(), 0, 10));
+			self::assertSame('M-17 ' . substr($due, 5, 2) . '/' . substr($due, 0, 4), $booked[$i]->getReceiptNumber());
+			self::assertSame($content, Server::get(ExpenseService::class)->receiptFile(self::USER, $this->companyId, (int)$booked[$i]->getId())->getContent());
+		}
+		self::assertSame([], $this->fixedCosts->missingReceipts(self::USER, $this->companyId));
+
+		// Saved without choosing the document again, it stays
+		$saved = $this->fixedCosts->update(self::USER, $this->companyId, $fc['id'], ['contractPath' => null] + $fc);
+		self::assertSame('fc-receipt.pdf', $saved['contractFileName']);
+
+		// Something else from the landlord is no receipt of a period
+		self::assertNull($this->fixedCosts->attachReceipt(self::USER, $this->companyId, $this->file(), [
+			'supplierName' => 'Immobilien Huber GmbH', 'total' => '600.00', 'issueDate' => self::second(), 'invoiceNumber' => 'BK-1', 'warnings' => [], 'lines' => [],
+		]));
+	}
+
 	public function testPortalInfoMailsBecomeReminders(): void {
 		$this->fixedCosts->create(self::USER, $this->companyId, [
 			'supplierName' => 'Postwerkstatt GmbH', 'matchText' => 'postwerkstatt', 'receiptVia' => 'portal',

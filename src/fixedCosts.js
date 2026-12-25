@@ -13,6 +13,7 @@ export function receiptViaOptions() {
 		{ value: 'mail', label: t('faktura', 'The invoice comes by e-mail (receipt inbox)') },
 		{ value: 'portal', label: t('faktura', 'I fetch the invoice from a portal (an info mail announces it)') },
 		{ value: 'paper', label: t('faktura', 'Paper or other: remind me when a period is due') },
+		{ value: 'contract', label: t('faktura', 'No invoice per period: a contract or standing invoice is the receipt for all of them') },
 	]
 }
 
@@ -72,6 +73,8 @@ export function fixedCostInput(fc, vatRate = '') {
 		counterpartyIban: fc?.counterpartyIban ?? '',
 		receiptVia: fc?.receiptVia ?? 'mail',
 		portalUrl: fc?.portalUrl ?? '',
+		contractNumber: fc?.contractNumber ?? '',
+		contractPath: null,
 		frequency: fc?.frequency ?? 'monthly',
 		startDate: fc?.startDate ?? localToday(),
 		endDate: fc?.endDate ?? '',

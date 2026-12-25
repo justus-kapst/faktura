@@ -74,6 +74,7 @@ final class BackupTables {
 	public const FILE_COLUMNS = [
 		'faktura_documents' => ['pdf_file_id', 'xml_file_id'],
 		'faktura_dunnings' => ['pdf_file_id'],
+		'faktura_fixed_costs' => ['contract_file_id'],
 		'faktura_expenses' => ['file_id', 'source_file_id'],
 		'faktura_cash_entries' => ['file_id'],
 		'faktura_cash_closings' => ['pdf_file_id'],
@@ -111,7 +112,7 @@ final class BackupTables {
 	public const NOT_REFERENCES = [
 		'id', 'company_id', 'user_id', 'archive_user_id', 'vat_id', 'peppol_id', 'supplier_vat_id', 'sepa_creditor_id',
 		'end_to_end_id', 'message_id', 'session_id', 'amended_from_creditor_id', 'entity_id', 'orig_company_id', 'orig_entity_id',
-		'pdf_file_id', 'xml_file_id', 'file_id', 'source_file_id',
+		'pdf_file_id', 'xml_file_id', 'file_id', 'source_file_id', 'contract_file_id',
 	];
 
 	/** Audit log entity_type => table, to point restored entries to the new rows. */

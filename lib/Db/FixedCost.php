@@ -59,6 +59,10 @@ use OCP\AppFramework\Db\Entity;
  * @method void setRenewalMonths(?int $renewalMonths)
  * @method ?string getNoticeReminded() "Y-m-d:30" or "Y-m-d:7" of the last reminder
  * @method void setNoticeReminded(?string $noticeReminded)
+ * @method ?int getContractFileId() archived contract or standing invoice, the receipt of every period (receipt_via "contract")
+ * @method void setContractFileId(?int $contractFileId)
+ * @method ?string getContractNumber() its number, part of the receipt number of each period
+ * @method void setContractNumber(?string $contractNumber)
  * @method ?string getNote()
  * @method void setNote(?string $note)
  * @method ?bool getActive()
@@ -75,7 +79,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setUpdatedAt(int $updatedAt)
  */
 class FixedCost extends Entity implements \JsonSerializable {
-	public const RECEIPT_VIA = ['mail', 'portal', 'paper'];
+	/** "contract": one document is the receipt of every period */
+	public const RECEIPT_VIA = ['mail', 'portal', 'paper', 'contract'];
 
 	protected int $companyId = 0;
 	protected string $name = '';
@@ -86,6 +91,8 @@ class FixedCost extends Entity implements \JsonSerializable {
 	protected ?string $counterpartyIban = null;
 	protected string $receiptVia = '';
 	protected ?string $portalUrl = null;
+	protected ?int $contractFileId = null;
+	protected ?string $contractNumber = null;
 	protected string $frequency = '';
 	protected string $startDate = '';
 	protected ?string $nextDate = null;
@@ -109,13 +116,13 @@ class FixedCost extends Entity implements \JsonSerializable {
 	protected int $updatedAt = 0;
 
 	public function __construct() {
-		foreach (['companyId', 'grossTotal', 'noticeValue', 'renewalMonths', 'lastRunAt', 'createdAt', 'updatedAt'] as $field) {
+		foreach (['companyId', 'contractFileId', 'grossTotal', 'noticeValue', 'renewalMonths', 'lastRunAt', 'createdAt', 'updatedAt'] as $field) {
 			$this->addType($field, 'integer');
 		}
 		foreach (['variableAmount', 'amountsAreGross', 'active'] as $field) {
 			$this->addType($field, 'boolean');
 		}
-		foreach (['name', 'supplierName', 'supplierVatId', 'supplierCountry', 'matchText', 'counterpartyIban', 'receiptVia', 'portalUrl',
+		foreach (['name', 'supplierName', 'supplierVatId', 'supplierCountry', 'matchText', 'counterpartyIban', 'receiptVia', 'portalUrl', 'contractNumber',
 			'frequency', 'startDate', 'nextDate', 'endDate', 'paymentMethod', 'lineItems', 'runAs', 'lastError', 'contractEnd', 'noticeUnit', 'noticeReminded', 'note'] as $field) {
 			$this->addType($field, 'string');
 		}
