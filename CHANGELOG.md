@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Cash discount: if a customer has a SEPA mandate, the draft now says that the invoice is collected in full and the discount falls away, also with the payment "Automatic", and it is said again before the invoice is finalized. Before, the discount disappeared without a word.
 - Phones: the list of invoices has its own button for a new invoice while the navigation is closed.
+- Expenses: a click anywhere on the row opens the expense, as in the other lists. Before, only the number did.
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
 - Austria: declining-balance depreciation is reported in KZ 9134 instead of KZ 9130.
 - Asset register: assets bought during the year showed their cost as book value on 1 January.

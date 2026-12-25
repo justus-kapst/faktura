@@ -26,3 +26,13 @@ it('shows the expenses of the year chosen last', async () => {
 	expect(wrapper.text()).toContain('Second')
 	expect(wrapper.text()).not.toContain('First')
 })
+
+it('opens an expense with a click anywhere on its row', async () => {
+	api.expenses.list.mockResolvedValue([{ id: 7, supplierName: 'Papier GmbH', status: 'booked', number: 'AB-2026-0001', netTotal: 0, taxTotal: 0, grossTotal: 0, deductibleTax: 0, currency: 'EUR' }])
+	const wrapper = mount(ExpenseList, { props: { companyId: 1 } })
+	await flushPromises()
+	await wrapper.findAll('tbody td')[2].trigger('click')
+	await wrapper.find('tbody a').trigger('click')
+	// The link is part of the row: it must not open twice
+	expect(wrapper.emitted('open')).toEqual([[7], [7]])
+})
