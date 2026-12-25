@@ -69,6 +69,23 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/** @return list<Document> down payment invoices issued before the given day, or reported before it */
+	public function findDownPayments(int $companyId, string $before): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('prepayment', $qb->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->lt('issue_date', $qb->createNamedParameter($before)),
+				$qb->expr()->lt('vat_month', $qb->createNamedParameter(substr($before, 0, 7))),
+			))
+			->orderBy('issue_date', 'ASC')->addOrderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	/**
 	 * Finalized credit notes that correct the given invoice.
 	 *

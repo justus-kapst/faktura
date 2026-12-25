@@ -67,6 +67,38 @@
 					</tbody>
 				</table>
 			</div>
+			<section v-if="report.downPayments?.choices.length" class="vat-return__choices">
+				<h3>{{ t('faktura', 'Down payments: please choose the month') }}</h3>
+				<NcNoteCard :type="undecided ? 'warning' : 'info'">
+					{{ report.form === 'U 30'
+						? t('faktura', 'For down payments on supplies to other EU countries (KZ 017) there is no clear official rule. The law names the month of the invoice for the supply, so the month of the final invoice is the most likely one. If in doubt, please ask the tax office. Without a choice the down payment is in no return.')
+						: t('faktura', 'For down payments on services to businesses outside the EU (Kz 45) there is no clear official rule. For other services abroad the total is reported when the service is performed, so the month of the final invoice is the most likely one. If in doubt, please ask the tax office. Without a choice the down payment is in no return.') }}
+				</NcNoteCard>
+				<div v-for="d in report.downPayments.choices" :key="d.id" class="vat-return__choice">
+					<span>{{ d.number }} · {{ money(d.base) }}</span>
+					<span v-if="!d.paid" class="muted">{{ t('faktura', 'Not paid in full yet: the month can be chosen afterwards.') }}</span>
+					<NcSelect
+						v-else
+						class="vat-return__month"
+						:modelValue="d.month"
+						:inputLabel="t('faktura', 'Month of the VAT return')"
+						:options="monthOptions(d)"
+						:reduce="(o) => o.value"
+						:disabled="saving || !canEdit"
+						@update:modelValue="choose(d, $event)" />
+				</div>
+			</section>
+			<template v-if="report.downPayments?.waiting.length">
+				<h3>{{ t('faktura', 'Down payments reported later') }}</h3>
+				<p class="muted">
+					{{ t('faktura', 'These down payments are reported in full with the final invoice that deducts them. Please issue it at the latest in the month after the supply or service.') }}
+				</p>
+				<ul>
+					<li v-for="d in report.downPayments.waiting" :key="d.id">
+						{{ formatDate(d.issuedOn) }} · {{ d.number }} · {{ money(d.base) }}
+					</li>
+				</ul>
+			</template>
 			<template v-if="report.unreported.length">
 				<h3>{{ t('faktura', 'Not in this return') }}</h3>
 				<p class="muted">
@@ -83,8 +115,9 @@
 </template>
 
 <script setup>
+import { showError } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
@@ -92,6 +125,7 @@ import LateRecords from './LateRecords.vue'
 import { api, errorText } from '../api.js'
 import { formatDate } from '../documents.js'
 import { formatMoney } from '../dunning.js'
+import { currentCompany } from '../store.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -115,6 +149,50 @@ const error = ref('')
 /** @param {number} cents amount */
 function money(cents) {
 	return formatMoney(cents, report.value?.currency ?? 'EUR')
+}
+
+const saving = ref(false)
+const canEdit = computed(() => currentCompany.value?.role !== 'viewer')
+const undecided = computed(() => report.value.downPayments.choices.some((d) => !d.month))
+
+/**
+ * From the invoice or its payment to today or the final invoice
+ *
+ * @param {object} d down payment
+ */
+function monthOptions(d) {
+	const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+	const known = [d.issuedOn, d.paidOn, d.finalOn, d.month].filter(Boolean).map((day) => day.slice(0, 7))
+	const first = known.reduce((a, b) => (a < b ? a : b))
+	const last = [...known, today].reduce((a, b) => (a > b ? a : b))
+	const options = []
+	for (let [y, m] = first.split('-').map(Number); ; m === 12 ? (y++, m = 1) : m++) {
+		const value = `${y}-${String(m).padStart(2, '0')}`
+		const hints = [
+			d.paidOn?.startsWith(value) && t('faktura', 'payment'),
+			d.finalOn?.startsWith(value) && t('faktura', 'final invoice'),
+		].filter(Boolean)
+		options.push({ value, label: `${monthNames[m - 1]} ${y}` + (hints.length ? ` (${hints.join(', ')})` : '') })
+		if (value >= last) {
+			return options
+		}
+	}
+}
+
+/**
+ * @param {object} d down payment
+ * @param {string|null} month Y-m, null takes the choice back
+ */
+async function choose(d, month) {
+	saving.value = true
+	try {
+		await api.chooseVatMonth(props.companyId, d.id, month ?? null)
+		await load()
+	} catch (e) {
+		showError(errorText(e))
+	} finally {
+		saving.value = false
+	}
 }
 
 let requestId = 0
@@ -193,6 +271,19 @@ onMounted(load)
 .vat-return__total td {
 	font-weight: bold;
 	border-top: 2px solid var(--color-border-dark);
+}
+
+.vat-return__choice {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px 24px;
+	padding: 8px;
+	border-bottom: 1px solid var(--color-border);
+}
+
+.vat-return__month {
+	min-width: min(280px, 100%);
 }
 
 .muted {

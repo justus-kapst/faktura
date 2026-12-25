@@ -9,7 +9,7 @@ import { api, ApiError } from '../api.js'
 
 vi.mock('../api.js', async (original) => ({
 	...await original(),
-	api: { cashBasis: { year: vi.fn(), pdfUrl: () => '', csvUrl: () => '' }, vatReturn: vi.fn() },
+	api: { cashBasis: { year: vi.fn(), pdfUrl: () => '', csvUrl: () => '' }, vatReturn: vi.fn(), chooseVatMonth: vi.fn() },
 }))
 
 const reports = [
@@ -60,4 +60,28 @@ it.each(reports)('%s: shows the figures of the year chosen last', async (name, c
 	answers[1].resolve(last)
 	await flushPromises()
 	expect(report.report).toEqual(last)
+})
+
+it('VAT return: lets the user choose the month of a down payment without an official rule', async () => {
+	vi.useFakeTimers({ now: new Date('2026-12-10T12:00:00'), toFake: ['Date'] })
+	const down = { id: 7, number: 'AR-1', issuedOn: '2026-09-10', paidOn: '2026-10-05', finalOn: '2026-11-20', paid: true, month: null, base: 30000 }
+	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, shallow: true })
+	const report = (choices) => ({ form: 'U 30', fields: [], unreported: [], vat: 0, inputVat: 0, payable: 0, year: 2026, downPayments: { waiting: [], choices } })
+	answers[0].resolve(report([down, { ...down, id: 8, number: 'AR-2', paid: false, finalOn: null }]))
+	await flushPromises()
+
+	expect(wrapper.html()).toContain('Not paid in full yet')
+	const month = wrapper.findAllComponents('.vat-return__month')
+	expect(month).toHaveLength(1)
+	const options = month[0].props('options')
+	expect(options.map((o) => o.value)).toEqual(['2026-09', '2026-10', '2026-11', '2026-12'])
+	expect(options[1].label).toContain('(payment)')
+	expect(options[2].label).toContain('(final invoice)')
+
+	api.chooseVatMonth.mockResolvedValue({})
+	month[0].vm.$emit('update:modelValue', '2026-11')
+	await flushPromises()
+	expect(api.chooseVatMonth).toHaveBeenCalledWith(1, 7, '2026-11')
+	expect(answers).toHaveLength(2)
+	vi.useRealTimers()
 })

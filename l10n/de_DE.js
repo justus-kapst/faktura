@@ -2310,6 +2310,16 @@ OC.L10N.register(
  "Delete fixed asset?": "Anlagegut löschen?",
  "Delete this entry?": "Diesen Eintrag löschen?",
  "What was entered in this window is not saved yet.": "Die Eingaben in diesem Fenster sind noch nicht gespeichert.",
- "At most 32 characters": "Höchstens 32 Zeichen"
+ "At most 32 characters": "Höchstens 32 Zeichen",
+ "Down payments: please choose the month": "Anzahlungen: bitte den Monat wählen",
+ "For down payments on supplies to other EU countries (KZ 017) there is no clear official rule. The law names the month of the invoice for the supply, so the month of the final invoice is the most likely one. If in doubt, please ask the tax office. Without a choice the down payment is in no return.": "Für Anzahlungen auf Lieferungen in andere EU-Länder (KZ 017) gibt es keine eindeutige amtliche Regel. Das Gesetz nennt den Monat der Rechnung für die Lieferung, daher ist der Monat der Schlussrechnung am wahrscheinlichsten. Im Zweifel bitte beim Finanzamt nachfragen. Ohne Auswahl steht die Anzahlung in keiner Voranmeldung.",
+ "For down payments on services to businesses outside the EU (Kz 45) there is no clear official rule. For other services abroad the total is reported when the service is performed, so the month of the final invoice is the most likely one. If in doubt, please ask the tax office. Without a choice the down payment is in no return.": "Für Anzahlungen auf Leistungen an Unternehmen außerhalb der EU (Kz 45) gibt es keine eindeutige amtliche Regel. Bei Leistungen an Unternehmen in der EU zählt der Gesamtbetrag mit der Ausführung, daher ist der Monat der Schlussrechnung am wahrscheinlichsten. Im Zweifel bitte beim Finanzamt nachfragen. Ohne Auswahl steht die Anzahlung in keiner Voranmeldung.",
+ "Not paid in full yet: the month can be chosen afterwards.": "Noch nicht vollständig bezahlt: Der Monat lässt sich danach wählen.",
+ "Month of the VAT return": "Monat der Voranmeldung",
+ "payment": "Zahlung",
+ "final invoice": "Schlussrechnung",
+ "Down payments reported later": "Anzahlungen, die später gemeldet werden",
+ "These down payments are reported in full with the final invoice that deducts them. Please issue it at the latest in the month after the supply or service.": "Diese Anzahlungen werden vollständig mit der Schlussrechnung gemeldet, die sie abzieht. Bitte die Schlussrechnung spätestens im Monat nach der Lieferung oder Leistung ausstellen.",
+ "The month can only be chosen for down payments whose period is not clear.": "Der Monat lässt sich nur für Anzahlungen wählen, bei denen der Zeitraum nicht eindeutig ist."
 },
 "nplurals=2; plural=(n != 1);");

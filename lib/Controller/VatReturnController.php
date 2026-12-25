@@ -36,4 +36,11 @@ class VatReturnController extends Controller {
 	public function show(int $companyId, int $year, string $period): Response {
 		return $this->handle(fn () => $this->vatReturns->report($this->userId(), $companyId, $year, $period));
 	}
+
+	/** Month of the VAT return a down payment belongs to, where the user has to choose it. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/documents/{id}/vat-month')]
+	public function chooseMonth(int $companyId, int $id): Response {
+		return $this->handle(fn () => $this->vatReturns->chooseMonth($this->userId(), $companyId, $id, $this->request->getParam('month')));
+	}
 }

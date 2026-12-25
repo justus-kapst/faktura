@@ -161,7 +161,7 @@ class DocumentTools implements ToolProvider {
 					return $report;
 				}, readOnly: true, idempotent: true),
 			new Tool('get_vat_report', 'read', 'Get VAT report',
-				'VAT return figures (UVA / UStVA) of a month or quarter. Amounts in cents.',
+				'VAT return figures (UVA / UStVA) of a month or quarter. Amounts in cents. downPayments.waiting are reported with their final invoice; for downPayments.choices without a month the user has to choose it in the app.',
 				Schema::company([
 					'year' => Schema::int('Year'),
 					'period' => Schema::string('Month "01".."12" or quarter "Q1".."Q4"'),

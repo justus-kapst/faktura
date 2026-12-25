@@ -128,6 +128,17 @@ final class AtCountryModule extends AbstractCountryModule {
 		};
 	}
 
+	public function getDownPaymentTiming(string $category, string $buyerCountry): string {
+		return match (true) {
+			// Art. 21 Abs. 7 and 11 UStG name the invoice for the supply; nothing official on down payments
+			$category === 'K' => 'ask',
+			// Not in the U 30, and in the EC sales list only when performed (BMF 10.3.2010, SZK-010219/0059-USt/2010)
+			$category === 'AE' && $buyerCountry !== 'AT' => 'final',
+			// § 19 Abs. 2 Z 1 lit. a UStG; domestic reverse charge (KZ 021) "einschließlich Anzahlungen" (U 1a, no. 3)
+			default => 'payment',
+		};
+	}
+
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
 		// § 26 Z 4 EStG (via § 4 Abs. 5): EUR 30 per 24 h since 2025 (26.40 before),
 		// above 3 h 1/12 per started hour. Kilometergeld EUR 0.50 since 2025 (0.42 before).

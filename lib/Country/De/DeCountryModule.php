@@ -102,6 +102,17 @@ final class DeCountryModule extends AbstractCountryModule {
 		};
 	}
 
+	public function getDownPaymentTiming(string $category, string $buyerCountry): string {
+		return match (true) {
+			// § 18b S. 2 and 3 UStG; guide to the UStVA 2026, lines 19 and 35: the total when performed
+			$category === 'K', $category === 'AE' && $buyerCountry !== 'DE' && self::isEuCountry($buyerCountry) => 'final',
+			// Field 45: the guide says nothing on down payments
+			$category === 'AE' && $buyerCountry !== 'DE' => 'ask',
+			// § 13 Abs. 1 Nr. 1 lit. a S. 4 UStG, for field 60 § 13b Abs. 4 S. 2 UStG
+			default => 'payment',
+		};
+	}
+
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
 		// § 9 Abs. 4a EStG: EUR 14 for more than 8 h on one day and for the day of
 		// arrival and departure, EUR 28 per full day of absence. Mileage EUR 0.30/km

@@ -11,10 +11,15 @@ use OCA\Faktura\CashBook\CashTypes;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashEntryMapper;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\LateRecordMapper;
+use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCP\AppFramework\Db\TTransactional;
+use OCP\AppFramework\Utility\ITimeFactory;
+use OCP\IDBConnection;
 
 /**
  * Advance VAT return figures (AT: UVA / U 30, DE: UStVA) for a month or a
@@ -24,6 +29,8 @@ use OCA\Faktura\Exception\ValidationException;
  * Not a filed return: the figures have to be checked.
  */
 class VatReturnService {
+	use TTransactional;
+
 	public function __construct(
 		private CompanyAccess $access,
 		private CompanyMapper $companies,
@@ -33,6 +40,11 @@ class VatReturnService {
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
+		private DownPaymentPeriods $downPayments,
+		private DocumentMapper $documents,
+		private AuditLogService $audit,
+		private ITimeFactory $time,
+		private IDBConnection $db,
 	) {
 	}
 
@@ -55,11 +67,14 @@ class VatReturnService {
 		$unreported = [];
 		$outputTax = 0;
 		$fieldOf = static fn (array $r): ?string => $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
-		$rows = [];
+		// Down payments that do not count when they are paid
+		$deferred = static fn (array $r): bool => ($r['prepayment'] ?? false) && $country->getDownPaymentTiming($r['category'], $r['buyer_country']) !== 'payment';
+		$downPayments = $this->downPayments->between($country, $companyId, $from, $to);
+		$rows = $downPayments['rows'];
 		foreach ($this->taxes->findIssuedForVatReturn($companyId, $from, $to) as $r) {
 			// Some fields follow the invoice date, also when the VAT is due on payment.
 			// The VAT of a down payment is always due when it is paid (AT § 19 Abs. 2, DE § 13 Abs. 1 Nr. 1a UStG).
-			if ((!$cash && !$r['prepayment']) || in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+			if (!$deferred($r) && ((!$cash && !$r['prepayment']) || in_array($fieldOf($r), $form['invoiceDateFields'], true))) {
 				$sign = $r['type'] === 'credit_note' ? -1 : 1;
 				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
 			}
@@ -76,7 +91,7 @@ class VatReturnService {
 		}
 		foreach ($this->paidTaxes->between($companyId, $from, $to) as $r) {
 			// Paid beyond the invoice (dunning fee, overpayment): no turnover
-			if (($cash || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
+			if (!$deferred($r) && ($cash || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !in_array($fieldOf($r), $form['invoiceDateFields'], true)) {
 				$rows[] = $r;
 			}
 		}
@@ -146,9 +161,43 @@ class VatReturnService {
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
 			'unreported' => $unreported,
+			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
 			// Without cash-basis VAT only down payments and cash discounts change this return
 			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false),
 		];
+	}
+
+	/**
+	 * The user chooses the month a down payment is reported in, or takes the
+	 * choice back. Only where the country module cannot tell it.
+	 *
+	 * @param mixed $month "Y-m" or null
+	 * @return array{documentId: int, month: ?string}
+	 */
+	public function chooseMonth(string $userId, int $companyId, int $documentId, mixed $month): array {
+		$this->access->requireEditor($userId, $companyId);
+		if ($month !== null && (!is_string($month) || preg_match('/^20\d\d-(0[1-9]|1[0-2])$/', $month) !== 1)) {
+			throw new ValidationException(['month' => 'Invalid value']);
+		}
+		return $this->atomic(function () use ($userId, $companyId, $documentId, $month): array {
+			$this->audit->lock($companyId);
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			$country = $this->countries->get($this->companies->find($companyId)->getCountryCode());
+			$snapshot = json_decode((string)$document->getCustomerSnapshot(), true);
+			$ask = array_filter($this->taxes->findByDocument($companyId, $documentId),
+				static fn ($t): bool => $country->getDownPaymentTiming($t->getVatCategory(), (string)($snapshot['country_code'] ?? '')) === 'ask');
+			if ($document->getType() !== 'invoice' || !$document->getPrepayment() || $document->getStatus() !== 'final' || $ask === []) {
+				throw new FinalizationException('vat_month', 'The month can only be chosen for down payments whose period is not clear.');
+			}
+			if ($document->getVatMonth() !== $month) {
+				$before = $document->getVatMonth();
+				$document->setVatMonth($month);
+				$document->setUpdatedAt($this->time->getTime());
+				$this->documents->update($document);
+				$this->audit->record($companyId, $userId, 'document', $documentId, 'vat_month', ['month' => $month, 'before' => $before]);
+			}
+			return ['documentId' => $documentId, 'month' => $month];
+		}, $this->db);
 	}
 
 	/**

@@ -206,7 +206,12 @@ scoped libraries and validating it with Mustang.
   ratio of the invoice's VAT rates on the day of the payment.
 - Down payments (`DownPayments`): a down payment invoice is an invoice with
   `prepayment`, whose lines are a share of the order per VAT rate. Its VAT
-  belongs to the period of the payment. The final invoice takes off paid down
+  belongs to the period of the payment. Exceptions (`DownPaymentPeriods`,
+  `CountryModule::getDownPaymentTiming()`): reported in full with the final
+  invoice (DE fields 41 and 21; AT services to other EU countries, which are
+  only listed), or in the month the user chooses in the VAT return
+  (`documents.vat_month`; AT KZ 017, DE field 45), because no official source
+  names it. The final invoice takes off paid down
   payments with negative lines (`deducts_document_id`), one per VAT rate, and
   can only be finalized if each is deducted in full and only once. Order
   confirmations, delivery notes and quotes are "papers": no tax, no archive

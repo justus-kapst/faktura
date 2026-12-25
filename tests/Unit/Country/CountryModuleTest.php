@@ -119,6 +119,13 @@ final class CountryModuleTest extends TestCase {
 		self::assertNull($at->getVatReturnField('AE', 0, 'CH'));
 	}
 
+	public function testPeriodOfDownPayments(): void {
+		$timings = static fn ($module): array => array_map(static fn (array $c): string => $module->getDownPaymentTiming(...$c),
+			[['S', 'DE'], ['AE', 'AT'], ['AE', 'DE'], ['AE', 'FR'], ['AE', 'CH'], ['K', 'FR']]);
+		self::assertSame(['payment', 'payment', 'final', 'final', 'final', 'ask'], $timings(new AtCountryModule()));
+		self::assertSame(['payment', 'final', 'payment', 'final', 'ask', 'final'], $timings(new DeCountryModule()));
+	}
+
 	public function testKnownRatesIncludeFormerOnes(): void {
 		self::assertSame(['19', '7', '16', '5'], (new DeCountryModule())->getKnownVatRates());
 		self::assertSame(['20', '13', '10', '4.9', '5'], (new AtCountryModule())->getKnownVatRates());

@@ -486,6 +486,98 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame([], $late());
 	}
 
+	/** @return iterable<string, array{string, string, string, ?string, array<string, ?int>}> country, customer, rate, field, tax base by month */
+	public static function downPaymentPeriods(): iterable {
+		// Order over 1,000: 30 % invoiced in September and paid in October, final invoice in November
+		$total = ['09' => null, '10' => null, '11' => 100000];
+		$payment = ['09' => null, '10' => 30000, '11' => 70000];
+		$rest = ['09' => null, '10' => null, '11' => 70000];
+		yield 'DE supply to the EU' => ['DE', 'FR', 'intra_community', '41', $total];
+		yield 'DE service to the EU' => ['DE', 'FR', 'reverse_charge', '21', $total];
+		yield 'DE domestic reverse charge' => ['DE', 'DE', 'reverse_charge', '60', $payment];
+		yield 'DE service outside the EU' => ['DE', 'CH', 'reverse_charge', '45', $rest];
+		yield 'AT supply to the EU' => ['AT', 'FR', 'intra_community', '017', $rest];
+		yield 'AT service to the EU' => ['AT', 'FR', 'reverse_charge', null, $total];
+		yield 'AT domestic reverse charge' => ['AT', 'AT', 'reverse_charge', '021', $payment];
+	}
+
+	/** @param array<string, ?int> $expected */
+	#[DataProvider('downPaymentPeriods')]
+	public function testPeriodOfDownPaymentsWithoutVat(string $country, string $buyer, string $rate, ?string $field, array $expected): void {
+		$this->change(static function ($c) use ($country): void {
+			$c->setVatCashBasis(false);
+			$c->setCountryCode($country);
+			$c->setVatId($country === 'AT' ? 'ATU12345678' : 'DE123456789');
+			$c->setAccountingSettings(null);
+		});
+		$documents = Server::get(DocumentService::class);
+		$service = Server::get(VatReturnService::class);
+		$issue = fn (Document $d, string $date): Document => $documents->finalize(self::USER, $this->companyId, (int)$documents->update(self::USER, $this->companyId, (int)$d->getId(),
+			['issueDate' => $date] + DocumentService::copyInput($d, $documents->get(self::USER, $this->companyId, (int)$d->getId())['lines']))->getId());
+		$report = fn (string $period): array => $service->report(self::USER, $this->companyId, 2026, $period);
+		$base = static function (array $r) use ($field): ?int {
+			return $field === null
+				? (array_sum(array_column($r['unreported'], 'base')) ?: null)
+				: array_column($r['fields'], 'base', 'key')[$field] ?? null;
+		};
+		$customer = $this->customer($buyer);
+		if ($buyer === $country) {
+			$c = Server::get(CustomerService::class);
+			$c->update(self::USER, $this->companyId, $customer, ['name' => 'Bau GmbH', 'countryCode' => $buyer, 'street' => 'Weg 1', 'postalCode' => '1010', 'city' => 'Ort', 'vatId' => $buyer === 'AT' ? 'ATU12345675' : 'DE136695976']);
+		}
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $customer, 'lines' => [
+			['name' => 'Auftrag', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => $rate],
+		]]);
+		$down = $issue($documents->downPayment(self::USER, $this->companyId, (int)$quote->getId(), ['percent' => '30']), '2026-09-10');
+		$id = (int)$down->getId();
+		Server::get(PaymentService::class)->add(self::USER, $this->companyId, $id, ['amount' => '300', 'paidOn' => '2026-10-05']);
+		$deferred = $expected['11'] === 100000;
+		$ask = in_array($field, ['45', '017'], true);
+		self::assertSame($deferred ? [$id] : [], array_column($report('10')['downPayments']['waiting'], 'id'));
+		$final = $issue($documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'invoice'), '2026-11-20');
+		self::assertSame(70000, $final->getNetTotal());
+
+		$months = static fn (): array => array_map(static fn (string $m): ?int => $base($report($m)), array_combine(['09', '10', '11'], ['09', '10', '11']));
+		self::assertSame($expected, $months());
+		self::assertSame([], $report('11')['downPayments']['waiting']);
+		self::assertSame($ask ? [[$id, null, true]] : [], array_map(static fn (array $d): array => [$d['id'], $d['month'], $d['paid']], $report('11')['downPayments']['choices']));
+
+		if (!$ask) {
+			$this->expectException(FinalizationException::class);
+			$service->chooseMonth(self::USER, $this->companyId, $id, '2026-10');
+		}
+		foreach (['2026-10' => ['09' => null, '10' => 30000, '11' => 70000], '2026-11' => ['09' => null, '10' => null, '11' => 100000]] as $month => $chosen) {
+			$service->chooseMonth(self::USER, $this->companyId, $id, $month);
+			self::assertSame($chosen, $months());
+			self::assertSame(100000, $base($report('Q4')));
+			self::assertSame([$month], array_column($report(substr($month, 5))['downPayments']['choices'], 'month'));
+		}
+		$service->chooseMonth(self::USER, $this->companyId, $id, null);
+		self::assertSame($expected, $months());
+		$this->expectException(ValidationException::class);
+		$service->chooseMonth(self::USER, $this->companyId, $id, '2026-13');
+	}
+
+	/** The final invoice is taken back in full: so is the down payment it reported, until it is deducted again. */
+	public function testFinalInvoiceOfAnEuSupplyTakenBack(): void {
+		$this->change(static fn ($c) => $c->setVatCashBasis(false));
+		$documents = Server::get(DocumentService::class);
+		$quote = $documents->create(self::USER, $this->companyId, ['type' => 'quote', 'customerId' => $this->customer('FR'), 'lines' => [
+			['name' => 'Ware', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'intra_community'],
+		]]);
+		$down = $documents->finalize(self::USER, $this->companyId, (int)$documents->downPayment(self::USER, $this->companyId, (int)$quote->getId(), ['percent' => '30'])->getId());
+		$this->pay((int)$down->getId(), '300');
+		$field = fn (): int => $this->vatReturn()['fields']['41']['base'] ?? 0;
+		self::assertSame(0, $field());
+		foreach ([1, 2] as $round) {
+			$final = $documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, (int)$quote->getId(), 'invoice')->getId());
+			self::assertSame(100000, $field(), "invoice $round");
+			$documents->finalize(self::USER, $this->companyId, (int)$documents->derive(self::USER, $this->companyId, (int)$final->getId(), 'credit_note')->getId());
+			self::assertSame(0, $field(), "taken back $round");
+			self::assertCount(1, $this->vatReturn()['downPayments']['waiting']);
+		}
+	}
+
 	/** With accrual taxation the VAT still follows the payments of a down payment and cash discounts. */
 	public function testDownPaymentOnThePersonalAccountAndDeletedAfterTheExport(): void {
 		$date = date('Y-m-15', (int)strtotime('first day of last month'));

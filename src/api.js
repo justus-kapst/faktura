@@ -366,6 +366,7 @@ export const api = {
 		scanResult: (companyId, taskId) => request('get', `/companies/${companyId}/receipt-scan/${taskId}`),
 	},
 	vatReturn: (companyId, year, period) => request('get', `/companies/${companyId}/vat-return/${year}/${period}`),
+	chooseVatMonth: (companyId, documentId, month) => request('put', `/companies/${companyId}/documents/${documentId}/vat-month`, { month }),
 	cashBasis: {
 		year: (companyId, year) => request('get', `/companies/${companyId}/cash-basis/${year}`),
 		csvUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/csv`),

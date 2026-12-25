@@ -108,6 +108,15 @@ interface CountryModule {
 	public function getVatReturnField(string $category, int $rateE6, string $buyerCountry): ?string;
 
 	/**
+	 * When a down payment is reported in the VAT return: "payment" (when it is
+	 * paid), "final" (in full with the final invoice) or "ask" (the official
+	 * sources do not say, so the user chooses the month).
+	 *
+	 * @return 'payment'|'final'|'ask'
+	 */
+	public function getDownPaymentTiming(string $category, string $buyerCountry): string;
+
+	/**
 	 * Flat travel allowances for business trips of the owner, valid on the
 	 * trip date: mileage per km by car and the per diem for the absence.
 	 *
