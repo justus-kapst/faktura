@@ -167,6 +167,32 @@
 					:label="t('faktura', 'Address of the portal')"
 					:error="!!fields.portalUrl"
 					:helperText="t('faktura', 'An info mail of the supplier in the receipt inbox becomes a reminder with this link')" />
+				<div v-if="form.receiptVia === 'contract'" class="fc-dialog__contract">
+					<p>{{ t('faktura', 'Each period is booked on its due date with this document as receipt, without asking. The input tax can only be deducted if the document contains everything an invoice needs: name and address of both sides, what is supplied, the net amount, VAT rate and VAT amount per period, the VAT ID or tax number of the supplier and a number, for which the contract number is enough. The proof of payment belongs to it as well, for example the bank statement.') }}</p>
+					<p>
+						{{ country === 'DE'
+							? t('faktura', 'If the amount or the VAT changes, a new document is needed. If the supplier has to issue e-invoices, it has to be one e-invoice for the first period; standing invoices from before 2027 stay valid until something changes.')
+							: t('faktura', 'If the amount or the VAT changes, a new document is needed.') }}
+					</p>
+					<div class="fc-dialog__file">
+						<NcButton @click="chooseContract">
+							{{ form.contractPath || fixedCost?.contractFileName ? t('faktura', 'Choose another document') : t('faktura', 'Choose document') }}
+						</NcButton>
+						<span v-if="form.contractPath || fixedCost?.contractFileName">{{ form.contractPath ?? fixedCost.contractFileName }}</span>
+					</div>
+					<p v-if="fields.contractPath" class="fc-dialog__error">
+						{{ t('faktura', fields.contractPath) }}
+					</p>
+					<NcNoteCard
+						v-if="amountChanged && !form.contractPath"
+						type="warning"
+						:text="t('faktura', 'The amount has changed. Please also choose the new document that shows it, otherwise the input tax of the next periods has no valid invoice.')" />
+					<NcTextField
+						v-model="form.contractNumber"
+						:label="t('faktura', 'Number of the contract or invoice')"
+						maxlength="50"
+						:helperText="t('faktura', 'The receipt number of each period consists of it and the month, e.g. “M-17 01/2027”')" />
+				</div>
 			</section>
 
 			<section>
@@ -213,6 +239,7 @@
 
 <script setup>
 import { mdiClose } from '@mdi/js'
+import { getFilePickerBuilder } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
 import { computed, nextTick, onMounted, ref } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -234,6 +261,7 @@ import { cancelByDate, fixedCostInput, noticeUnitOptions, receiptViaOptions } fr
 import { parseAmount, parseE6, sendDecimal, typedE6 } from '../money.js'
 import { frequencyOptions, warnSkipped } from '../recurring.js'
 import { vReveal } from '../reveal.js'
+import { currentCompany } from '../store.js'
 import { offersVehicle, wantsVehicle } from '../vehicles.js'
 
 const props = defineProps({
@@ -281,6 +309,25 @@ const gross = computed(() => form.value.lines.reduce((sum, line) => {
 	const split = splitLine(parseE6(parseAmount(line.amount)), typedE6(line.vatRate || '0'), form.value.amountsAreGross)
 	return sum + (split ? Number(split.gross) : 0)
 }, 0))
+/** With the document of the old amount the next periods would have no valid invoice */
+const amountChanged = computed(() => props.fixedCost?.id && props.fixedCost.receiptVia === 'contract' && props.fixedCost.grossTotal !== gross.value)
+const country = computed(() => currentCompany.value?.countryCode)
+
+/** Lets the user pick the contract or standing invoice from Files. */
+async function chooseContract() {
+	try {
+		form.value.contractPath = await getFilePickerBuilder(t('faktura', 'Choose document'))
+			.setMultiSelect(false)
+			.setMimeTypeFilter(['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'application/xml', 'text/xml'])
+			.addButton({ label: t('faktura', 'Use as receipt'), variant: 'primary', callback: () => {} })
+			.build()
+			.pick()
+		delete fields.value.contractPath
+	} catch {
+		// closed without choosing
+	}
+}
+
 const cancelBy = computed(() => cancelByDate(form.value.contractEnd, form.value.noticeValue, form.value.noticeUnit))
 
 onMounted(async () => {
@@ -336,7 +383,7 @@ async function save() {
 			privatePercent: sendDecimal(l.privatePercent || '0'),
 		})),
 	}
-	for (const key of ['name', 'supplierVatId', 'counterpartyIban', 'matchText', 'portalUrl', 'endDate', 'contractEnd', 'note']) {
+	for (const key of ['name', 'supplierVatId', 'counterpartyIban', 'matchText', 'portalUrl', 'contractNumber', 'endDate', 'contractEnd', 'note']) {
 		if (data[key] === '') {
 			data[key] = null
 		}
@@ -375,6 +422,25 @@ async function save() {
 	grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
 	gap: 12px;
 	margin-bottom: 12px;
+}
+
+.fc-dialog__contract {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 8px 0 0 12px;
+}
+
+.fc-dialog__file {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	overflow-wrap: anywhere;
+}
+
+.fc-dialog__error {
+	color: var(--color-error-text);
 }
 
 .fc-dialog__notice {

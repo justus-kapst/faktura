@@ -68,6 +68,7 @@
 - [ ] OCR during bulk import (background job)
 - [x] Better reading of plain PDFs (supplier from the footer, values before labels), learning per supplier, optional AI reading (Nextcloud Assistant or Claude API)
 - [ ] AI reading (experimental): verify the direct Claude API connection with a real API key, try more local models (llm2) and extend the test receipts
+- [x] Fixed costs without an invoice per period: the contract or a standing invoice is the receipt of every period (docs/fixed-costs.md)
 - [x] Regular payments around the turn of the year: the cash-basis summary asks in which year they count (AT § 19 EStG: year in which it was due, DE § 11 EStG: year it is for)
 - [x] Asset register (Bookkeeping → Fixed assets): linear, declining balance and immediate write-off by the country rules, taken over from booked receipts; depreciation replaces the receipt in the cash-basis summary
 - [x] Warnings before figures are wrong: purchases missing in the asset register, expense drafts of the period, changes of past years' depreciation; Austrian limits for cars (8 years, EUR 40,000, no declining balance with CO₂ emissions)

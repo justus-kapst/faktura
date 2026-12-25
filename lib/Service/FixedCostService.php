@@ -19,6 +19,7 @@ use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\FixedCost;
 use OCA\Faktura\Db\FixedCostMapper;
 use OCA\Faktura\Db\Payment;
+use OCA\Faktura\Exception\EInvoiceException;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\ValidationException;
@@ -36,6 +37,8 @@ use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\Files\File;
 use OCP\Files\IRootFolder;
+use OCP\Files\NotFoundException;
+use OCP\Files\NotPermittedException;
 use OCP\IAppConfig;
 use OCP\IDBConnection;
 use OCP\Notification\IManager as INotificationManager;
@@ -55,6 +58,9 @@ use Psr\Log\LoggerInterface;
  *   the debit's date as payment date.
  * - Portal receipts: an info mail of the supplier becomes a reminder to
  *   fetch the invoice. Contract end and notice period give reminders too.
+ *
+ * - Without an invoice per period (rent), the contract or a standing invoice
+ *   is the receipt of every period, which is booked on its due day.
  *
  * Nothing is ever booked without a receipt.
  */
@@ -94,6 +100,7 @@ class FixedCostService {
 		private VehicleService $vehicles,
 		private CountryRegistry $countries,
 		private CompanyUserMapper $memberships,
+		private DocumentExportService $export,
 	) {
 	}
 
@@ -118,13 +125,14 @@ class FixedCostService {
 		$fc = new FixedCost();
 		$fc->setCompanyId($companyId);
 		$this->apply($fc, $input);
+		$this->storeContract($userId, $fc, $input);
 		return $this->atomic(function () use ($userId, $companyId, $fc): array {
 			$now = $this->time->getTime();
 			$fc->setRunAs($userId);
 			$fc->setCreatedAt($now);
 			$fc->setUpdatedAt($now);
 			$fc = $this->fixedCosts->insert($fc);
-			$this->audit->record($companyId, $userId, 'fixed_cost', (int)$fc->getId(), 'create', ['name' => $fc->getName(), 'gross' => $fc->getGrossTotal()]);
+			$this->audit->record($companyId, $userId, 'fixed_cost', (int)$fc->getId(), 'create', ['name' => $fc->getName(), 'gross' => $fc->getGrossTotal()] + self::auditedContract($fc));
 			return $this->present($fc);
 		}, $this->db);
 	}
@@ -138,6 +146,7 @@ class FixedCostService {
 			/** @var FixedCost $fc */
 			$fc = $this->fixedCosts->findInCompany($companyId, $id);
 			$skipped = $this->apply($fc, $input);
+			$this->storeContract($userId, $fc, $input);
 			// The user who last saved it creates and books the expenses
 			$fc->setRunAs($userId);
 			if ($fc->getActive()) {
@@ -145,7 +154,7 @@ class FixedCostService {
 			}
 			$fc->setUpdatedAt($this->time->getTime());
 			$fc = $this->fixedCosts->update($fc);
-			$this->audit->record($companyId, $userId, 'fixed_cost', $id, 'update', ['name' => $fc->getName(), 'gross' => $fc->getGrossTotal()]);
+			$this->audit->record($companyId, $userId, 'fixed_cost', $id, 'update', ['name' => $fc->getName(), 'gross' => $fc->getGrossTotal()] + self::auditedContract($fc));
 			return ['skipped' => $skipped] + $this->present($fc);
 		}, $this->db);
 	}
@@ -273,6 +282,12 @@ class FixedCostService {
 		$expense->setFixedCostId((int)$fc->getId());
 		$expense->setFixedCostDue($due);
 		$expense->setFixedCostState(self::STATE_MISSING);
+		if ($fc->getReceiptVia() === 'contract') {
+			$expense->setFileId($fc->getContractFileId());
+			$expense->setReceiptNumber(($fc->getContractNumber() ?? 'Dauerrechnung') . ' ' . $from->format('m/Y'));
+			$expense->setReceiptDate($due);
+			$expense->setFixedCostState($fc->getContractFileId() !== null ? self::STATE_READY : self::STATE_MISSING);
+		}
 		$expense = $this->expenses->update($expense);
 		$this->audit->record($companyId, $fc->getRunAs(), 'fixed_cost', (int)$fc->getId(), 'run', ['expense_id' => $expense->getId(), 'due' => $due]);
 		if ($fc->getReceiptVia() === 'paper') {
@@ -327,7 +342,8 @@ class FixedCostService {
 	 * @return ?array{expense: Expense, fixedCost: string, booked: bool, state: string, reasons: list<string>}
 	 */
 	public function attachReceipt(string $userId, int $companyId, File $file, ?array $suggestion, array $origin = [], ?string $note = null): ?array {
-		$candidates = $this->fixedCosts->findActive($companyId);
+		// With a contract as receipt every period has its own already: anything else is an expense of its own
+		$candidates = array_values(array_filter($this->fixedCosts->findActive($companyId), static fn (FixedCost $fc): bool => $fc->getReceiptVia() !== 'contract'));
 		if ($candidates === []) {
 			return null;
 		}
@@ -601,6 +617,10 @@ class FixedCostService {
 			$this->bankEntries->update($entry);
 			if ($expense->getStatus() === 'draft') {
 				$expense->setPaidOn($date);
+				if ($fc->getReceiptVia() === 'contract') {
+					// Together with the contract, only the payment completes the receipt
+					$expense->setReceiptDate(max($date, substr((string)$expense->getFixedCostDue(), 0, 10)));
+				}
 				if ($expense->getPaymentMethod() === null) {
 					$expense->setPaymentMethod($fc->getPaymentMethod() ?? 'direct_debit');
 				}
@@ -876,6 +896,15 @@ class FixedCostService {
 		if ($fc->getVariableAmount() && count($lines) > 1) {
 			$v->addError('variableAmount', 'Only with a single line');
 		}
+		$fc->setContractNumber($v->string('contractNumber', false, 50));
+		if ($fc->getReceiptVia() === 'contract') {
+			if ($fc->getVariableAmount()) {
+				$v->addError('variableAmount', 'Not possible with one document for all periods: it has to show the amount.');
+			}
+			if ($fc->getContractFileId() === null && $v->string('contractPath', false, 4096) === null) {
+				$v->addError('contractPath', 'Please choose the contract or the standing invoice.');
+			}
+		}
 		$v->throwIfInvalid();
 		$fc->setLineItems(json_encode($lines, JSON_THROW_ON_ERROR));
 		$fc->setGrossTotal($gross);
@@ -900,6 +929,42 @@ class FixedCostService {
 		return $skipped;
 	}
 
+	/**
+	 * Copies a newly chosen contract into the archive, where every period
+	 * takes it from. The one before stays there: past periods were booked with it.
+	 *
+	 * @param array<string, mixed> $input
+	 */
+	private function storeContract(string $userId, FixedCost $fc, array $input): void {
+		$path = (new Validator($input))->string('contractPath', false, 4096);
+		if ($path === null || $fc->getReceiptVia() !== 'contract') {
+			return;
+		}
+		try {
+			$file = $this->rootFolder->getUserFolder($userId)->get($path);
+		} catch (NotFoundException|NotPermittedException) {
+			$file = null;
+		}
+		if (!$file instanceof File) {
+			throw new ValidationException(['contractPath' => 'File not found']);
+		}
+		$fc->setContractFileId($this->export->storeNew($fc->getCompanyId(), 'Verträge', substr(LocalDate::today($this->time), 0, 4), $file->getName(), $file->getContent())->getId());
+	}
+
+	/** @return array<string, mixed> */
+	private static function auditedContract(FixedCost $fc): array {
+		return $fc->getReceiptVia() === 'contract' ? ['contract_file_id' => $fc->getContractFileId(), 'contract_number' => $fc->getContractNumber()] : [];
+	}
+
+	private function contractName(FixedCost $fc): ?string {
+		try {
+			return $this->export->archivedFile($fc->getCompanyId(), $fc->getContractFileId())?->getName();
+		} catch (EInvoiceException) {
+			// Its storage cannot be reached at the moment
+			return null;
+		}
+	}
+
 	/** @return array<string, mixed> */
 	private function present(FixedCost $fc): array {
 		$today = new DateTimeImmutable(LocalDate::today($this->time));
@@ -907,6 +972,7 @@ class FixedCostService {
 		$end = Contract::currentEnd($fc->getContractEnd(), $fc->getRenewalMonths(), $today);
 		$data['contractEnd'] = $end;
 		$data['cancelBy'] = Contract::cancelBy($end, $fc->getNoticeValue(), $fc->getNoticeUnit());
+		$data['contractFileName'] = $this->contractName($fc);
 		$data['perYear'] = Contract::perYear($fc->getFrequency());
 		$data['annualGross'] = $fc->getGrossTotal() * $data['perYear'];
 		$missing = $review = 0;
