@@ -318,6 +318,8 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame(['usefulLifeYears'], array_keys($this->refused(['usefulLifeYears' => 3] + $car)));
 		self::assertSame(['method'], array_keys($this->refused(['method' => 'declining', 'decliningRate' => '30'] + $car)));
 		self::assertSame(['firstRegisteredOn'], array_keys($this->refused(['used' => true] + $car)));
+		self::assertSame(['firstRegisteredOn' => 'The year must be between 1900 and 2100'], $this->refused(['used' => true, 'firstRegisteredOn' => '0023-08-01'] + $car));
+		self::assertSame(['proceedsOn' => 'The year must be between 1900 and 2100'], $this->refused(['disposedOn' => '2026-06-01', 'disposalKind' => 'sold', 'proceeds' => '100', 'proceedsOn' => '0026-06-01'] + $car));
 		// Not older than five years: the original price decides
 		$used = ['used' => true, 'firstRegisteredOn' => '2023-08-01', 'cost' => '32000', 'usefulLifeYears' => 5] + $car;
 		self::assertSame(['newPrice'], array_keys($this->refused($used)));

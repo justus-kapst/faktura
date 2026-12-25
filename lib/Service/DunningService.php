@@ -33,6 +33,7 @@ use OCA\Faktura\Validation\Validator;
 use OCP\AppFramework\Db\TTransactional;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\IDBConnection;
+use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -266,7 +267,12 @@ class DunningService {
 			return $dunning;
 		}, $this->db);
 
-		$this->archive($userId, $companyId, $dunning);
+		try {
+			$this->archive($userId, $companyId, $dunning);
+		} catch (LockedException $e) {
+			// The reminder is issued, trying again would be refused; pdf() creates the letter from it
+			$this->logger->error('Could not store the PDF of a payment reminder', ['exception' => $e, 'documentId' => $documentId]);
+		}
 		return $dunning;
 	}
 
@@ -423,6 +429,8 @@ class DunningService {
 			$this->export->exportUnchanged($companyId, $documentId, $userId);
 		} catch (EInvoiceException $e) {
 			throw new FinalizationException($e->reason, $e->getMessage());
+		} catch (LockedException) {
+			throw new FinalizationException('locked', LockService::LOCKED);
 		}
 		$dunning = $this->create($userId, $companyId, $documentId, $automatic);
 		try {
@@ -435,6 +443,8 @@ class DunningService {
 			return ['dunning' => $sent, 'sent' => true, 'error' => null];
 		} catch (EInvoiceException|FinalizationException|ValidationException $e) {
 			return ['dunning' => $dunning, 'sent' => false, 'error' => $e->getMessage()];
+		} catch (LockedException) {
+			return ['dunning' => $dunning, 'sent' => false, 'error' => LockService::LOCKED];
 		}
 	}
 

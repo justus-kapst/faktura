@@ -808,8 +808,8 @@ class FixedCostService {
 		}
 		$fc->setPortalUrl($url);
 		$frequency = (string)$v->oneOf('frequency', array_keys(Schedule::FREQUENCIES), $fc->getFrequency() ?: 'monthly');
-		$start = self::date($v, 'startDate', true);
-		$end = self::date($v, 'endDate', false);
+		$start = $v->date('startDate', true);
+		$end = $v->date('endDate', openEnd: true);
 		if ($start !== null && $end !== null && $end < $start) {
 			$v->addError('endDate', 'Must not be before the start date');
 		}
@@ -820,7 +820,7 @@ class FixedCostService {
 		$fc->setNoticeValue($notice);
 		$fc->setNoticeUnit($notice !== null ? $v->oneOf('noticeUnit', Contract::NOTICE_UNITS, 'months') : null);
 		// The form shows the renewed end; saving it unchanged must not replace the agreed one
-		$contractEnd = self::date($v, 'contractEnd', false);
+		$contractEnd = $v->date('contractEnd', openEnd: true);
 		$today = LocalDate::today($this->time);
 		$renewal = $v->int('renewalMonths', 0, 120);
 		if ($contractEnd === null || $renewal !== $fc->getRenewalMonths() || $contractEnd !== Contract::currentEnd($fc->getContractEnd(), $renewal, new DateTimeImmutable($today))) {
@@ -994,18 +994,5 @@ class FixedCostService {
 
 	private static function days(string $a, string $b): int {
 		return (int)(new DateTimeImmutable(substr($a, 0, 10)))->diff(new DateTimeImmutable(substr($b, 0, 10)))->format('%a');
-	}
-
-	private static function date(Validator $v, string $field, bool $required): ?string {
-		$value = $v->string($field, $required, 10);
-		if ($value === null) {
-			return null;
-		}
-		$date = DateTimeImmutable::createFromFormat('!Y-m-d', $value);
-		if ($date === false || $date->format('Y-m-d') !== $value) {
-			$v->addError($field, 'Invalid date');
-			return null;
-		}
-		return $value;
 	}
 }

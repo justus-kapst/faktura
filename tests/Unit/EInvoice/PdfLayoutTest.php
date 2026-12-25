@@ -161,6 +161,23 @@ final class PdfLayoutTest extends TestCase {
 		}
 	}
 
+	/** The server stopped while dompdf copied the fonts, or another request is copying them. */
+	public function testFontThatWasCopiedHalfIsCopiedAgain(): void {
+		$dir = sys_get_temp_dir() . '/faktura-test-fonts-' . bin2hex(random_bytes(4));
+		$text = static fn (): string => (new Parser())->parseContent((new InvoicePdfRenderer($dir, InvoiceFixtures::countries()))->render(self::invoice(1), ['font' => 'lato']))->getText();
+		try {
+			$expected = $text();
+			array_map('unlink', [...glob($dir . '/ready'), ...glob($dir . '/*.ufm.json')]);
+			foreach (glob($dir . '/*.ufm') as $file) {
+				file_put_contents($file, substr((string)file_get_contents($file), 0, 1000));
+			}
+			self::assertSame($expected, $text());
+		} finally {
+			array_map('unlink', glob($dir . '/*'));
+			rmdir($dir);
+		}
+	}
+
 	public function testUsualReferenceIsNotSplit(): void {
 		foreach (['klar', 'akzent'] as $layout) {
 			foreach (InvoicePdfRenderer::FONTS as $font) {

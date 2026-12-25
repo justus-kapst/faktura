@@ -68,6 +68,14 @@ Everything that checks a document before writing it (saving and deleting drafts,
 quote status, payments, reminders, export, sending) takes the same lock first,
 `AuditLogService::lock()`. It is not held while files are written or mail is sent.
 
+Storing the files of a document and writing a backup happen one at a time with
+`LockService` (table `faktura_locks`). Its locks end a minute after a crash (15
+minutes for a backup) instead of an hour like those of Nextcloud's
+`ILockingProvider`. A process that is stuck for longer loses its lock, so the
+export checks under `AuditLogService::lock()` that no other request has stored
+the files before it links its own. If it fails, it deletes the files it stored
+only while it still has the lock, because another request may be using them.
+
 Reading a document returns a `revision`, a short hash of its stored header and
 lines. Update, delete and finalize accept it optionally and answer 409 with the
 code `changed` if the stored document is no longer in that state. Repeating the

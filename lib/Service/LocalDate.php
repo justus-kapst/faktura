@@ -30,6 +30,15 @@ final class LocalDate {
 		return (new DateTimeImmutable($date))->modify('+1 day')->format('Y-m-d');
 	}
 
+	/**
+	 * Whether the year (of a "Y-m-d" date) can be meant at all: "0026" is a
+	 * mistyped 2026. Wide enough for buildings bought long ago and for the end
+	 * of long contracts.
+	 */
+	public static function isPossibleYear(string $date): bool {
+		return $date >= '1900' && $date < '2101';
+	}
+
 	/** Whether the text is a day of the calendar "Y-m-d". */
 	public static function isDate(string $text): bool {
 		return (DateTimeImmutable::createFromFormat('!Y-m-d', $text) ?: null)?->format('Y-m-d') === $text;

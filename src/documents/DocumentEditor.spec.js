@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { showError } from '@nextcloud/dialogs'
-import { register } from '@nextcloud/l10n'
+import { register, unregister } from '@nextcloud/l10n'
 import { spawnDialog } from '@nextcloud/vue/functions/dialog'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -133,6 +133,26 @@ describe('DocumentEditor', () => {
 		await flushPromises()
 		expect(api.documents.finalize).toHaveBeenCalledWith(1, 5, 'r1')
 		expect(wrapper.text()).toContain('Load the current version')
+	})
+
+	it('says in the language of the user that the files are missing, and stores them on "Try again"', async () => {
+		register('faktura', { 'Files not stored.': 'Dateien nicht abgelegt.' })
+		await open()
+		const final = { ...draft({ status: 'final', number: 'RE-1', revision: 'r2' }), pdfFileId: null, warning: 'Files not stored.' }
+		api.documents.finalize.mockResolvedValue(final)
+		await click('Finalize')
+		wrapper.findComponent({ name: 'NcDialog' }).props('buttons').find((b) => b.label === 'Finalize only').callback()
+		await flushPromises()
+		expect(wrapper.text()).toContain('Dateien nicht abgelegt.')
+		const frame = wrapper.find('iframe').element
+
+		api.documents.finalize.mockResolvedValue({ ...final, pdfFileId: 7, warning: null })
+		await click('Try again')
+		expect(api.documents.finalize).toHaveBeenLastCalledWith(1, 5, undefined)
+		expect(wrapper.text()).not.toContain('Dateien nicht abgelegt.')
+		expect(wrapper.text()).toContain('Finalized as RE-1')
+		expect(wrapper.find('iframe').element).not.toBe(frame)
+		unregister('faktura')
 	})
 
 	it('can be left after asking when the draft no longer exists', async () => {

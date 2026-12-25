@@ -11,6 +11,7 @@ use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Payment\Sepa\Bic;
 use OCA\Faktura\Payment\Sepa\Iban;
+use OCA\Faktura\Service\LocalDate;
 
 /**
  * Normalises and checks user input field by field and collects all errors,
@@ -130,6 +131,25 @@ final class Validator {
 		$value = (int)$value;
 		if (($min !== null && $value < $min) || ($max !== null && $value > $max)) {
 			return $this->fail($field, 'Out of range');
+		}
+		return $value;
+	}
+
+	/**
+	 * Day as "Y-m-d", with a year that can be meant.
+	 *
+	 * @param bool $openEnd end of something: a far year may stand for "no end"
+	 */
+	public function date(string $field, bool $required = false, bool $openEnd = false): ?string {
+		$value = $this->string($field, $required, 10);
+		if ($value === null) {
+			return null;
+		}
+		if (!LocalDate::isDate($value)) {
+			return $this->fail($field, 'Invalid date');
+		}
+		if (!LocalDate::isPossibleYear($openEnd ? min($value, '2100') : $value)) {
+			return $this->fail($field, 'The year must be between 1900 and 2100');
 		}
 		return $value;
 	}

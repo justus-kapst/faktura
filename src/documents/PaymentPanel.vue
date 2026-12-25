@@ -168,7 +168,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import SendMailDialog from './SendMailDialog.vue'
 import { answerLost, api, errorText, hasFieldErrors } from '../api.js'
 import { confirmAction } from '../confirm.js'
-import { formatDate, localToday } from '../documents.js'
+import { formatDate, localToday, paymentDateNotes } from '../documents.js'
 import { formatMoney, paymentMethodLabel, paymentMethodOptions, paymentStatusLabel } from '../dunning.js'
 import { inputDecimal } from '../format.js'
 import { amountCents, centsToDecimal, parseAmount } from '../money.js'
@@ -277,16 +277,21 @@ async function add() {
 		busy.value = false
 	}
 	const cents = amountCents(amount)
-	if (cents > state.value.openAmount && !await confirmAction({
-		title: t('faktura', 'More than the open amount?'),
+	const lines = paymentDateNotes(form.value, props.document.issueDate, state.value.cashBookStart)
+	const title = lines.length > 0 ? t('faktura', 'Is this payment right?') : t('faktura', 'More than the open amount?')
+	if (cents > state.value.openAmount) {
+		lines.unshift(t('faktura', 'This is {amount} too much. Record it only if that much money was really paid.', {
+			amount: formatMoney(cents - state.value.openAmount, props.document.currency),
+		}, undefined, { escape: false }))
+	}
+	if (lines.length > 0 && !await confirmAction({
+		title,
 		subject: {
 			name: props.document.number,
 			details: t('faktura', 'Open: {amount}', { amount: formatMoney(state.value.openAmount, props.document.currency) }, undefined, { escape: false }),
 			amount: formatMoney(cents, props.document.currency),
 		},
-		lines: [t('faktura', 'This is {amount} too much. Record it only if that much money was really paid.', {
-			amount: formatMoney(cents - state.value.openAmount, props.document.currency),
-		}, undefined, { escape: false })],
+		lines,
 		action: t('faktura', 'Record anyway'),
 		icon: mdiCheck,
 	})) {

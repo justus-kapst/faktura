@@ -398,6 +398,20 @@ final class DocumentServiceTest extends TestCase {
 		self::assertSame('final', $this->documents->finalize('alice', $id, $draft->getId())->getStatus());
 	}
 
+	/** Some enter 31.12.9999 for "no end" */
+	public function testDueDateAndValidityMayStandForNoEnd(): void {
+		[$company, $customer] = $this->setUpCompany();
+		foreach (['quote' => ['validUntil' => '9999-12-31'], 'invoice' => ['dueDate' => '9999-12-31']] as $type => $end) {
+			$input = $this->draftInput($customer->getId(), ['type' => $type] + $end);
+			$draft = $this->documents->create('alice', $company->getId(), $input);
+			$this->documents->update('alice', $company->getId(), $draft->getId(), $input);
+			$stored = $this->documents->get('alice', $company->getId(), $draft->getId())['document']->jsonSerialize();
+			self::assertSame('9999-12-31', substr((string)$stored[array_key_first($end)], 0, 10));
+		}
+		$this->expectException(ValidationException::class);
+		$this->documents->create('alice', $company->getId(), $this->draftInput($customer->getId(), ['dueDate' => '0026-12-31']));
+	}
+
 	public function testQuoteOfAnotherYearGetsItsNumber(): void {
 		[$company, $customer] = $this->setUpCompany();
 		$quote = $this->documents->create('alice', $company->getId(), $this->draftInput($customer->getId(), ['type' => 'quote', 'issueDate' => '2031-01-02']));

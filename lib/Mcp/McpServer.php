@@ -29,8 +29,10 @@ use OCA\Faktura\Payment\Import\CsvPresets;
 use OCA\Faktura\Payment\Import\ImportException;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ImportMessageTranslator;
+use OCA\Faktura\Service\LockService;
 use OCP\App\IAppManager;
 use OCP\AppFramework\Db\DoesNotExistException;
+use OCP\Lock\LockedException;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
@@ -211,6 +213,8 @@ class McpServer {
 			return self::toolError(['error' => 'not_found', 'message' => 'Not found']);
 		} catch (FinalizationException|EInvoiceException $e) {
 			return self::toolError(['error' => $e->reason, 'message' => $e->getMessage(), 'missing' => $e->fields]);
+		} catch (LockedException) {
+			return self::toolError(['error' => 'locked', 'message' => LockService::LOCKED]);
 		} catch (MappingRequiredException $e) {
 			return self::toolError(['error' => 'mapping_required', 'message' => $e->getMessage() . ' Call the tool again with "mapping".',
 				'delimiter' => $e->delimiter, 'preview' => array_slice($e->preview, 0, 5), 'presets' => CsvPresets::list()]);

@@ -30,7 +30,7 @@ class PaymentTools implements ToolProvider {
 		$reminder = ['dunningId' => Schema::int('ID of the reminder (see list_reminders)')];
 		return [
 			new Tool('record_payment', 'payments', 'Record payment',
-				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state with the open amount, and overpaidAmount when more was paid than due (cents). More than "openAmount" (see list_payments) is accepted as an overpayment: ask the user first.',
+				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state with the open amount, and overpaidAmount when more was paid than due (cents). More than "openAmount" (see list_payments) is accepted as an overpayment: ask the user first. Ask as well when the date is in the future, more than a year ago or long before the date of the document. A cash payment dated before "cashBookStart" (null: no cash book is kept) gets no entry in the cash book, because the opening balance already takes it into account.',
 				Schema::company($document + [
 					'amount' => Schema::decimal('Amount in the document currency.'),
 					'paidOn' => Schema::date('Payment date'),

@@ -30,6 +30,7 @@ use OCA\Faktura\Mcp\Tools\SettingsTools;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\ImportMessageTranslator;
 use OCP\App\IAppManager;
+use OCP\Lock\LockedException;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 
@@ -66,6 +67,8 @@ final class McpServerTest extends TestCase {
 			], ['id']), fn (Args $a) => $a->all()),
 			new Tool('fail', 'drafts', 'Fail', 'Always invalid', Schema::object(),
 				fn () => throw new ValidationException(['name' => 'Required'])),
+			new Tool('locked', 'documents', 'Locked', 'Needs a file that is in use', Schema::object(),
+				fn () => throw new LockedException('files/123')),
 			new Tool('pdf', 'read', 'Pdf', 'Returns a file', Schema::object(),
 				fn () => ToolResult::file('faktura://x/a.pdf', 'application/pdf', '%PDF', ['filename' => 'a.pdf'])),
 			new Tool('finalize', 'documents', 'Finalize', 'Off by default', Schema::object(), fn () => ['done' => true]),
@@ -186,6 +189,15 @@ final class McpServerTest extends TestCase {
 		$result = $this->server()->handle(self::request('tools/call', ['name' => 'fail', 'arguments' => []]), 'alice');
 		self::assertTrue($result['body']['result']['isError']);
 		self::assertSame(['name' => 'Required'], json_decode($result['body']['result']['content'][0]['text'], true)['fields']);
+	}
+
+	public function testLockedFileCanBeTriedAgain(): void {
+		$this->groups = ['documents'];
+		$result = $this->server()->handle(self::request('tools/call', ['name' => 'locked']), 'alice')['body']['result'];
+		self::assertTrue($result['isError']);
+		$error = json_decode($result['content'][0]['text'], true);
+		self::assertSame('locked', $error['error']);
+		self::assertStringContainsString('try again in a minute', $error['message']);
 	}
 
 	public function testFilesAreEmbeddedResources(): void {

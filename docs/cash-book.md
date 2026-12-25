@@ -84,7 +84,9 @@ in the settings.
 - **The balance is never negative**, not even in between: an entry that
   would make it so on its day or on any later day is refused. Entries of one
   day count in the order they were recorded.
-- No entry is dated in the future or before the start of the book.
+- No entry is dated in the future or before the start of the book. Cash
+  payments and cash expenses from before the start can be recorded, but get no
+  entry: the opening balance was counted afterwards. The app says so first.
 - Every entry is written to the audit log and carries a content hash.
 - The hash of an attached receipt is part of the entry. A receipt that was
   changed in the archive later is not served any more, and the PDF of a closed

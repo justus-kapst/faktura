@@ -26,6 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - VAT payments to the tax office and refunds can be recorded below the VAT return. In Germany they count in the cash-basis summary and the year-end report (Anlage EÜR, Kz 186 and 141), so the profit is complete. For the last return of a year paid in January, Faktura asks in which year it counts (ten-day rule, § 11 EStG). In Austria they only count for small businesses (KZ 9230 and 9090); with the net method they do not change the profit.
 - Company data, reminder settings and invoice design: Faktura asks before unsaved input is lost, as in the other forms.
 - VAT return: down payments are listed that are reported later with their final invoice. For exports from Austria (KZ 011) no official source names the month: they count when they are paid, and you can choose another month.
+- Payments: a question appears before a payment is recorded whose date is in the future, more than a year ago or more than 90 days before the date of the document. Before, a payment on 24.12.2062 was simply stored. Booking an expense asks the same, also when the receipt date is more than a year ago.
+- A cash payment or cash expense dated before the start of the cash book: Faktura now says before recording or booking that it gets no entry there, because the opening balance already takes it into account. Before, nothing pointed this out.
+- API and MCP: the payments of a document and an expense contain `cashBookStart`, the first day of the cash book.
 
 ### Fixed
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
@@ -45,6 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Fixed costs: the help text for the private share is no longer squeezed into a narrow column.
 - E-invoices (ZUGFeRD, XRechnung): quantities and unit prices were rounded to two decimal places in the XML, so 0.125 hours were sent as 0.13 and a price of 0.004 as 0.00. Line amounts, totals, VAT and the PDF were right, but a recipient whose software recalculates the lines could refuse the invoice. Now they are sent as entered, and the price after a line discount with up to ten decimal places (UBL invoices had six).
 - German interface: messages of the server with a number, a name or details in them, such as "At most 35 characters" or "The e-mail could not be delivered to: …", are translated when input or an action is refused, in the backup check and in the notes at reminders, recurring invoices and fixed costs. Before, they appeared in English. Technical details of a bank or mailbox connection stay in English.
+- Dates with a year before 1900 or after 2100 are refused with a message at the field. Before, a mistyped year such as 0026 was accepted through the API and MCP, even in the number of an invoice. Dates that mean "no end", such as 31.12.9999, stay possible for the due date, the validity of a quote and the end of recurring invoices, fixed costs and contracts.
+- If the server or the database stops while invoices are finalized or a backup is written, Faktura works again after about a minute, and an interrupted backup can be repeated after 15 minutes. Before, no PDF or e-invoice of the company could be stored and no backup could be made for an hour or longer. Files that were already stored before the interruption are used; in rare cases a second copy with "(2)" in its name remains. Only if the server stops at the very moment a new folder is created (such as the one for a new year), Nextcloud itself still keeps this folder locked for about an hour.
+- When a file is in use or still locked, PDF view, downloads, sending, backup, API and MCP say so and that it can be tried again. Before, the browser showed the page "Internal Server Error".
+- Many invoices finalized at the same moment wait longer for each other. Before, one of them could end up without its files until it was opened.
+- Payment reminders: if the folder is locked when a reminder is issued, the reminder is shown as issued. Before, an error appeared, and trying again was refused because the invoice had already got a reminder that day.
+- Invoices: if the files could not be stored when finalizing, the message appears in the language of the user, with a button to try again. Before, it was always in English.
+- The first PDFs after a restart: when several are created at once, or the server stops meanwhile, the fonts are always copied completely. Before, a PDF could fail, and the warning "mkdir(): File exists" appeared in the log.
 
 ## [0.12.0] - 2026-12-25
 

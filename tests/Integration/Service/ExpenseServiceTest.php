@@ -108,6 +108,24 @@ final class ExpenseServiceTest extends TestCase {
 		self::assertSame(['booked', 180000], [$booked->getStatus(), $booked->getGrossTotal()]);
 	}
 
+	public function testImpossibleYearsAreRefused(): void {
+		foreach (['0026-12-24', '2206-12-24'] as $date) {
+			try {
+				$this->expenses->create(self::USER, $this->companyId, $this->input(['receiptDate' => $date, 'paidOn' => $date]));
+				self::fail('Accepted ' . $date);
+			} catch (ValidationException $e) {
+				self::assertSame(array_fill_keys(['receiptDate', 'paidOn'], 'The year must be between 1900 and 2100'), $e->errors);
+			}
+		}
+		// An invoice received with such a date still becomes a draft, without the date
+		$folder = Server::get(IRootFolder::class)->getUserFolder(self::USER)->newFolder('Belege-Import');
+		$xml = (string)file_get_contents(dirname(__DIR__, 2) . '/Fixtures/einvoice/ubl-invoice.xml');
+		$folder->newFile('typo.xml', (string)preg_replace('/(IssueDate>)\d{4}/', '${1}0026', $xml));
+		$created = Server::get(ExpenseImportService::class)->importPaths(self::USER, $this->companyId, ['/Belege-Import'])['created'];
+		$expense = $this->expenses->get(self::USER, $this->companyId, $created[0]['id'])['expense'];
+		self::assertSame([null, 20613], [$expense->getReceiptDate(), $expense->getGrossTotal()]);
+	}
+
 	/** "1.200" may well mean one thousand two hundred, so it is not taken as 1.20 */
 	public function testAmountWithThreeDecimalPlacesIsRefused(): void {
 		foreach (['1.200', '1,200', '0.005'] as $amount) {

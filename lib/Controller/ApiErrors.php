@@ -12,14 +12,19 @@ use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ForbiddenException;
 use OCA\Faktura\Exception\PastYearsException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\LockService;
 use OCP\AppFramework\Db\DoesNotExistException;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\JSONResponse;
 use OCP\AppFramework\Http\Response;
+use OCP\AppFramework\Http\TemplateResponse;
+use OCP\Lock\LockedException;
 
 /**
  * Maps domain exceptions to JSON error responses with a stable shape:
  * { "error": "<code>", "message": "...", "fields": { field: message } }
+ * A locked file is a page with that message when the browser opens the URL
+ * itself (PDF in a tab, download).
  */
 trait ApiErrors {
 	/** @param callable(): mixed $fn */
@@ -37,6 +42,10 @@ trait ApiErrors {
 			return new JSONResponse(['error' => 'not_found', 'message' => 'Not found'], Http::STATUS_NOT_FOUND);
 		} catch (FinalizationException|EInvoiceException $e) {
 			return new JSONResponse(['error' => $e->reason, 'message' => $e->getMessage(), 'missing' => $e->fields], Http::STATUS_CONFLICT);
+		} catch (LockedException) {
+			return str_contains($this->request->getHeader('Accept'), 'text/html')
+				? new TemplateResponse('faktura', 'locked', ['message' => LockService::LOCKED], TemplateResponse::RENDER_AS_GUEST, Http::STATUS_LOCKED)
+				: new JSONResponse(['error' => 'locked', 'message' => LockService::LOCKED], Http::STATUS_LOCKED);
 		}
 	}
 }
