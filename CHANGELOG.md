@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoices: reminder fees and default interest paid with an invoice are shown apart from what was paid too much. Faktura takes what its reminders asked for, and the amount can be changed. MCP: `set_paid_charges`.
 - Invoices that were paid too much: the surplus can be set off against another open invoice of the same customer with one click. Turnover, VAT, the cash-basis summary and the accounting export follow, and deleting the set-off undoes it on both invoices. MCP: `set_off_overpayment`.
 - VAT return: what was paid too much is listed with its VAT.
+- Invoices that were paid too much: "Keep and no longer show" for a few cents nobody will pay back. The surplus stays turnover, and the invoice is marked again if more is paid too much. MCP: `keep_overpayment`.
 - Invoices that were paid too much are marked in the list of invoices, with the amount and a filter of their own, and listed on the overview.
 - Cash-basis summary and year-end report: regular payments around the turn of the year, such as rent or insurance, are listed, and you choose the year they count in. In Austria that is the year in which they were due (up to 15 days, § 19 EStG), in Germany the year they are for, if they were due and paid from 22 December to 10 January (§ 11 EStG). Faktura changes nothing by itself: until you choose, the year of the payment counts. The year can also be chosen in the booked expense, and with the MCP tool `set_expense_year`.
 - Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.
@@ -49,6 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked. So do `update_document_draft`, `update_expense`, `delete_draft` and `delete_expense`, so changes made by a person in the meantime are not overwritten or deleted.
 
 ### Fixed
+- Cash discount: if a customer has a SEPA mandate, the draft now says that the invoice is collected in full and the discount falls away, also with the payment "Automatic", and it is said again before the invoice is finalized. Before, the discount disappeared without a word.
+- Phones: the list of invoices has its own button for a new invoice while the navigation is closed.
 - After "Small business" was turned off, older drafts and recurring invoices still showed totals without VAT, although they were invoiced with VAT. They are now recalculated when the setting changes, with the rate of the article or the standard rate, and once with this update.
 - Small businesses: an invoice without VAT could be finalized although the turnover of the year before was above the limit, and recurring invoices went out like that. Both are blocked now. Supplies made before 1 January stay without VAT, by their date of supply.
 - Small businesses: Germany counts the turnover received in the year for the limits (§ 19 Abs. 2 UStG), Austria the turnover supplied in the year (UStR 2000 Rz 995). Before, the invoice date decided in both countries.

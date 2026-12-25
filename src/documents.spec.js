@@ -85,6 +85,8 @@ describe('listStatus', () => {
 	it('marks invoices with too much money', () => {
 		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 3000 }), '2027-02-01').key).toBe('overpaid')
 		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 0 }), '2027-02-01').key).toBe('paid')
+		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 10, overpaidKept: 10 }), '2027-02-01').key).toBe('paid')
+		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 20, overpaidKept: 10 }), '2027-02-01').key).toBe('overpaid')
 	})
 	it('treats credit notes as issued documents without payment state', () => {
 		expect(listStatus(invoice({ type: 'credit_note' }), '2027-02-01').key).toBe('final')

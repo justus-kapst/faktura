@@ -89,7 +89,17 @@ class PaymentController extends Controller {
 		});
 	}
 
-	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, overpaid: array{surplus: int, charges: int}, chargesChosen: bool, offsetTargets: list<array{id: int, number: string, issueDate: ?string, openAmount: int}>, discountAmount: int, discountUntil: ?string} */
+	/** Keeps what was paid too much and no longer shows the invoice as overpaid, or shows it again. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/documents/{id}/overpaid-kept')]
+	public function keepOverpaid(int $companyId, int $id, bool $keep = true): Response {
+		return $this->handle(function () use ($companyId, $id, $keep): array {
+			$this->payments->keepOverpaid($this->userId(), $companyId, $id, $keep);
+			return $this->state($companyId, $id);
+		});
+	}
+
+	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, overpaid: array{surplus: int, charges: int}, chargesChosen: bool, overpaidKept: int, offsetTargets: list<array{id: int, number: string, issueDate: ?string, openAmount: int}>, discountAmount: int, discountUntil: ?string} */
 	private function state(int $companyId, int $id): array {
 		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
 		return [
@@ -102,6 +112,7 @@ class PaymentController extends Controller {
 			'openAmount' => PaymentService::openAmount($document),
 			'overpaid' => $this->payments->overpaid($document),
 			'chargesChosen' => $document->getPaidCharges() !== null,
+			'overpaidKept' => $document->getOverpaidKept(),
 			'offsetTargets' => $this->payments->offsetTargets($document),
 			'discountAmount' => CashDiscount::amount($document),
 			'discountUntil' => CashDiscount::until($document),

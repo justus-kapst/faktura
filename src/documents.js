@@ -221,7 +221,7 @@ export function listStatus(row, today) {
 	if (row.type !== 'invoice') {
 		return { key: 'final', label: statusLabel('final') }
 	}
-	if (row.overpaid > 0) {
+	if (isOverpaid(row)) {
 		return { key: 'overpaid', label: t('faktura', 'Overpaid') }
 	}
 	if (row.paymentStatus === 'paid') {
@@ -239,6 +239,15 @@ export function listStatus(row, today) {
 		key: row.paymentStatus === 'partial' ? 'partial' : 'open',
 		label: due === 0 ? prefix + ' · ' + t('faktura', 'due today') : prefix + ' · ' + n('faktura', 'due in %n day', 'due in %n days', due),
 	}
+}
+
+/**
+ * Whether more was paid than due, and nobody decided to keep it
+ *
+ * @param {object} row document from the list API
+ */
+export function isOverpaid(row) {
+	return (row.overpaid ?? 0) > (row.overpaidKept ?? 0)
 }
 
 /**

@@ -24,10 +24,9 @@
 				:options="years"
 				label="label"
 				:clearable="false" />
-			<!-- New invoices: main action at the top of the navigation -->
-			<template v-if="!isViewer && kind !== 'invoices'">
+			<template v-if="!isViewer">
 				<NcButton
-					v-for="type in DOCUMENT_TYPES[kind]"
+					v-for="type in newTypes"
 					:key="type"
 					variant="primary"
 					@click="create(type)">
@@ -168,6 +167,7 @@
 import { mdiFileDocumentEditOutline, mdiFileDocumentOutline, mdiPlus, mdiTrashCanOutline } from '@mdi/js'
 import { showError, showSuccess } from '@nextcloud/dialogs'
 import { t } from '@nextcloud/l10n'
+import { useIsMobile } from '@nextcloud/vue/composables/useIsMobile'
 import { computed, onMounted, ref, watch } from 'vue'
 import NcActionButton from '@nextcloud/vue/components/NcActionButton'
 import NcActionLink from '@nextcloud/vue/components/NcActionLink'
@@ -195,6 +195,8 @@ const props = defineProps({
 
 const emit = defineEmits(['open'])
 
+const isMobile = useIsMobile()
+
 const texts = computed(() => ({
 	quotes: {
 		title: t('faktura', 'Quotes'),
@@ -216,6 +218,7 @@ const texts = computed(() => ({
 /** @param {string} type document type */
 function newLabel(type) {
 	return {
+		invoice: t('faktura', 'New invoice'),
 		quote: t('faktura', 'New quote'),
 		order_confirmation: t('faktura', 'New order confirmation'),
 		delivery_note: t('faktura', 'New delivery note'),
@@ -231,6 +234,14 @@ const search = ref('')
 const filter = ref('all')
 const year = ref(null)
 const today = ref(localToday())
+/** New invoices have their button at the top of the navigation, which is closed on phones and small windows */
+const newTypes = computed(() => {
+	if (props.kind !== 'invoices') {
+		return DOCUMENT_TYPES[props.kind]
+	}
+	// An empty list has its own button
+	return isMobile.value && rows.value.length > 0 ? ['invoice'] : []
+})
 /** What is still to be paid, or paid back, does not end with the year: these filters ignore it */
 const ALL_YEARS = ['open', 'overdue', 'overpaid']
 

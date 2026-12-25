@@ -8,11 +8,13 @@ import { api } from '../api.js'
 import { confirmAction } from '../confirm.js'
 import { localToday } from '../documents.js'
 
+const { mobile } = await vi.hoisted(async () => ({ mobile: (await import('vue')).ref(false) }))
+vi.mock('@nextcloud/vue/composables/useIsMobile', () => ({ useIsMobile: () => mobile }))
 vi.mock('../confirm.js', () => ({ confirmAction: vi.fn() }))
 vi.mock('@nextcloud/dialogs', () => ({ showError: vi.fn(), showSuccess: vi.fn() }))
 vi.mock('../api.js', () => ({
 	api: {
-		documents: { list: vi.fn(), remove: vi.fn(() => Promise.resolve()), pdfUrl: () => '/pdf' },
+		documents: { list: vi.fn(), create: vi.fn(), remove: vi.fn(() => Promise.resolve()), pdfUrl: () => '/pdf' },
 		companies: { smallBusiness: vi.fn(() => Promise.resolve({ status: null })) },
 	},
 	errorText: (e) => e.message,
@@ -39,6 +41,22 @@ describe('DocumentList', () => {
 		await overdue.trigger('click')
 		expect(wrapper.find('tbody').text()).toContain('RE-OLD')
 		expect(wrapper.text()).toContain('Invoices of all years are shown here')
+	})
+
+	it('has a button for a new invoice only while the navigation is closed', async () => {
+		const button = (w) => w.findAll('.document-list__header button').find((b) => b.text() === 'New invoice')
+		api.documents.list.mockResolvedValue([invoice()])
+		const wide = mount(DocumentList, { props: { companyId: 1, kind: 'invoices' } })
+		await flushPromises()
+		expect(button(wide)).toBeUndefined()
+		mobile.value = true
+		await flushPromises()
+		api.documents.create.mockResolvedValue({ id: 9 })
+		await button(wide).trigger('click')
+		await flushPromises()
+		expect(api.documents.create).toHaveBeenCalledWith(1, { type: 'invoice', lines: [] })
+		expect(wide.emitted('open')).toEqual([[9]])
+		mobile.value = false
 	})
 
 	it('marks overpaid invoices of all years, and offers the filter only then', async () => {

@@ -13,6 +13,7 @@ use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\Db\ArticleMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Db\Customer;
 use OCA\Faktura\Db\CustomerMapper;
 use OCA\Faktura\Db\Document;
 use OCA\Faktura\Db\DocumentLine;
@@ -30,6 +31,7 @@ use OCA\Faktura\Money\LineAmount;
 use OCA\Faktura\Money\Money;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Money\VatBreakdown;
+use OCA\Faktura\Payment\CashDiscount;
 use OCA\Faktura\Validation\Validator;
 use OCA\Faktura\Vendor\Brick\Math\Exception\MathException;
 use OCP\AppFramework\Db\DoesNotExistException;
@@ -79,6 +81,7 @@ class DocumentService {
 		private ITimeFactory $time,
 		private DownPayments $downPayments,
 		private PaymentService $payments,
+		private DirectDebitTerms $directDebitTerms,
 		private ArticleMapper $articles,
 	) {
 	}
@@ -223,15 +226,41 @@ class DocumentService {
 	 * What to know before finalizing, without a question:
 	 * - "discount": the customer has taken a cash discount on the invoice this
 	 *   credit note corrects; "refund" is what will be paid back
+	 * - "direct_debit": the agreed cash discount falls away, because the full
+	 *   amount is collected
 	 *
-	 * @return list<array{kind: string, discount: int, refund: int}> amounts in cents
+	 * @return list<array{kind: string, discount: int, refund?: int}> amounts in cents
 	 */
 	private function hints(Document $document): array {
+		if ($document->getStatus() === 'draft' && $document->getType() === 'invoice' && $document->getDiscountPercentE6() !== null && $this->collectedByDirectDebit($document)) {
+			return [['kind' => 'direct_debit', 'discount' => CashDiscount::of($document->getGrossTotal(), $document->getDiscountPercentE6())]];
+		}
 		if ($document->getStatus() !== 'draft' || $document->getType() !== 'credit_note') {
 			return [];
 		}
 		$discount = $this->payments->discountOnCorrection($document);
 		return $discount === null ? [] : [['kind' => 'discount'] + $discount];
+	}
+
+	/** Whether the invoice made from this draft or template will be collected by direct debit, so that a cash discount falls away */
+	public function collectedByDirectDebit(Document $document): bool {
+		if (!in_array($document->getStatus(), ['draft', 'template'], true) || $document->getType() !== 'invoice' || $document->getCustomerId() === null) {
+			return false;
+		}
+		$company = $this->companies->find($document->getCompanyId());
+		try {
+			/** @var Customer $customer */
+			$customer = $this->customers->findInCompany($document->getCompanyId(), $document->getCustomerId());
+		} catch (DoesNotExistException) {
+			return false;
+		}
+		$issued = clone $document;
+		if ($issued->getDueDate() === null) {
+			// As the finalization will fill it in
+			$date = new DateTimeImmutable($issued->getIssueDate() ?? LocalDate::today($this->time));
+			$issued->setDueDate($date->modify('+' . DocumentFinalizer::paymentDays($company, $customer) . ' days')->format('Y-m-d'));
+		}
+		return $this->directDebitTerms->forDocument($company, $customer, $issued) !== null;
 	}
 
 	/**

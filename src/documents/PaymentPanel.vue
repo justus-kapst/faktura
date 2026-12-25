@@ -11,7 +11,7 @@
 			<span class="payments__open">
 				{{ t('faktura', 'Open: {amount}', { amount: formatMoney(state.openAmount, document.currency) }) }}
 			</span>
-			<span v-if="excess > 0" class="payments__excess">
+			<span v-if="excess > 0" :class="kept ? 'payments__open' : 'payments__excess'">
 				{{ t('faktura', 'Paid too much: {amount}', { amount: formatMoney(excess, document.currency) }) }}
 			</span>
 			<span v-if="charges > 0" class="payments__open">
@@ -70,12 +70,22 @@
 			<p v-if="charges > 0" class="payments__hint">
 				{{ t('faktura', 'Reminder fees and default interest are income without VAT.') }}
 			</p>
+			<p v-if="kept" class="payments__hint">
+				{{ t('faktura', 'You keep this amount: the invoice is not marked as overpaid.') }}
+			</p>
 			<div v-if="!isViewer" class="payments__actions">
 				<NcButton v-if="!refunding" :disabled="busy" @click="startRefund">
 					{{ t('faktura', 'Record refund') }}
 				</NcButton>
 				<NcButton v-if="offsetTargets.length && !refunding" :disabled="busy" @click="startOffset">
 					{{ t('faktura', 'Set off against another invoice') }}
+				</NcButton>
+				<NcButton
+					v-if="excess > 0 && !refunding"
+					variant="tertiary"
+					:disabled="busy"
+					@click="keep(!kept)">
+					{{ kept ? t('faktura', 'Mark as overpaid again') : t('faktura', 'Keep and no longer show') }}
 				</NcButton>
 				<NcButton variant="tertiary" :disabled="busy" @click="editCharges">
 					{{ charges > 0 ? t('faktura', 'Change fees and interest') : t('faktura', 'These are reminder fees or interest') }}
@@ -286,6 +296,8 @@ const credited = computed(() => state.value.paidTotal - state.value.payments.red
 const excess = computed(() => state.value.overpaid?.surplus ?? 0)
 /** Reminder fees and interest received with the invoice */
 const charges = computed(() => state.value.overpaid?.charges ?? 0)
+/** The surplus is kept, so the lists do not show it */
+const kept = computed(() => excess.value > 0 && (state.value.overpaidKept ?? 0) >= excess.value)
 /** The form records money paid back on an invoice */
 const refunding = ref(false)
 /** open dialog for the set-off: { target, paidOn, errors } */
@@ -464,6 +476,21 @@ async function setOff() {
 		offsetting.value = null
 		showError(hasFieldErrors(e) ? t('faktura', Object.values(e.fields)[0]) : errorText(e))
 		// Somebody else may have changed one of the invoices, or the answer was lost
+		load()
+	} finally {
+		busy.value = false
+	}
+}
+
+/** @param {boolean} on whether the lists stop showing what was paid too much */
+async function keep(on) {
+	busy.value = true
+	try {
+		apply(await api.payments.keepOverpaid(props.companyId, props.document.id, on))
+		showSuccess(on ? t('faktura', 'No longer marked as overpaid') : t('faktura', 'Marked as overpaid again'))
+		emit('changed')
+	} catch (e) {
+		showError(hasFieldErrors(e) ? t('faktura', Object.values(e.fields)[0]) : errorText(e))
 		load()
 	} finally {
 		busy.value = false
