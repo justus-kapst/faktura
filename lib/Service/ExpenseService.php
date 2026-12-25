@@ -12,6 +12,7 @@ use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\AssetMapper;
 use OCA\Faktura\Db\BankEntry;
 use OCA\Faktura\Db\BankEntryMapper;
+use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseLine;
@@ -133,7 +134,7 @@ class ExpenseService {
 		$expense->setCurrency($company->getCurrency() ?: 'EUR');
 		$expense->setCreatedBy($userId);
 		$expense->setCreatedAt($this->time->getTime());
-		$lines = $this->apply((string)$userId, $expense, $input, (bool)$company->getSmallBusiness());
+		$lines = $this->apply((string)$userId, $expense, $input, $company);
 		return $this->atomic(function () use ($userId, $companyId, $expense, $lines): Expense {
 			$expense->setUpdatedAt($this->time->getTime());
 			$expense = $this->expenses->insert($expense);
@@ -187,7 +188,7 @@ class ExpenseService {
 					'deductible' => $l->getDeductible(), 'privatePercent' => ScaledDecimal::toString($l->getPrivatePercentE6()),
 				], $stored);
 			}
-			$lines = $this->apply($userId, $expense, $input, (bool)$this->companies->find($companyId)->getSmallBusiness());
+			$lines = $this->apply($userId, $expense, $input, $this->companies->find($companyId));
 			// Nothing to overwrite when it is stored like this already: the answer to the first try was lost
 			if ($revision !== $current && !$untouched && self::revision($expense, $lines) !== $current) {
 				throw self::changed();
@@ -539,7 +540,7 @@ class ExpenseService {
 	 * @param array<string, mixed> $input
 	 * @return list<ExpenseLine>
 	 */
-	private function apply(string $userId, Expense $e, array $input, bool $smallBusiness): array {
+	private function apply(string $userId, Expense $e, array $input, Company $company): array {
 		$v = new Validator($input);
 		$e->setSupplierName((string)($v->string('supplierName', false, 255) ?? ''));
 		$e->setSupplierVatId($v->string('supplierVatId', false, 32));
@@ -577,7 +578,9 @@ class ExpenseService {
 		}
 		$lines = [];
 		$net = $tax = $total = $deductible = 0;
-		$noInputTax = $this->countries->get($this->companies->find($e->getCompanyId())->getCountryCode())->getNoInputTaxCategories();
+		$noInputTax = $this->countries->get($company->getCountryCode())->getNoInputTaxCategories();
+		// Bought while no VAT was charged: no input tax, also when it is entered later
+		$smallBusiness = $e->getReceiptDate() === null ? (bool)$company->getSmallBusiness() : TaxHistory::smallBusinessOn($company, substr($e->getReceiptDate(), 0, 10));
 		foreach (array_values($raw) as $i => $rawLine) {
 			$lv = new Validator(is_array($rawLine) ? $rawLine : []);
 			$category = (string)$lv->string('category', true, 32);

@@ -10,6 +10,7 @@ namespace OCA\Faktura\Tests\Integration\Service;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
+use OCA\Faktura\Service\AnnualReportService;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
@@ -83,12 +84,42 @@ final class CashBasisServiceTest extends TestCase {
 		}
 	}
 
+	/** Invoices from the time as a small business stay in their own field of the form, also when they are paid after it */
+	public function testGermanyIncomeFromTheTimeAsASmallBusiness(): void {
+		$companies = Server::get(CompanyService::class);
+		$data = ['name' => 'Muster IT', 'countryCode' => 'DE', 'vatId' => 'DE123456789', 'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin'];
+		$this->companyId = $companies->create(self::USER, $data + ['smallBusiness' => true])->getId();
+		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => 'DE', 'street' => 'Ring 5', 'city' => 'Bonn', 'postalCode' => '53111'])->getId();
+		$documents = Server::get(DocumentService::class);
+		$payments = Server::get(PaymentService::class);
+		$year = (int)date('Y');
+		$invoice = fn (string $date): int => $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $customer, 'issueDate' => $date,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000', 'vatRateKey' => 'standard']],
+		])->getId())->getId();
+		$old = $invoice(($year - 1) . '-11-05');
+		$payments->add(self::USER, $this->companyId, $old, ['amount' => '400', 'paidOn' => ($year - 1) . '-12-01']);
+		$payments->add(self::USER, $this->companyId, $old, ['amount' => '600', 'paidOn' => $year . '-01-02']);
+		$companies->update(self::USER, $this->companyId, $data + ['smallBusiness' => false, 'smallBusinessSince' => $year . '-01-01']);
+		$payments->add(self::USER, $this->companyId, $invoice($year . '-01-02'), ['amount' => '1190', 'paidOn' => $year . '-01-02']);
+
+		$form = fn (int $y): array => array_column(AnnualReportService::formRows(Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $y)), 'amount', 'field');
+		$small = 'Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer';
+		$this->assertSame([$small => 40000], $form($year - 1));
+		$this->assertSame(['Umsatzsteuerpflichtige Betriebseinnahmen' => 100000, $small => 60000, 'Vereinnahmte Umsatzsteuer' => 19000], $form($year));
+		$this->assertStringContainsString('Kleinunternehmer', Server::get(AnnualReportService::class)->viewModel(self::USER, $this->companyId, $year - 1)['method']);
+
+		// Without a day the setting counts for all years, but the invoices still tell what they were
+		$companies->update(self::USER, $this->companyId, $data + ['smallBusiness' => false, 'smallBusinessSince' => null]);
+		$this->assertSame([$small => 40000], $form($year - 1));
+	}
+
 	public function testAustriaNetMethod(): void {
 		$this->setUpCompany('AT');
 		$report = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, 2026);
 		$this->assertSame('net', $report['vatMethod']);
 		// 600 gross of 1200 (20 %) -> 500 net + 100 VAT
-		$this->assertSame(['net' => 50000, 'tax' => 10000, 'gross' => 60000, 'count' => 1, 'taxFree' => 0, 'taxFreeField' => '', 'assets' => 0, 'assetsField' => '9060 Anlagenerträge, Entnahmewerte von Anlagevermögen'], array_diff_key($report['income'], ['field' => 0]));
+		$this->assertSame(['net' => 50000, 'tax' => 10000, 'gross' => 60000, 'count' => 1, 'taxFree' => 0, 'taxFreeField' => '', 'small' => 0, 'smallField' => '', 'assets' => 0, 'assetsField' => '9060 Anlagenerträge, Entnahmewerte von Anlagevermögen'], array_diff_key($report['income'], ['field' => 0]));
 		$this->assertStringStartsWith('9040', $report['income']['field']);
 		$byCategory = array_column($report['expenses'], null, 'category');
 		// telecom: 120 gross, 25 % private -> 90 business share, minus 15 input tax = 75

@@ -138,7 +138,9 @@ class CompanyService {
 
 	/**
 	 * Full replacement: fields missing from the input are cleared, except
-	 * cashBook and businessStart, which stay as they are.
+	 * cashBook and businessStart, which stay as they are. The days since when
+	 * the tax settings count stay too, unless the setting changes: without a
+	 * day, the new one counts for all years.
 	 *
 	 * @param array<string, mixed> $input
 	 */
@@ -166,8 +168,7 @@ class CompanyService {
 		$c->setTaxNumber($v->string('taxNumber', false, 32));
 		$c->setRegisterNumber($v->string('registerNumber', false, 128));
 		$c->setRegisterCourt($v->string('registerCourt', false, 128));
-		$c->setSmallBusiness($v->bool('smallBusiness'));
-		$c->setVatCashBasis($v->bool('vatCashBasis'));
+		$this->applyTaxSettings($c, $v, $input);
 		$c->setShowVatReturn($v->bool('showVatReturn'));
 		if (array_key_exists('cashBook', $input)) {
 			$c->setCashBook($v->bool('cashBook'));
@@ -197,6 +198,30 @@ class CompanyService {
 		}
 		$c->setReceiptsFolder($folder === null ? null : trim($folder, '/'));
 		$v->throwIfInvalid();
+	}
+
+	/** @param array<string, mixed> $input */
+	private function applyTaxSettings(Company $c, Validator $v, array $input): void {
+		$before = [TaxHistory::SMALL_BUSINESS => (bool)$c->getSmallBusiness(), TaxHistory::CASH_BASIS => (bool)$c->getVatCashBasis()];
+		$c->setSmallBusiness($v->bool('smallBusiness'));
+		$c->setVatCashBasis($v->bool('vatCashBasis'));
+		$now = [TaxHistory::SMALL_BUSINESS => (bool)$c->getSmallBusiness(), TaxHistory::CASH_BASIS => (bool)$c->getVatCashBasis()];
+		foreach ($before as $setting => $old) {
+			$field = $setting . 'Since';
+			$since = $v->date($field);
+			if ($old === $now[$setting] && (!array_key_exists($field, $input) || $since === TaxHistory::since($c, $setting))) {
+				continue;
+			}
+			if ($since !== null && $setting === TaxHistory::CASH_BASIS && !str_ends_with($since, '-01-01')) {
+				// AT § 17 Abs. 4 UStG; in Germany the permission counts for calendar years as well
+				$v->addError($field, 'The method can only change on 1 January');
+			} elseif ($since !== null && $setting === TaxHistory::SMALL_BUSINESS && $since > LocalDate::today($this->time)) {
+				// New invoices follow the setting at once
+				$v->addError($field, 'Must not be in the future');
+			} else {
+				TaxHistory::change($c, $setting, $old, $since);
+			}
+		}
 	}
 
 	private function archivesOtherCompanies(string $userId): bool {

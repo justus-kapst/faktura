@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace OCA\Faktura\Tests\Integration\Service;
 
 use OCA\Faktura\Db\CompanyMapper;
+use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
@@ -19,6 +20,7 @@ use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 final class VatReturnServiceTest extends TestCase {
@@ -186,6 +188,79 @@ final class VatReturnServiceTest extends TestCase {
 		$this->setUpCompany('DE');
 		$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y') - 3, '01');
 		$this->assertSame(['66', '83'], array_column($r['fields'], 'key'));
+	}
+
+	/**
+	 * Each amount is taxed once when the method changes: AT § 17 Abs. 4 UStG, DE § 20 S. 3 UStG.
+	 *
+	 * @param list<int> $expected base of the year before the change, then of January and February after it
+	 */
+	#[DataProvider('changesOfMethod')]
+	public function testChangeOfMethodTaxesEverythingOnce(string $country, bool $toCashBasis, array $expected): void {
+		$at = $country === 'AT';
+		$data = $at ? ['name' => 'Muster IT e.U.', 'countryCode' => 'AT', 'vatId' => 'ATU12345678', 'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien']
+			: ['name' => 'Muster IT', 'countryCode' => 'DE', 'vatId' => 'DE123456789', 'street' => 'Hauptstraße 1', 'postalCode' => '10115', 'city' => 'Berlin'];
+		$companies = Server::get(CompanyService::class);
+		$this->companyId = $companies->create(self::USER, $data + ['vatCashBasis' => !$toCashBasis])->getId();
+		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => $country, 'street' => 'Ring 5', 'city' => 'Linz', 'postalCode' => '4020'])->getId();
+		$documents = Server::get(DocumentService::class);
+		$payments = Server::get(PaymentService::class);
+		$year = (int)date('Y') - 1;
+		$invoice = fn (string $date, string $price): int => $documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $customer, 'issueDate' => $date,
+			'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => $price, 'vatRateKey' => 'standard']],
+		])->getId())->getId();
+		$gross = static fn (int $net): string => (string)($net * ($at ? 1.2 : 1.19));
+		$old = $invoice(($year - 1) . '-11-05', '1000');
+		$paid = $invoice(($year - 1) . '-11-06', '50');
+		$payments->add(self::USER, $this->companyId, $old, ['amount' => $gross(400), 'paidOn' => ($year - 1) . '-12-01']);
+		$payments->add(self::USER, $this->companyId, $paid, ['amount' => $gross(50), 'paidOn' => ($year - 1) . '-12-01']);
+		$new = $invoice($year . '-01-10', '200');
+		$payments->add(self::USER, $this->companyId, $old, ['amount' => $gross(600), 'paidOn' => $year . '-02-01']);
+		$payments->add(self::USER, $this->companyId, $new, ['amount' => $gross(200), 'paidOn' => $year . '-02-01']);
+
+		$service = Server::get(VatReturnService::class);
+		$report = fn (int $y, string $period): array => $service->report(self::USER, $this->companyId, $y, $period);
+		$base = static fn (array $r): int => array_sum(array_column(array_filter($r['fields'], static fn (array $f): bool => $f['tax'] !== 0 && $f['base'] !== 0), 'base'));
+		$before = $report($year - 1, 'year');
+		try {
+			$companies->update(self::USER, $this->companyId, $data + ['vatCashBasis' => $toCashBasis, 'vatCashBasisSince' => $year . '-03-01']);
+			$this->fail('only on 1 January');
+		} catch (ValidationException $e) {
+			$this->assertArrayHasKey('vatCashBasisSince', $e->errors);
+		}
+		$companies->update(self::USER, $this->companyId, $data + ['vatCashBasis' => $toCashBasis, 'vatCashBasisSince' => $year . '-01-01']);
+
+		$this->assertSame($before['fields'], $report($year - 1, 'year')['fields'], 'the year before stays as it was');
+		$this->assertSame([$expected[0], $expected[1], $expected[2]], [$base($report($year - 1, 'year')), $base($report($year, '01')), $base($report($year, '02'))]);
+		$this->assertSame($expected[1] + $expected[2], $base($report($year, 'year')));
+		$this->assertSame(125000, array_sum($expected));
+		$open = array_map(static fn (array $o): int => $o['base'], $report($year, 'Q1')['openInvoices']);
+		$this->assertSame($at && !$toCashBasis ? [60000] : [], $open);
+	}
+
+	/** @return iterable<string, array{string, bool, list<int>}> */
+	public static function changesOfMethod(): iterable {
+		yield 'AT from payment to invoice: open amounts in January' => ['AT', false, [45000, 80000, 0]];
+		yield 'DE from payment to invoice: old invoices when paid' => ['DE', false, [45000, 20000, 60000]];
+		yield 'AT from invoice to payment' => ['AT', true, [105000, 0, 20000]];
+		yield 'DE from invoice to payment' => ['DE', true, [105000, 0, 20000]];
+	}
+
+	public function testAustriaSmallBusinessTurnoverIsInField016(): void {
+		$companies = Server::get(CompanyService::class);
+		$this->companyId = $companies->create(self::USER, ['name' => 'Muster e.U.', 'countryCode' => 'AT', 'taxNumber' => '12 345/6789', 'smallBusiness' => true, 'street' => 'Weg 1', 'postalCode' => '1010', 'city' => 'Wien'])->getId();
+		$customer = Server::get(CustomerService::class)->create(self::USER, $this->companyId, ['name' => 'Beispiel GmbH', 'countryCode' => 'AT', 'street' => 'Ring 5', 'city' => 'Linz', 'postalCode' => '4020'])->getId();
+		$documents = Server::get(DocumentService::class);
+		$documents->finalize(self::USER, $this->companyId, $documents->create(self::USER, $this->companyId, [
+			'type' => 'invoice', 'customerId' => $customer, 'lines' => [['name' => 'Beratung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '1000']],
+		])->getId());
+		foreach ([$this->period(), 'year'] as $period) {
+			$r = Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)date('Y'), $period);
+			$f = array_column($r['fields'], null, 'key');
+			$this->assertSame([100000, 100000, 0], [$f['000']['base'], $f['016']['base'], $f['095']['tax']], $period);
+			$this->assertSame([], $r['unreported']);
+		}
 	}
 
 	public function testRange(): void {

@@ -630,7 +630,7 @@ class CashBookService {
 			$lv = new Validator($line);
 			$cents = $lv->cents('amount', 1);
 			// Any rate is possible on a receipt, but it has to be said: 0 % would lose the input tax
-			if (!$lv->has('vatRate') && !$this->companies->find($companyId)->getSmallBusiness()) {
+			if (!$lv->has('vatRate') && !TaxHistory::smallBusinessOn($this->companies->find($companyId), $date)) {
 				$lv->addError('vatRate', 'Required');
 			}
 			foreach ($lv->errors() as $field => $message) {
@@ -751,7 +751,7 @@ class CashBookService {
 	/** @return list<string> VAT rates for cash income on that day, the usual one first; "0" is without VAT, "zero" the zero rate */
 	private function vatRates(int $companyId, string $date): array {
 		$company = $this->companies->find($companyId);
-		if ($company->getSmallBusiness()) {
+		if (TaxHistory::smallBusinessOn($company, $date)) {
 			return ['0'];
 		}
 		$rates = [];

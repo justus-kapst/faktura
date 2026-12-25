@@ -53,7 +53,7 @@ class CashBasisService {
 	/**
 	 * @return array{
 	 *   year: int, currency: string, vatMethod: string,
-	 *   income: array{field: string, net: int, tax: int, gross: int, count: int, taxFree: int, taxFreeField: string, assets: int, assetsField: string},
+	 *   income: array{field: string, net: int, tax: int, gross: int, count: int, taxFree: int, taxFreeField: string, small: int, smallField: string, assets: int, assetsField: string},
 	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
 	 *   vatPayments: array{paidField: string, paid: int, paidCount: int, refundField: string, refunded: int, refundCount: int},
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
@@ -74,23 +74,28 @@ class CashBasisService {
 		$this->access->requireMember($userId, $companyId);
 		$company = $this->companies->find($companyId);
 		$country = $this->countries->get($company->getCountryCode());
-		$rules = $country->getCashBasisRules((bool)$company->getSmallBusiness());
+		$paid = $this->paidTaxes->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1));
+		// VAT of invoices from before the company became a small business has its own fields
+		$oldVat = TaxHistory::since($company, TaxHistory::SMALL_BUSINESS) !== null && array_filter(array_column($paid, 'tax')) !== [];
+		$small = TaxHistory::smallBusinessAllYear($company, $year);
+		$rules = $country->getCashBasisRules($small && !$oldVat);
 		$assetFields = $country->getAssetFormFields();
 		$fields = $country->getExpenseFormFields() + ['depreciation_declining' => (string)$assetFields['declining'], 'asset_book_value' => $assetFields['bookValue']];
 		$limited = $country->getLimitedExpenseShares();
 		$gross = $rules['vatMethod'] === 'gross';
 		$entries = [];
 
-		$income = ['field' => $rules['incomeField'], 'net' => 0, 'tax' => 0, 'gross' => 0, 'count' => 0, 'taxFree' => 0, 'taxFreeField' => $rules['taxFreeField'], 'assets' => 0, 'assetsField' => $assetFields['proceeds']];
-		// The part of the income without VAT has a form field of its own (DE)
-		$add = static function (string $date, string $reference, int $taxed, int $taxFree, int $tax) use (&$income, &$entries, $rules, $gross): void {
+		$income = ['field' => $rules['incomeField'], 'net' => 0, 'tax' => 0, 'gross' => 0, 'count' => 0, 'taxFree' => 0, 'taxFreeField' => $rules['taxFreeField'], 'small' => 0, 'smallField' => $rules['smallBusinessField'], 'assets' => 0, 'assetsField' => $assetFields['proceeds']];
+		// The part of the income without VAT has a form field of its own (DE), and another one if it is from the time as a small business
+		$add = static function (string $date, string $reference, int $taxed, int $taxFree, int $tax, bool $asSmall) use (&$income, &$entries, $rules, $gross): void {
+			$asSmall = $asSmall && $rules['smallBusinessField'] !== '';
 			$income['net'] += $taxed + $taxFree;
-			$income['taxFree'] += $taxFree;
+			$income[$asSmall ? 'small' : 'taxFree'] += $taxFree;
 			$income['tax'] += $tax;
 			$income['gross'] += $taxed + $taxFree + $tax;
 			$income['count']++;
 			$parts = $rules['taxFreeField'] === '' ? [[$rules['incomeField'], $taxed + $taxFree, $tax]]
-				: array_filter([[$rules['incomeField'], $taxed, $tax], [$rules['taxFreeField'], $taxFree, 0]], static fn (array $p): bool => $p[1] !== 0 || $p[2] !== 0);
+				: array_filter([[$rules['incomeField'], $taxed, $tax], [$rules[$asSmall ? 'smallBusinessField' : 'taxFreeField'], $taxFree, 0]], static fn (array $p): bool => $p[1] !== 0 || $p[2] !== 0);
 			foreach ($parts as [$field, $net, $vat]) {
 				$entries[] = ['date' => $date, 'kind' => 'income', 'reference' => $reference, 'category' => '',
 					'field' => $field, 'net' => $net, 'tax' => $vat, 'amount' => $gross ? $net + $vat : $net];
@@ -98,8 +103,13 @@ class CashBasisService {
 		};
 		$split = [];
 		$shifted = [];
-		foreach ($this->paidTaxes->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1)) as $t) {
+		$asSmall = [];
+		foreach ($paid as $t) {
 			$free = $t['rate_e6'] === 0;
+			// Invoices only have this category when they were issued as a small business
+			if ($t['category'] === 'E') {
+				$asSmall[$t['payment_id'] ?? $t['number']] = true;
+			}
 			if ($t['payment_id'] === null) {
 				$shifted[$t['number']] ??= ['date' => $t['date'], 'free' => 0, 'tax' => 0];
 				$shifted[$t['number']][$free ? 'free' : 'tax'] += $free ? $t['base'] : $t['tax'];
@@ -109,7 +119,7 @@ class CashBasisService {
 		}
 		foreach ($shifted as $number => $s) {
 			// A credit note set off later: no money, but other rates for what was paid before
-			$add($s['date'], (string)$number, -$s['tax'] - $s['free'], $s['free'], $s['tax']);
+			$add($s['date'], (string)$number, -$s['tax'] - $s['free'], $s['free'], $s['tax'], isset($asSmall[$number]));
 		}
 		foreach ($this->payments->findPaidInWithDocument($companyId, $year) as $p) {
 			$sign = $p['type'] === 'credit_note' ? -1 : 1;
@@ -117,7 +127,7 @@ class CashBasisService {
 			$tax = array_sum($split[$p['id']]['tax'] ?? []);
 			// Without any VAT all of it is tax-free, whatever the rounding says
 			$taxFree = isset($split[$p['id']]['tax']) ? array_sum($split[$p['id']]['free'] ?? []) : $amount;
-			$add($p['paid_on'], (string)$p['number'], $amount - $tax - $taxFree, $taxFree, $tax);
+			$add($p['paid_on'], (string)$p['number'], $amount - $tax - $taxFree, $taxFree, $tax, isset($asSmall[$p['id']]));
 		}
 
 		// Cash book: income without an invoice, differences of cash counts
@@ -131,7 +141,7 @@ class CashBasisService {
 			}
 			$tax = array_sum(array_column($e->taxRows(), 'tax'));
 			$taxed = array_sum(array_column(array_filter($e->taxRows(), static fn (array $r): bool => $r['rate_e6'] > 0), 'net'));
-			$add($e->getEntryDate(), $e->getNumber() . ' ' . $e->getText(), $taxed, $amount - $tax - $taxed, $tax);
+			$add($e->getEntryDate(), $e->getNumber() . ' ' . $e->getText(), $taxed, $amount - $tax - $taxed, $tax, TaxHistory::smallBusinessOn($company, $e->getEntryDate()));
 		}
 
 		$depreciation = $this->assets->forCashBasis($companyId, $year);
@@ -206,7 +216,8 @@ class CashBasisService {
 		foreach ($depreciation['proceeds'] as $p) {
 			$sold = $p['kind'] === Disposal::SOLD;
 			// A sale is in the income already, with its invoice or in the cash book: it only moves to its own field.
-			$ordinary = $income['net'] - $income['assets'] - ($rules['taxFreeField'] !== '' ? $income['taxFree'] : 0);
+			$soldAsSmall = $rules['smallBusinessField'] !== '' && TaxHistory::smallBusinessOn($company, $p['date']);
+			$ordinary = $soldAsSmall ? $income['small'] : $income['net'] - $income['assets'] - $income['small'] - ($rules['taxFreeField'] !== '' ? $income['taxFree'] : 0);
 			if ($sold && $p['amount'] > $ordinary) {
 				$assetWarnings[] = ['reason' => 'income', 'asset' => $p['name']];
 				continue;
@@ -217,8 +228,9 @@ class CashBasisService {
 			$income['net'] += $change;
 			$income['gross'] += $change;
 			if ($sold) {
+				$income['small'] -= $soldAsSmall ? $p['amount'] : 0;
 				$entries[] = ['date' => $p['date'], 'kind' => 'income', 'reference' => 'Umgliederung Verkauf ' . $p['name'], 'category' => '',
-					'field' => $rules['incomeField'], 'net' => -$p['amount'], 'tax' => 0, 'amount' => -$p['amount']];
+					'field' => $rules[$soldAsSmall ? 'smallBusinessField' : 'incomeField'], 'net' => -$p['amount'], 'tax' => 0, 'amount' => -$p['amount']];
 			}
 			$entries[] = ['date' => $p['date'], 'kind' => 'income', 'reference' => ($sold ? 'Verkauf ' : 'Entnahme ') . $p['name'], 'category' => '',
 				'field' => $assetFields['proceeds'], 'net' => $p['counted'], 'tax' => 0, 'amount' => $p['counted']];

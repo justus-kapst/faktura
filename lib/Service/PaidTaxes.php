@@ -141,6 +141,57 @@ class PaidTaxes {
 	}
 
 	/**
+	 * What invoices are still worth beyond what was paid, at the start of a
+	 * day: the turnover that is left when their VAT stops to go by the payment.
+	 *
+	 * @param string $day Y-m-d
+	 * @param callable(array<string, mixed>): bool $applies
+	 * @return list<array{type: string, number: string, date: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, prepayment: bool, document_id: int, invoice_id: int}>
+	 */
+	public function openOn(int $companyId, string $day, callable $applies): array {
+		$rows = [];
+		foreach ($this->taxes->findSettlementsBefore($companyId, $day) as ['invoice' => $invoice, 'credits' => $credits, 'payments' => $payments]) {
+			foreach (self::openRows($invoice, $credits, $payments, $day) as $row) {
+				if ($applies($row)) {
+					$rows[] = $row;
+				}
+			}
+		}
+		return $rows;
+	}
+
+	/**
+	 * @param array<string, mixed> $invoice see rows()
+	 * @param list<array<string, mixed>> $credits
+	 * @param list<array{id: int, document_id: int, amount: int, date: string, discount?: bool}> $payments
+	 * @return list<array{type: string, number: string, date: string, buyer_country: string, category: string, rate_e6: int, base: int, tax: int, prepayment: bool, document_id: int, invoice_id: int}>
+	 */
+	public static function openRows(array $invoice, array $credits, array $payments, string $day): array {
+		$parts = array_map(static fn (array $t): array => [1, $t], $invoice['taxes']);
+		foreach ($credits as $c) {
+			foreach ($c['date'] < $day ? $c['taxes'] : [] as $t) {
+				$parts[] = [-1, $t];
+			}
+		}
+		foreach ([[-1, self::discountRows(...)], [1, self::surplusRows(...)], [-1, self::rows(...)]] as [$sign, $rowsOf]) {
+			foreach ($rowsOf($invoice, $credits, $payments) as $t) {
+				if ($t['date'] < $day && $t['category'] !== self::EXCESS) {
+					$parts[] = [$sign, $t];
+				}
+			}
+		}
+		$open = [];
+		foreach ($parts as [$sign, $t]) {
+			$key = $t['category'] . '|' . $t['rate_e6'];
+			$open[$key] ??= ['type' => 'open', 'number' => $invoice['number'], 'date' => $day, 'buyer_country' => $invoice['buyer_country'], 'category' => $t['category'],
+				'rate_e6' => $t['rate_e6'], 'base' => 0, 'tax' => 0, 'prepayment' => false, 'document_id' => $invoice['id'], 'invoice_id' => $invoice['id']];
+			$open[$key]['base'] += $sign * $t['base'];
+			$open[$key]['tax'] += $sign * $t['tax'];
+		}
+		return array_values(array_filter($open, static fn (array $t): bool => $t['base'] !== 0 || $t['tax'] !== 0));
+	}
+
+	/**
 	 * What was paid beyond the invoices, for the VAT that goes by the invoice.
 	 *
 	 * @param string $from first day, Y-m-d

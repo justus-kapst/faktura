@@ -97,6 +97,7 @@ final class AtCountryModule extends AbstractCountryModule {
 				'017' => 'KZ 017 Innergemeinschaftliche Lieferungen',
 				'021' => 'KZ 021 Umsätze, für die die Steuerschuld auf den Leistungsempfänger übergeht',
 				'020' => 'KZ 020 Übrige steuerfreie Umsätze ohne Vorsteuerabzug',
+				'016' => 'KZ 016 Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG)',
 				'022' => 'KZ 022 Normalsteuersatz 20 %',
 				'029' => 'KZ 029 Ermäßigter Steuersatz 10 %',
 				'006' => 'KZ 006 Ermäßigter Steuersatz 13 %',
@@ -112,25 +113,19 @@ final class AtCountryModule extends AbstractCountryModule {
 			'invoiceDateFields' => ['017'],
 			'inputTaxField' => '060',
 			'payableField' => '095',
+			'smallBusinessField' => '016',
 		];
 	}
 
 	public function getVatAnnualForm(int $year): array {
 		// U 1 (2026): the KZ of the U 30 have the same number and meaning. Review every year.
 		$form = $this->getVatReturnForm();
-		$fields = [];
-		foreach ($form['fields'] as $key => $label) {
-			$fields[$key] = $label;
-			if ((string)$key === '020') {
-				$fields['016'] = 'KZ 016 Kleinunternehmer (§ 6 Abs. 1 Z 27 UStG)';
-			}
-		}
+		$fields = $form['fields'];
 		$fields['090'] = 'KZ 090 Sonstige Berichtigungen (Minderungen für frühere Jahre oder über den Umsatz des Steuersatzes hinaus)';
 		$fields['095'] = 'KZ 095 Zahllast (+) / Gutschrift (−)';
 		return [
 			'form' => 'U 1',
 			'fields' => $fields,
-			'smallBusinessField' => '016',
 			// Guide U 1a: only reductions for the year itself lower the tax base
 			'earlierYearsField' => '090',
 		] + $form;
@@ -175,6 +170,11 @@ final class AtCountryModule extends AbstractCountryModule {
 		return false;
 	}
 
+	public function taxesOpenInvoicesOnChange(): bool {
+		// § 17 Abs. 4 UStG, last sentence
+		return true;
+	}
+
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
 		// § 26 Z 4 EStG (via § 4 Abs. 5): EUR 30 per 24 h since 2025 (26.40 before),
 		// above 3 h 1/12 per started hour. Kilometergeld EUR 0.50 since 2025 (0.42 before).
@@ -203,6 +203,7 @@ final class AtCountryModule extends AbstractCountryModule {
 			'vatIncomeField' => '',
 			'inputTaxField' => '',
 			'taxFreeField' => '',
+			'smallBusinessField' => '',
 			// Small businesses have to use the gross method (guide E 2, no. 18.3 and 18.4): VAT they owe
 			// as recipients is an expense when paid (EStR 2000 Rz 745), only the balance is entered
 			'vatPaidField' => $smallBusiness ? '9230 Übrige Betriebsausgaben' : '',

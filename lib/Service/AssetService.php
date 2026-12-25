@@ -390,7 +390,7 @@ class AssetService {
 			return $cost > 0 ? (int)round($a->getCost() * $line->getNet() / $cost) : $a->getCost();
 		}
 		$company = $this->companies->find($companyId);
-		if (!$company->getSmallBusiness()) {
+		if (!TaxHistory::smallBusinessOn($company, $a->getAcquiredOn())) {
 			return $a->getCost();
 		}
 		// Entered by hand, so the rate is not known: taken as the standard rate, the first one
@@ -590,7 +590,7 @@ class AssetService {
 			return $line->getTax() > 0 && $this->vatInCostOf($line) === 0;
 		}
 		// Entered by hand: only cars without emissions, and only up to twice the limit
-		return $a->getAssetType() === CarRules::CAR_ZERO && !$this->companies->find($a->getCompanyId())->getSmallBusiness()
+		return $a->getAssetType() === CarRules::CAR_ZERO && !TaxHistory::smallBusinessOn($this->companies->find($a->getCompanyId()), $a->getAcquiredOn())
 			&& $a->getCost() < 2 * ($this->rules($a->getCompanyId())->cars?->maxCost ?? 0);
 	}
 

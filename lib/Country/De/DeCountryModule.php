@@ -160,6 +160,11 @@ final class DeCountryModule extends AbstractCountryModule {
 		return true;
 	}
 
+	public function taxesOpenInvoicesOnChange(): bool {
+		// § 20 S. 3 UStG, UStAE 13.6 Abs. 3
+		return false;
+	}
+
 	public function getTravelAllowance(DateTimeImmutable $start, DateTimeImmutable $end): array {
 		// § 9 Abs. 4a EStG: EUR 14 for more than 8 h on one day and for the day of
 		// arrival and departure, EUR 28 per full day of absence. Mileage EUR 0.30/km
@@ -189,6 +194,8 @@ final class DeCountryModule extends AbstractCountryModule {
 			'vatIncomeField' => $smallBusiness ? '' : 'Vereinnahmte Umsatzsteuer',
 			'inputTaxField' => $smallBusiness ? '' : 'Gezahlte Vorsteuerbeträge',
 			'taxFreeField' => $smallBusiness ? '' : 'Umsatzsteuerfreie und nicht umsatzsteuerbare Betriebseinnahmen',
+			// Paid after the change to VAT, or before it in the same year
+			'smallBusinessField' => $smallBusiness ? '' : 'Betriebseinnahmen als umsatzsteuerlicher Kleinunternehmer',
 			// Small businesses too: they owe VAT as recipients (§ 13b UStG)
 			'vatPaidField' => 'An das Finanzamt gezahlte und ggf. verrechnete Umsatzsteuer (Kz 186)',
 			'vatRefundField' => 'Vom Finanzamt erstattete und ggf. verrechnete Umsatzsteuer (Kz 141)',

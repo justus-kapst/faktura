@@ -32,7 +32,8 @@
 				<fieldset :disabled="!canEdit || saving">
 					<EntityForm v-model="form" :fields="shownFields" :errors="errors" />
 				</fieldset>
-				<NcNoteCard v-if="taxChange" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
+				<NcNoteCard v-if="taxChange === 'since'" type="info" :text="t('faktura', 'Reports of earlier periods stay as they are. Those from the given day on are calculated with the new setting: please check returns that you have already filed for them.')" />
+				<NcNoteCard v-if="taxChange === 'all'" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
 				<NcNoteCard v-if="!isNew && !!form.smallBusiness !== !!company.smallBusiness" type="info" :text="t('faktura', 'Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.')" />
 				<div class="company-settings__actions">
 					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
@@ -78,6 +79,7 @@ import DesignSettings from './DesignSettings.vue'
 import DocumentSettings from './DocumentSettings.vue'
 import MemberSettings from './MemberSettings.vue'
 import { api, errorText } from '../api.js'
+import { localToday } from '../documents.js'
 import { companyFields, defaultCompanyCountry } from '../fields.js'
 import { vReveal } from '../reveal.js'
 import { selectCompany, upsertCompany } from '../store.js'
@@ -106,7 +108,7 @@ const tabs = [
 
 const fields = companyFields()
 const form = ref({})
-const shownFields = computed(() => fields.filter((field) => !field.when || field.when(form.value)))
+const shownFields = computed(() => fields.filter((field) => !field.when || field.when(form.value, props.company)))
 /** The data the form started with */
 let stored = {}
 const errors = ref({})
@@ -115,8 +117,18 @@ const message = ref(null)
 
 const isNew = computed(() => props.company === null)
 const activeTab = computed(() => (tabs.some((tab) => tab.value === props.tab) ? props.tab : 'company'))
-/** The way VAT is treated is changed; it has no start date */
-const taxChange = computed(() => !isNew.value && ['smallBusiness', 'vatCashBasis'].some((key) => !!form.value[key] !== !!props.company[key]))
+const TAX_SETTINGS = ['smallBusiness', 'vatCashBasis']
+/** The way VAT is treated is changed: 'all' for all years, 'since' from a day on, otherwise null */
+const taxChange = computed(() => {
+	const changes = isNew.value
+		? []
+		: TAX_SETTINGS.filter((key) => !!form.value[key] !== !!props.company[key]
+			|| (form.value[key + 'Since'] || null) !== (props.company[key + 'Since'] ?? null))
+	if (!changes.length) {
+		return null
+	}
+	return changes.some((key) => !form.value[key + 'Since']) ? 'all' : 'since'
+})
 const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 
 function reset() {
@@ -127,6 +139,14 @@ function reset() {
 }
 
 watch(() => props.company, reset, { immediate: true })
+for (const key of TAX_SETTINGS) {
+	watch(() => !!form.value[key], (value) => {
+		if (!isNew.value) {
+			// A change usually counts from the start of the year; turned back, the stored day is right again
+			form.value[key + 'Since'] = value === !!props.company[key] ? props.company[key + 'Since'] ?? null : localToday().slice(0, 4) + '-01-01'
+		}
+	})
+}
 // The form is part of this view, not of its tab: what was discarded must not come back with the tab
 watch(activeTab, reset)
 

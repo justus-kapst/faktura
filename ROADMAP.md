@@ -56,7 +56,7 @@
 - [x] Categories mapped to Beilage E 1a Kennzahlen (AT) and Anlage EÜR labels (DE); private share and non-deductible input tax per line
 - [x] Yearly cash-basis summary: income from payments (split by the invoice's VAT ratio), expenses by payment date, CSV export
 - [x] Business trips: Kilometergeld / Tagesgeld (AT) and mileage / Verpflegungsmehraufwand (DE) from the country module, added as travel lines to an expense (own receipt)
-- [x] Advance VAT return figures: AT U 30 (UVA) and DE UStVA per month or quarter, accrual or cash basis (company setting)
+- [x] Advance VAT return figures: AT U 30 (UVA) and DE UStVA per month or quarter, accrual or cash basis (company setting), with the day since when the method counts
 - [x] VAT for the whole year as help for the annual return (AT U 1, DE USt 2 A), less the recorded payments to the tax office
 - [x] Incoming e-invoices: ZUGFeRD/Factur-X PDF, XRechnung CII and UBL are read when the receipt file is chosen; the editor fills empty fields and takes the lines from the VAT breakdown
 - [x] Suggestions from the PDF text layer and OCR (Nextcloud task processing, needs an OCR provider app); receipt import from a folder, upload and drag and drop, duplicate hint
@@ -154,6 +154,7 @@
 - AT: invoices without service date: may the date of supply be implied as the invoice date (§ 11 Abs. 1 Z 4 UStG)? Currently no `Delivery` element is exported.
 - AT: 0 % rate for photovoltaic systems (2024/2025) not modelled; verify whether still relevant for invoices issued now.
 - DE: retention for invoices was shortened to 8 years by BEG IV; Faktura keeps 10 years as the safe default. To be confirmed.
+- Change of the VAT method: the day of the supply decides, or of the invoice if that is earlier. AT to accrual: unpaid amounts in the first period (§ 17 Abs. 4 UStG); to cash basis: earlier invoices are not taxed again (UStR 2000 Rz 2480). DE: earlier invoices keep their method (§ 20 S. 3 UStG, UStAE 13.6 Abs. 3). The hint about records added after an accounting export does not see payments from before the change that are entered later. Corrections of input tax when a small business starts to charge VAT (AT § 12 Abs. 10, 11, DE § 15a UStG) are not calculated.
 - Small business limits: AT EUR 55,000 gross with 10 % tolerance (EUR 60,500) until the end of the year (UStR 2000 Rz 996), counted by the date of supply (Rz 995). DE previous year EUR 25,000 / current year EUR 100,000, in the founding year EUR 25,000, counted when received (UStAE 19.1, 19.2). Faktura does not know turnover from elsewhere and does not recognize what does not count (sale of assets, services taxable abroad, some exempt turnover), so the user can overrule a block. DE: an open invoice that is paid after the limit of EUR 100,000 was crossed becomes taxable as well (UStAE 19.7 Abs. 1); Faktura does not point that out yet.
 - Wording of the small business notes (AT/DE) is common practice, not verbatim law; to be reviewed.
 - E-invoice for small businesses without VAT ID: EN 16931 (BR-CO-26) needs a seller identifier, so the tax number is also written as BT-29. Accepted by the validators; confirm that recipients handle it.

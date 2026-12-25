@@ -45,6 +45,16 @@ export function defaultCompanyCountry() {
 }
 
 /**
+ * @param {object} form
+ * @param {object|null} stored company as it is saved, null for a new one
+ * @param {string} key of a tax setting
+ * @return {boolean} whether the setting changed, now or earlier
+ */
+function changed(form, stored, key) {
+	return !!stored && (!!form[key] !== !!stored[key] || !!stored[key + 'Since'])
+}
+
+/**
  *
  */
 export function companyFields() {
@@ -68,6 +78,13 @@ export function companyFields() {
 		{ key: 'registerCourt', label: t('faktura', 'Register court') },
 		{ key: 'smallBusiness', label: t('faktura', 'Small business (no VAT charged)'), type: 'switch' },
 		{
+			key: 'smallBusinessSince',
+			label: t('faktura', 'Counts from'),
+			type: 'date',
+			helper: t('faktura', 'First day with this setting. Reports of earlier days follow the setting from before. Empty: counts for all years'),
+			when: (form, stored) => changed(form, stored, 'smallBusiness'),
+		},
+		{
 			key: 'businessStart',
 			label: t('faktura', 'Start of the business'),
 			type: 'date',
@@ -81,6 +98,13 @@ export function companyFields() {
 			helper: t('faktura', 'Small businesses usually file none, so the entry is hidden. Turn on if you still owe VAT, e.g. for services from other EU countries (reverse charge) or intra-Community acquisitions above the threshold'),
 		},
 		{ key: 'vatCashBasis', label: t('faktura', 'VAT on payments received (cash basis, Ist-Besteuerung)'), type: 'switch' },
+		{
+			key: 'vatCashBasisSince',
+			label: t('faktura', 'Method counts from (1 January)'),
+			type: 'date',
+			helper: t('faktura', 'The method can only change on 1 January. Invoices from before stay with the other method. Empty: counts for all years'),
+			when: (form, stored) => changed(form, stored, 'vatCashBasis'),
+		},
 		{ key: 'section-bank', type: 'section', label: t('faktura', 'Bank account') },
 		{ key: 'iban', label: 'IBAN' },
 		{ key: 'bic', label: 'BIC' },

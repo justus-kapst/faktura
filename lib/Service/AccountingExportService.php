@@ -16,6 +16,7 @@ use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Creditor;
 use OCA\Faktura\Db\CreditorMapper;
 use OCA\Faktura\Db\CustomerMapper;
+use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Db\Expense;
 use OCA\Faktura\Db\ExpenseMapper;
 use OCA\Faktura\Db\LateRecordMapper;
@@ -63,6 +64,7 @@ class AccountingExportService {
 		private ITempManager $temp,
 		private LateRecordMapper $late,
 		private CountryRegistry $countries,
+		private DocumentMapper $documents,
 		private ChangedFigures $changed,
 		private PaidTaxes $paidTaxes,
 		private DownPaymentPeriods $downPayments,
@@ -284,11 +286,13 @@ class AccountingExportService {
 				}, $this->db);
 			}
 		}
-		if (!$company->getVatCashBasis()) {
+		$changes = TaxHistory::cashBasisChanges($company);
+		if (!$company->getVatCashBasis() || $changes !== []) {
 			// Booked on its own date, but the VAT return has it when the money is paid back. Not for
 			// small businesses (E), whose advance return does not have it at all.
 			$whenRefunded = $this->downPayments->countsWhenRefunded($this->countries->get($company->getCountryCode()), $companyId);
-			$corrections = $this->paidTaxes->corrections($companyId, $from, $to, static fn (array $r): bool => $r['category'] !== 'E' && $whenRefunded($r));
+			$whenPaid = TaxHistory::countsWhenPaid($company, $changes === [] ? [] : $this->documents->findSupplyDays($companyId), $this->countries->get($company->getCountryCode())->taxesOpenInvoicesOnChange());
+			$corrections = $this->paidTaxes->corrections($companyId, $from, $to, static fn (array $r): bool => $r['category'] !== 'E' && !$whenPaid($r) && $whenRefunded($r));
 			$refundedLater = array_filter($corrections['rows'], static fn (array $r): bool => $r['type'] === 'credit_note' && $r['issued'] < $from);
 			foreach (array_unique([...array_column($corrections['pending'], 'number'), ...array_column($refundedLater, 'number')]) as $number) {
 				$warnings[] = ['code' => 'vat_when_refunded', 'document' => $number];
