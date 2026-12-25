@@ -14,6 +14,7 @@ use OCA\Faktura\Db\DocumentMapper;
 use OCA\Faktura\Exception\FinalizationException;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Migration\Version001320Date20261225160000;
+use OCA\Faktura\Migration\Version001340Date20261225180000;
 use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AssetService;
 use OCA\Faktura\Service\AuditLogService;
@@ -1163,7 +1164,6 @@ final class ReportsAgreementTest extends TestCase {
 
 		$config = Server::get(IAppConfig::class);
 		$since = $config->getValueInt('faktura', ChangedFigures::SINCE);
-		self::assertGreaterThan(0, $since, 'set by the migration');
 		$vat = fn (string $day): ?array => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, (int)substr($day, 0, 4), substr($day, 5, 2))['changed'];
 		$export = fn (string $day): ?array => Server::get(AccountingExportService::class)->preview(self::USER, $this->companyId, 'datev', (int)substr($day, 0, 4), substr($day, 5, 2))['changed'];
 		try {
@@ -1182,6 +1182,24 @@ final class ReportsAgreementTest extends TestCase {
 			$config->setValueInt('faktura', ChangedFigures::SINCE, (int)strtotime('+1 year'));
 			self::assertSame([['invoice' => $number($invoice), 'creditNotes' => [$number($credit)]]],
 				Server::get(CashBasisService::class)->year(self::USER, $this->companyId, (int)substr($refunded, 0, 4))['changed']['documents']);
+		} finally {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
+		}
+	}
+
+	/** Only when updating: a new installation has nothing to compare. */
+	public function testTheTimeOfTheUpdateIsKept(): void {
+		$config = Server::get(IAppConfig::class);
+		$since = $config->getValueInt('faktura', ChangedFigures::SINCE);
+		$update = fn () => Server::get(Version001340Date20261225180000::class)->postSchemaChange($this->createStub(IOutput::class), static fn () => null, []);
+		try {
+			$config->deleteKey('faktura', ChangedFigures::SINCE);
+			$before = time();
+			$update();
+			self::assertGreaterThanOrEqual($before, $config->getValueInt('faktura', ChangedFigures::SINCE));
+			$config->setValueInt('faktura', ChangedFigures::SINCE, 1000);
+			$update();
+			self::assertSame(1000, $config->getValueInt('faktura', ChangedFigures::SINCE), 'the first update counts');
 		} finally {
 			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
 		}
