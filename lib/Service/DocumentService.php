@@ -10,6 +10,7 @@ namespace OCA\Faktura\Service;
 use DateTimeImmutable;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Country\VatRate;
+use OCA\Faktura\Db\ArticleMapper;
 use OCA\Faktura\Db\Company;
 use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\Customer;
@@ -81,6 +82,7 @@ class DocumentService {
 		private DownPayments $downPayments,
 		private PaymentService $payments,
 		private DirectDebitTerms $directDebitTerms,
+		private ArticleMapper $articles,
 	) {
 	}
 
@@ -580,14 +582,10 @@ class DocumentService {
 		$v->throwIfInvalid();
 
 		$this->lines->deleteByDocument($companyId, $d->getId());
-		$vat = new VatBreakdown($d->getCurrency());
 		foreach ($lines as $line) {
 			$this->lines->insert($line);
-			$vat->addLine($line->getVatCategory(), ScaledDecimal::toString($line->getVatRateE6()), Money::ofMinor($line->getNetAmount(), $d->getCurrency()));
 		}
-		$d->setNetTotal($vat->getNetTotal()->getMinor());
-		$d->setTaxTotal($vat->getTaxTotal()->getMinor());
-		$d->setGrossTotal($vat->getGrossTotal()->getMinor());
+		$this->setTotals($d, $lines);
 		$this->documents->update($d);
 	}
 
@@ -619,17 +617,8 @@ class DocumentService {
 		$line->setDeductsDocumentId($deducts);
 		$line->setOrderPosition($v->string('orderPosition', false, 32));
 
-		if ($d->getSmallBusiness()) {
-			$line->setVatRateKey(null);
-			$line->setVatCategory('E');
-			$line->setVatRateE6(0);
-		} else {
-			$key = (string)$v->oneOf('vatRateKey', array_keys($rates), 'standard');
-			$rate = $rates[$key] ?? null;
-			$line->setVatRateKey($key);
-			$line->setVatCategory($rate?->category ?? 'S');
-			$line->setVatRateE6($rate === null ? 0 : ScaledDecimal::toInt($rate->rate));
-		}
+		$key = $raw['vatRateKey'] ?? null;
+		$this->setTax($line, (bool)$d->getSmallBusiness(), $rates, $d->getSmallBusiness() ? (is_string($key) ? $key : null) : $v->oneOf('vatRateKey', array_keys($rates)));
 		try {
 			$net = LineAmount::net(
 				ScaledDecimal::toString($line->getQuantityE6()),
@@ -674,6 +663,75 @@ class DocumentService {
 			return false;
 		}
 		return $invoice->getPrepayment() && $invoice->getStatus() === 'final';
+	}
+
+	/**
+	 * @param array<string, VatRate> $rates
+	 * @param ?string $key null: the rate of the article, otherwise the standard rate
+	 */
+	private function setTax(DocumentLine $line, bool $smallBusiness, array $rates, ?string $key): void {
+		if ($key === null && $line->getArticleId() !== null) {
+			try {
+				$key = $this->articles->findInCompany($line->getCompanyId(), $line->getArticleId())->getVatRateKey();
+			} catch (DoesNotExistException) {
+			}
+		}
+		$key = isset($rates[$key ?? '']) ? $key : 'standard';
+		$rate = $rates[$key] ?? null;
+		// Kept without VAT as well: it applies as soon as the company is no longer a small business
+		$line->setVatRateKey($key);
+		$line->setVatCategory($smallBusiness ? 'E' : $rate?->category ?? 'S');
+		$line->setVatRateE6($smallBusiness || $rate === null ? 0 : ScaledDecimal::toInt($rate->rate));
+	}
+
+	/**
+	 * Drafts and the templates of recurring invoices follow the setting "Small
+	 * business" when it changes, so that the lists and the editor show what
+	 * will be invoiced. Left out, and refused by the finalization until they
+	 * are saved again: drafts that take off a down payment, because its VAT
+	 * does not change. Credit notes follow their invoice.
+	 *
+	 * @return int number of documents changed
+	 */
+	public function followTaxSetting(int $companyId): int {
+		return $this->atomic(function () use ($companyId): int {
+			$this->audit->lock($companyId);
+			$company = $this->companies->find($companyId);
+			$changed = 0;
+			foreach (['draft', 'template'] as $status) {
+				foreach ($this->documents->search($companyId, ['invoice', ...Document::PAPERS], $status, null) as $document) {
+					if ((bool)$document->getSmallBusiness() === (bool)$company->getSmallBusiness()) {
+						continue;
+					}
+					$lines = $this->lines->findByDocument($companyId, (int)$document->getId());
+					if (count(self::ownLines($lines)) !== count($lines)) {
+						continue;
+					}
+					$document->setSmallBusiness((bool)$company->getSmallBusiness());
+					$rates = $this->ratesFor($company, $document, null);
+					foreach ($lines as $line) {
+						$this->setTax($line, (bool)$document->getSmallBusiness(), $rates, $line->getVatRateKey());
+						$this->lines->update($line);
+					}
+					$this->setTotals($document, $lines);
+					$document->setUpdatedAt($this->time->getTime());
+					$this->documents->update($document);
+					$changed++;
+				}
+			}
+			return $changed;
+		}, $this->db);
+	}
+
+	/** @param list<DocumentLine> $lines */
+	private function setTotals(Document $d, array $lines): void {
+		$vat = new VatBreakdown($d->getCurrency());
+		foreach ($lines as $line) {
+			$vat->addLine($line->getVatCategory(), ScaledDecimal::toString($line->getVatRateE6()), Money::ofMinor($line->getNetAmount(), $d->getCurrency()));
+		}
+		$d->setNetTotal($vat->getNetTotal()->getMinor());
+		$d->setTaxTotal($vat->getTaxTotal()->getMinor());
+		$d->setGrossTotal($vat->getGrossTotal()->getMinor());
 	}
 
 	/** The issued invoice a credit note draft refers to; the finalization insists on one. */

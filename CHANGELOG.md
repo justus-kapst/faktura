@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 - Cash discount: if a customer has a SEPA mandate, the draft now says that the invoice is collected in full and the discount falls away, also with the payment "Automatic", and it is said again before the invoice is finalized. Before, the discount disappeared without a word.
 - Phones: the list of invoices has its own button for a new invoice while the navigation is closed.
+- After "Small business" was turned off, older drafts and recurring invoices still showed totals without VAT, although they were invoiced with VAT. They are now recalculated when the setting changes, with the rate of the article or the standard rate, and once with this update.
 - Small businesses: an invoice without VAT could be finalized although the turnover of the year before was above the limit, and recurring invoices went out like that. Both are blocked now. Supplies made before 1 January stay without VAT, by their date of supply.
 - Small businesses: Germany counts the turnover received in the year for the limits (§ 19 Abs. 2 UStG), Austria the turnover supplied in the year (UStR 2000 Rz 995). Before, the invoice date decided in both countries.
 - Expenses: a click anywhere on the row opens the expense, as in the other lists. Before, only the number did.
