@@ -118,8 +118,14 @@ class VatReturnService {
 			}
 		}
 		foreach ($this->paidTaxes->between($companyId, $from, $to) as $r) {
-			// Paid beyond the invoice (dunning fee, overpayment): no turnover
+			// Reminder fees and interest are no turnover, what was paid by mistake is
 			if (!$deferred($r) && ($cash || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !$byInvoiceDate($r)) {
+				$rows[] = $r;
+			}
+		}
+		foreach ($this->paidTaxes->surplus($companyId, $from, $to) as $r) {
+			// Paid beyond the invoice by mistake: turnover on that day, until it is paid back
+			if (!$r['prepayment'] && (!$cash || $byInvoiceDate($r))) {
 				$rows[] = $r;
 			}
 		}
@@ -132,9 +138,15 @@ class VatReturnService {
 		}
 		// Per invoice and field: what the year took back beyond what it taxed itself
 		$perInvoice = [];
+		$surplus = [];
 		foreach ($rows as $r) {
 			[$base, $tax] = [$r['base'], $r['tax']];
 			$key = $keyOf($r);
+			if ($key !== null && (($r['surplus'] ?? false) || ($r['type'] ?? '') === 'surplus')) {
+				$surplus[$r['number']] ??= ['number' => $r['number'], 'amount' => 0, 'tax' => 0];
+				$surplus[$r['number']]['amount'] += $base + $tax;
+				$surplus[$r['number']]['tax'] += $tax;
+			}
 			if ($key === null) {
 				$unreported[] = ['document' => $r['number'], 'date' => $r['date'], 'category' => $r['category'], 'base' => $base];
 				continue;
@@ -219,6 +231,8 @@ class VatReturnService {
 				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r), whenRefunded: $whenRefunded),
 			'pendingRefunds' => array_map(static fn (array $p): array => ['number' => $p['number'], 'date' => $p['date'], 'amount' => $p['amount']],
 				array_values(array_filter($corrections['pending'], static fn (array $p): bool => array_filter($p['taxes'], static fn (array $t): bool => $keyOf($t) !== null) !== []))),
+			// Paid too much and not paid back within the period, negative if it was paid too much before
+			'overpaid' => array_values(array_filter($surplus, static fn (array $s): bool => $s['amount'] !== 0)),
 			'changed' => $this->changed->find($companyId, $from, $until, static fn (array $r): bool => !$cash || $byInvoiceDate($r), $whenRefunded, static fn (array $r): bool => $keyOf($r) !== null),
 		];
 	}

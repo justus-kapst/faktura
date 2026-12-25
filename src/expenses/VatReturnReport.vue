@@ -54,6 +54,16 @@
 					</li>
 				</ul>
 			</NcNoteCard>
+			<NcNoteCard v-if="report.overpaid?.length" type="info">
+				<p>
+					{{ t('faktura', 'Paid too much: these amounts are included as turnover, and are lowered again when you pay them back and record the refund on the invoice.') }}
+				</p>
+				<ul>
+					<li v-for="o in report.overpaid" :key="o.number">
+						{{ o.number }} · {{ t('faktura', '{amount}, including {vat} VAT', { amount: money(o.amount), vat: money(o.tax) }) }}
+					</li>
+				</ul>
+			</NcNoteCard>
 			<ChangedFigures :changed="report.changed" />
 			<LateRecords :late="report.late" :currency="report.currency" />
 			<p class="muted">

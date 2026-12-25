@@ -117,7 +117,7 @@ class CashLedger {
 		$reverses = $payment->getReversesId() !== null ? $this->entries->findByPayment($companyId, $payment->getReversesId()) : null;
 
 		$entry = $this->entry($companyId, $date, CashTypes::PAYMENT, $amount,
-			($reverses !== null ? 'Storno ' . $reverses->getNumber() . ' ' : '') . ($document->getType() === 'credit_note' ? 'Gutschrift ' : 'Rechnung ')
+			($reverses !== null ? 'Storno ' . $reverses->getNumber() . ' ' : '') . ($document->getType() === 'credit_note' ? 'Gutschrift ' : ($amount < 0 && $reverses === null ? 'Rückzahlung Rechnung ' : 'Rechnung '))
 			. $document->getNumber() . ' ' . (is_array($customer) ? (string)($customer['name'] ?? '') : ''));
 		$entry->setReceiptNumber($document->getNumber());
 		$entry->setTaxes(self::encodeTaxes(VatSplit::byRate(VatSplit::ofPayment($breakdown, $amount))));

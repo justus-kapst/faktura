@@ -31,7 +31,7 @@ class OpenItems {
 
 	/**
 	 * @param list<Document>|null $documents null: all unpaid documents of the company
-	 * @return array<int, OpenItem> keyed by document id
+	 * @return array<int, OpenItem> keyed by document id; with all documents also the invoices that were paid too much
 	 */
 	public function find(int $companyId, ?array $documents = null): array {
 		$ibans = $this->ibans($companyId);
@@ -41,6 +41,9 @@ class OpenItems {
 				continue;
 			}
 			$items[(int)$document->getId()] = self::of($document, $ibans[(int)$document->getCustomerId()] ?? []);
+		}
+		foreach ($documents === null ? $this->documents->findOverpaid($companyId) : [] as $document) {
+			$items[(int)$document->getId()] = self::of($document, $ibans[(int)$document->getCustomerId()] ?? [], $document->getOverpaid());
 		}
 		return $items;
 	}
@@ -65,16 +68,19 @@ class OpenItems {
 		return $ibans;
 	}
 
-	/** @param list<string> $ibans known IBANs of the customer */
-	public static function of(Document $document, array $ibans = []): OpenItem {
+	/**
+	 * @param list<string> $ibans known IBANs of the customer
+	 * @param ?int $overpaid cents to be paid back to the customer; null: the document is to be paid
+	 */
+	public static function of(Document $document, array $ibans = [], ?int $overpaid = null): OpenItem {
 		$snapshot = json_decode((string)$document->getCustomerSnapshot(), true) ?: [];
 		$discount = CashDiscount::amount($document);
 		return new OpenItem(
 			documentId: (int)$document->getId(),
 			documentNumber: (string)$document->getNumber(),
 			// confirm() books on fully paid documents too (overpayment); the matcher needs a positive amount
-			openAmount: Money::ofMinor(max(1, PaymentService::openAmount($document)), $document->getCurrency()),
-			type: $document->getType() === 'credit_note' ? OpenItem::TYPE_CREDIT_NOTE : OpenItem::TYPE_INVOICE,
+			openAmount: Money::ofMinor($overpaid ?? max(1, PaymentService::openAmount($document)), $document->getCurrency()),
+			type: $overpaid !== null ? OpenItem::TYPE_OVERPAID : ($document->getType() === 'credit_note' ? OpenItem::TYPE_CREDIT_NOTE : OpenItem::TYPE_INVOICE),
 			customerNames: array_values(array_filter([$snapshot['name'] ?? null, $snapshot['contact_name'] ?? null])),
 			customerIbans: array_values(array_unique($ibans)),
 			dueDate: $document->getDueDate() !== null ? substr($document->getDueDate(), 0, 10) : null,

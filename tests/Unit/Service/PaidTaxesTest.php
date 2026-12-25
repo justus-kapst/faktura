@@ -65,7 +65,7 @@ final class PaidTaxesTest extends TestCase {
 		yield 'paid in part, more than received' => [116620, 0, $standard, 119000, ['excess' => [-2380, 0]]];
 		yield 'paid in part, more than due' => [116620, 0, $standard, 50000, ['7' => [62262, 4358]]];
 		yield 'more than the credit note' => [226000, 0, $standard, 119100, ['7' => [100000, 7000], 'excess' => [-100, 0]]];
-		yield 'overpaid, the credit note only' => [230000, 0, $standard, 119000, ['7' => [100000, 7000], 'excess' => [4000, 0]]];
+		yield 'overpaid, the credit note only' => [230000, 0, $standard, 119000, ['7' => [101770, 7124], '19' => [1770, 336]]];
 		yield 'overpaid, all of it' => [230000, 0, [...$standard, ...$reduced], 230000, []];
 	}
 
@@ -207,11 +207,31 @@ final class PaidTaxesTest extends TestCase {
 		self::assertSame(['19' => [3333, 633]], self::sums($rows));
 	}
 
-	/** Two payments of 700 on 1,190: 190 VAT in total, 210 without VAT */
-	public function testOverpaymentHasNoVat(): void {
+	/** 1,190 paid with 12 of the 15 the reminders asked for, then 10 more: 3 of them are fees, 7 were paid by mistake */
+	public function testReminderFeesHaveNoVat(): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 19, 100000, 19000]]) + ['charges' => null, 'claims' => [['date' => '2026-02-01', 'amount' => 500], ['date' => '2026-03-01', 'amount' => 1500]]];
+		$payments = [[1, 120200, '2026-03-05'], [1, 1000, '2026-03-10']];
+		self::assertSame(['excess' => [1500, 0], '19' => [100588, 19112]], self::sums(self::rows($invoice, [], $payments)));
+		$all = array_map(static fn (int $i, array $p): array => ['id' => $i, 'document_id' => 1, 'amount' => $p[1], 'date' => $p[2]], [1, 2, 3], [...$payments, [1, -700, '2026-03-20']]);
+		self::assertSame(['surplus' => 700, 'charges' => 1500], PaidTaxes::overpaid($invoice, [], array_slice($all, 0, 2)));
+		self::assertSame(['surplus' => 0, 'charges' => 1500], PaidTaxes::overpaid($invoice, [], $all));
+		self::assertSame(['2026-03-10' => 112, '2026-03-20' => -112], array_column(PaidTaxes::surplusRows($invoice, [], $all), 'tax', 'date'));
+		// Paid before the second reminder: only the first one had asked
+		self::assertSame(['surplus' => 700, 'charges' => 500], PaidTaxes::overpaid($invoice, [], [['id' => 1, 'document_id' => 1, 'amount' => 120200, 'date' => '2026-02-10']]));
+		self::assertSame(['surplus' => 1200, 'charges' => 0], PaidTaxes::overpaid(['charges' => 0] + $invoice, [], array_slice($all, 0, 1)));
+	}
+
+	/** Nothing left to pay after the down payments, and paid all the same: there is no ratio, but a rate */
+	public function testSurplusOfAnInvoiceOfNothing(): void {
+		$invoice = self::document(1, '2026-01-10', [['S', 20, 0, 0]]);
+		self::assertSame(['20' => [10000, 2000]], self::sums(self::rows($invoice, [], [[1, 12000, '2026-01-11']])));
+	}
+
+	/** Two payments of 700 on 1,190: the surplus of 210 is turnover like the invoice */
+	public function testOverpaymentIsTurnover(): void {
 		$invoice = self::document(1, '2026-01-10', [['S', 19, 100000, 19000]]);
 		$rows = self::rows($invoice, [], [[1, 70000, '2026-01-11'], [1, 70000, '2026-01-12']]);
-		self::assertSame(['19' => [100000, 19000], 'excess' => [21000, 0]], self::sums($rows));
+		self::assertSame(['19' => [117647, 22353]], self::sums($rows));
 		// A returned direct debit takes the excess back first
 		$rows = self::rows($invoice, [], [[1, 70000, '2026-01-11'], [1, 70000, '2026-01-12'], [1, -70000, '2026-01-13']]);
 		self::assertSame(array_sum(array_column($rows, 'base')) + array_sum(array_column($rows, 'tax')), 70000);

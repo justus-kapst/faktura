@@ -263,6 +263,34 @@ final class BankImportServiceTest extends TestCase {
 		self::assertCount(1, $this->bank->entries(self::USER, $this->companyId, 'ignored'));
 	}
 
+	public function testRefundOfAnInvoicePaidTooMuch(): void {
+		$payments = Server::get(PaymentService::class);
+		$a = $this->invoice('100');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('120.00', $a->getNumber(), 'O1')));
+		$payments->add(self::USER, $this->companyId, (int)$a->getId(), ['amount' => '120', 'paidOn' => '2026-12-08']);
+		self::assertSame(12000, $this->reload($a)->getOverpaid());
+		self::assertSame([[$a->getId(), true, 12000]], array_map(static fn (array $d): array => [$d['id'], $d['refund'], $d['openAmount']], $this->bank->openDocuments(self::USER, $this->companyId)));
+
+		// More money for it is no refund and still named as paid already
+		$debit = static fn (string $amount, string $text, string $ref): string => str_replace(['Dbtr>', 'DbtrAcct>'], ['Cdtr>', 'CdtrAcct>'], self::entry($amount, $text, $ref, sign: 'DBIT'));
+		$this->bank->import(self::USER, $this->companyId, 'b.xml', self::camt(self::entry('119.00', $a->getNumber(), 'O2'), $debit('50.00', 'Rückzahlung ' . $a->getNumber(), 'O3')));
+		$open = array_column($this->bank->entries(self::USER, $this->companyId, 'open'), null, 'amount');
+		self::assertSame([[], [$a->getId()]], [$open[11900]['proposals'], array_column($open[11900]['settled'], 'documentId')]);
+		self::assertSame([$a->getId(), []], [$open[-5000]['proposals'][0]['allocations'][0]['documentId'], $open[-5000]['settled']]);
+		$this->bank->confirm(self::USER, $this->companyId, $open[-5000]['id'], [['documentId' => $a->getId(), 'amount' => '50']]);
+		self::assertSame([7000, 'paid'], [$this->reload($a)->getOverpaid(), $this->reload($a)->getPaymentStatus()]);
+
+		// The exact rest is booked by itself
+		self::assertSame(1, $this->bank->import(self::USER, $this->companyId, 'c.xml', self::camt($debit('70.00', 'Rückzahlung ' . $a->getNumber(), 'O4')))['import']->getBookedCount());
+		self::assertSame([0, 'paid', 12000], [$this->reload($a)->getOverpaid(), $this->reload($a)->getPaymentStatus(), $payments->received($this->reload($a))]);
+		$booked = array_column($this->bank->entries(self::USER, $this->companyId, 'booked'), null, 'amount');
+		$this->bank->reopen(self::USER, $this->companyId, $booked[-7000]['id']);
+		self::assertSame(7000, $this->reload($a)->getOverpaid());
+
+		$this->expectException(ValidationException::class);
+		$this->bank->confirm(self::USER, $this->companyId, $booked[-7000]['id'], [['documentId' => $this->invoice('100')->getId(), 'amount' => '70']]);
+	}
+
 	public function testConfirmValidatesAmountsAndDirection(): void {
 		$a = $this->invoice('100');
 		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('50.00', 'x', 'Z1', 'Fremd', 'AT483200000012345864')));

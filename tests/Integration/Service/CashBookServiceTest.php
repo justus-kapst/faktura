@@ -259,6 +259,21 @@ final class CashBookServiceTest extends TestCase {
 		$this->assertRefused('payment', fn () => $payments->reverse(self::USER, $this->companyId, (int)$invoice->getId(), $id, null, 'Tippfehler'));
 	}
 
+	public function testCashRefundOfAnInvoicePaidTooMuch(): void {
+		$this->start();
+		$payments = Server::get(PaymentService::class);
+		$invoice = $this->invoice('100');
+		$this->pay($invoice, '129', $this->m1 . '-10');
+		$refund = $payments->add(self::USER, $this->companyId, (int)$invoice->getId(), ['amount' => '10', 'paidOn' => $this->m1 . '-12', 'method' => 'cash', 'refund' => true]);
+		$entry = $this->month($this->m1)['entries'][1];
+		self::assertSame(-1000, $entry['amount']);
+		self::assertStringStartsWith('Rückzahlung Rechnung ', $entry['text']);
+		$overpaid = fn (): int => Server::get(DocumentService::class)->get(self::USER, $this->companyId, (int)$invoice->getId())['document']->getOverpaid();
+		self::assertSame(0, $overpaid());
+		$payments->reverse(self::USER, $this->companyId, (int)$invoice->getId(), (int)$refund->getId(), null, 'Tippfehler');
+		self::assertSame(1000, $overpaid());
+	}
+
 	public function testReversalsFromTheBook(): void {
 		$this->start();
 		$invoice = $this->invoice('100');

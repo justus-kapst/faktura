@@ -14,6 +14,9 @@
 			<span v-if="excess > 0" class="payments__excess">
 				{{ t('faktura', 'Paid too much: {amount}', { amount: formatMoney(excess, document.currency) }) }}
 			</span>
+			<span v-if="charges > 0" class="payments__open">
+				{{ t('faktura', 'Reminder fees and interest: {amount}', { amount: formatMoney(charges, document.currency) }) }}
+			</span>
 		</div>
 
 		<table v-if="state.payments.length" class="payments__table">
@@ -21,7 +24,7 @@
 				<tr v-for="p in state.payments" :key="p.id">
 					<td>{{ formatDate(p.paidOn) }}</td>
 					<td>
-						{{ paymentMethodLabel(p.method) }}
+						{{ (isRefund(p) ? t('faktura', 'Paid back') + ' · ' : '') + paymentMethodLabel(p.method) }}
 						<span v-if="accounts.length > 1 && accountName(p.bankAccountId)" class="payments__account">· {{ accountName(p.bankAccountId) }}</span>
 					</td>
 					<td>{{ referenceText(p) }}<span v-if="isReversed(p)" class="payments__account"> {{ t('faktura', 'Reversed') }}</span></td>
@@ -60,7 +63,23 @@
 		<p v-if="discountOffered" class="payments__hint">
 			{{ t('faktura', 'Cash discount agreed: {amount} is enough if paid by {date}.', { amount: formatMoney(discounted, document.currency), date: formatDate(state.discountUntil) }) }}
 		</p>
-		<form v-if="!isViewer && state.openAmount > 0" class="payments__form" @submit.prevent="add">
+		<template v-if="excess + charges > 0">
+			<p v-if="excess > 0" class="payments__hint">
+				{{ t('faktura', 'What was paid too much counts as turnover, with VAT if the invoice has any, until you pay it back. When you have paid it back, record it here, or assign the transfer in the bank view.') }}
+			</p>
+			<p v-if="charges > 0" class="payments__hint">
+				{{ t('faktura', 'Reminder fees and default interest are income without VAT.') }}
+			</p>
+			<div v-if="!isViewer" class="payments__actions">
+				<NcButton v-if="!refunding" :disabled="busy" @click="startRefund">
+					{{ t('faktura', 'Record refund') }}
+				</NcButton>
+				<NcButton variant="tertiary" :disabled="busy" @click="editCharges">
+					{{ charges > 0 ? t('faktura', 'Change fees and interest') : t('faktura', 'These are reminder fees or interest') }}
+				</NcButton>
+			</div>
+		</template>
+		<form v-if="!isViewer && (state.openAmount > 0 || refunding)" class="payments__form" @submit.prevent="add">
 			<AmountField
 				v-model="form.amount"
 				:currency="document.currency"
@@ -70,7 +89,7 @@
 			<NcTextField
 				v-model="form.paidOn"
 				type="date"
-				:label="t('faktura', 'Paid on')"
+				:label="refunding ? t('faktura', 'Paid back on') : t('faktura', 'Paid on')"
 				:error="!!fieldErrors.paidOn"
 				:helperText="fieldErrors.paidOn ? t('faktura', fieldErrors.paidOn) : ''" />
 			<NcSelect
@@ -84,7 +103,7 @@
 				v-if="activeAccounts.length > 1 && form.method !== 'cash'"
 				v-model="form.bankAccountId"
 				class="payments__method"
-				:inputLabel="t('faktura', 'Paid to account')"
+				:inputLabel="refunding ? t('faktura', 'Paid from account') : t('faktura', 'Paid to account')"
 				:placeholder="t('faktura', 'No bank account')"
 				:options="activeAccounts.map((a) => ({ value: a.id, label: a.name }))"
 				:reduce="(o) => o.value" />
@@ -100,7 +119,14 @@
 				{{ t('faktura', fieldErrors.withDiscount) }}
 			</p>
 			<NcButton type="submit" :disabled="busy">
-				{{ document.type === 'credit_note' ? t('faktura', 'Record refund') : t('faktura', 'Record payment') }}
+				{{ document.type === 'credit_note' || refunding ? t('faktura', 'Record refund') : t('faktura', 'Record payment') }}
+			</NcButton>
+			<NcButton
+				v-if="refunding"
+				variant="tertiary"
+				:disabled="busy"
+				@click="refunding = false">
+				{{ t('faktura', 'Cancel') }}
 			</NcButton>
 		</form>
 
@@ -146,6 +172,23 @@
 				:label="t('faktura', 'Reason')"
 				:error="!!reversing.error"
 				:helperText="reversing.error ? t('faktura', reversing.error) : ''" />
+		</ConfirmDialog>
+		<ConfirmDialog
+			v-if="charging"
+			:name="t('faktura', 'Reminder fees and interest')"
+			:input="charging.amount"
+			:busy="busy"
+			:buttons="[
+				{ label: t('faktura', 'Cancel'), variant: 'tertiary', callback: () => { charging = null } },
+				{ label: t('faktura', 'Save'), variant: 'primary', disabled: busy, callback: () => { saveCharges(); return false } },
+			]"
+			@update:open="(open) => { if (!open) charging = null }">
+			<p>{{ t('faktura', 'How much of the {amount} paid beyond the invoice are reminder fees and default interest? They have no VAT. The rest was paid too much.', { amount: formatMoney(excess + charges, document.currency) }) }}</p>
+			<AmountField
+				v-model="charging.amount"
+				:currency="document.currency"
+				:label="t('faktura', 'Reminder fees and interest')"
+				:error="charging.error" />
 		</ConfirmDialog>
 		<SendMailDialog
 			v-if="mailing"
@@ -207,8 +250,14 @@ const reversing = ref(null)
 const mailing = ref(null)
 
 const credited = computed(() => state.value.paidTotal - state.value.payments.reduce((sum, p) => sum + p.amount, 0))
-/** Money received beyond the total, owed to the customer */
-const excess = computed(() => state.value.payments.reduce((sum, p) => sum + p.amount, 0) - props.document.grossTotal)
+/** Money received beyond the total by mistake, owed to the customer */
+const excess = computed(() => state.value.overpaid?.surplus ?? 0)
+/** Reminder fees and interest received with the invoice */
+const charges = computed(() => state.value.overpaid?.charges ?? 0)
+/** The form records money paid back on an invoice */
+const refunding = ref(false)
+/** open dialog for the fees and interest: { amount, error } */
+const charging = ref(null)
 const overdue = computed(() => !!props.document.dueDate && props.document.dueDate.slice(0, 10) < today())
 
 /** Only for the first payment: a partial one has given up the discount */
@@ -233,6 +282,7 @@ function apply(result, keepInput = false) {
 		emit('changed')
 	}
 	if (!keepInput) {
+		refunding.value = false
 		form.value.withDiscount = false
 		form.value.amount = result.openAmount > 0 ? inputDecimal(centsToDecimal(result.openAmount)) : ''
 	}
@@ -281,7 +331,11 @@ async function add() {
 	const cents = amountCents(amount)
 	const lines = paymentDateNotes(form.value, props.document.issueDate, state.value.cashBookStart)
 	const title = lines.length > 0 ? t('faktura', 'Is this payment right?') : t('faktura', 'More than the open amount?')
-	if (cents > state.value.openAmount) {
+	if (refunding.value && cents > excess.value + charges.value) {
+		fieldErrors.value = { amount: 'More than was paid too much' }
+		return
+	}
+	if (!refunding.value && cents > state.value.openAmount) {
 		lines.unshift(t('faktura', 'This is {amount} too much. Record it only if that much money was really paid.', {
 			amount: formatMoney(cents - state.value.openAmount, props.document.currency),
 		}, undefined, { escape: false }))
@@ -290,7 +344,9 @@ async function add() {
 		title,
 		subject: {
 			name: props.document.number,
-			details: t('faktura', 'Open: {amount}', { amount: formatMoney(state.value.openAmount, props.document.currency) }, undefined, { escape: false }),
+			details: refunding.value
+				? t('faktura', 'Paid back')
+				: t('faktura', 'Open: {amount}', { amount: formatMoney(state.value.openAmount, props.document.currency) }, undefined, { escape: false }),
 			amount: formatMoney(cents, props.document.currency),
 		},
 		lines,
@@ -302,20 +358,62 @@ async function add() {
 	busy.value = true
 	const before = state.value.payments.map((p) => p.id)
 	try {
-		const data = { ...form.value, amount }
+		const data = { ...form.value, amount, refund: refunding.value }
 		if (data.method === 'cash') {
 			data.bankAccountId = null
 		}
 		apply(await api.payments.create(props.companyId, props.document.id, data))
+		const refunded = data.refund || props.document.type === 'credit_note'
 		form.value.reference = ''
 		const entered = data.method === 'cash' && state.value.payments.some((p) => inCashBook(p) && !before.includes(p.id))
-		showSuccess(entered ? t('faktura', 'Payment recorded and entered in the cash book') : t('faktura', 'Payment recorded'))
+		if (refunded) {
+			showSuccess(entered ? t('faktura', 'Refund recorded and entered in the cash book') : t('faktura', 'Refund recorded'))
+		} else {
+			showSuccess(entered ? t('faktura', 'Payment recorded and entered in the cash book') : t('faktura', 'Payment recorded'))
+		}
 	} catch (e) {
 		fieldErrors.value = e.fields ?? {}
 		if (answerLost(e)) {
 			showError(t('faktura', 'The connection was interrupted, the payment may have been recorded already. Please check the list before trying again.'))
 			load()
 		} else if (!hasFieldErrors(e)) {
+			showError(errorText(e))
+		}
+	} finally {
+		busy.value = false
+	}
+}
+
+/** Opens the form for what was paid too much */
+function startRefund() {
+	refunding.value = true
+	fieldErrors.value = {}
+	form.value.withDiscount = false
+	form.value.amount = inputDecimal(centsToDecimal(excess.value || charges.value))
+}
+
+/** Asks how much of the money are fees and interest */
+function editCharges() {
+	charging.value = { amount: inputDecimal(centsToDecimal(charges.value || excess.value)), error: '' }
+}
+
+async function saveCharges() {
+	const open = charging.value
+	const amount = parseAmount(open.amount)
+	if (amount === null) {
+		open.error = t('faktura', 'Invalid number')
+		return
+	}
+	busy.value = true
+	try {
+		apply(await api.payments.charges(props.companyId, props.document.id, amount))
+		charging.value = null
+		showSuccess(t('faktura', 'Saved'))
+		emit('changed')
+	} catch (e) {
+		if (hasFieldErrors(e)) {
+			open.error = t('faktura', Object.values(e.fields)[0])
+		} else {
 			showError(errorText(e))
 		}
 	} finally {
@@ -362,6 +460,11 @@ function inCashBook(payment) {
 /** @param {object} payment payment of the list */
 function referenceText(payment) {
 	return payment.reference?.replace(/^SEPA return /, t('faktura', 'Return debit') + ' ')
+}
+
+/** @param {object} payment payment of the list: money the customer got back, neither a returned debit nor a reversal */
+function isRefund(payment) {
+	return props.document.type === 'invoice' && payment.amount < 0 && !payment.reversesId && payment.method !== 'discount' && !payment.reference?.startsWith('SEPA return ')
 }
 
 /** @param {object} payment payment of the list */
@@ -431,6 +534,7 @@ onMounted(load)
 }
 
 .payments {
+	container: payments / inline-size;
 	margin: 16px 0;
 	padding: 12px 16px;
 	border: 1px solid var(--color-border);
@@ -452,6 +556,13 @@ onMounted(load)
 .payments__open,
 .payments__hint {
 	color: var(--color-text-maxcontrast);
+}
+
+.payments__actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 8px;
 }
 
 .payments__excess {
@@ -478,8 +589,8 @@ onMounted(load)
 	width: 44px;
 }
 
-/* Phones: a payment wraps onto two lines instead of widening the page */
-@media (max-width: 700px) {
+/* Phones, and beside the document: a payment wraps onto two lines instead of widening the page */
+@container payments (max-width: 480px) {
 	.payments__table tr {
 		display: flex;
 		flex-wrap: wrap;

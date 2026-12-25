@@ -30,7 +30,7 @@ class PaymentTools implements ToolProvider {
 		$reminder = ['dunningId' => Schema::int('ID of the reminder (see list_reminders)')];
 		return [
 			new Tool('record_payment', 'payments', 'Record payment',
-				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state with the open amount, and overpaidAmount when more was paid than due (cents). More than "openAmount" (see list_payments) is accepted as an overpayment: ask the user first. Ask as well when the date is in the future, more than a year ago or long before the date of the document. A cash payment dated before "cashBookStart" (null: no cash book is kept) gets no entry in the cash book, because the opening balance already takes it into account.',
+				'Records a payment received for an invoice (or paid out for a credit note). Returns the payment state with the open amount, overpaidAmount when more was paid than due, and paidCharges for reminder fees and interest paid on top (cents). To record money paid back to a customer who paid too much on an invoice, use "refund". More than "openAmount" (see list_payments) is accepted as an overpayment: ask the user first. Ask as well when the date is in the future, more than a year ago or long before the date of the document. A cash payment dated before "cashBookStart" (null: no cash book is kept) gets no entry in the cash book, because the opening balance already takes it into account.',
 				Schema::company($document + [
 					'amount' => Schema::decimal('Amount in the document currency.'),
 					'paidOn' => Schema::date('Payment date'),
@@ -38,6 +38,7 @@ class PaymentTools implements ToolProvider {
 					'reference' => Schema::string('Reference, e.g. bank transaction text'),
 					'bankAccountId' => Schema::int('Bank account the money went to (see list_bank_accounts)'),
 					'withDiscount' => Schema::bool('The customer took the agreed cash discount (Skonto): the rest, at most the agreed discount, counts as paid'),
+					'refund' => Schema::bool('For an invoice: the amount was paid back to the customer, at most overpaidAmount and paidCharges together'),
 					'requestId' => Schema::string('Any unique text for this payment. Sending the same requestId again does not record it twice: use it when a call may be repeated (automation, timeouts).'),
 				], ['id', 'amount', 'paidOn']),
 				function (Args $a, string $u): array {
@@ -45,6 +46,14 @@ class PaymentTools implements ToolProvider {
 					$this->payments->add($u, $companyId, $a->int('id'), $a->input());
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}),
+			new Tool('set_paid_charges', 'payments', 'Set paid fees and interest',
+				'Says how much of the money paid beyond an invoice are reminder fees and default interest (paidCharges in list_payments). They have no VAT, unlike what was paid by mistake (overpaidAmount). By itself Faktura takes what the reminders asked for.',
+				Schema::company($document + ['amount' => Schema::decimal('Fees and interest in the document currency, "0" for none. Leave out to go back to what the reminders asked for.')], ['id']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->payments->setCharges($u, $companyId, $a->int('id'), $a->input()['amount'] ?? null);
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}, idempotent: true),
 			new Tool('delete_payment', 'payments', 'Delete payment',
 				'Deletes a recorded payment. Cash payments that are in the cash book cannot be deleted; use reverse_payment.',
 				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)')], ['id', 'paymentId']),

@@ -10,7 +10,6 @@ namespace OCA\Faktura\Mcp\Tools;
 use OCA\Faktura\Controller\DocumentController;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\Db\CustomerMapper;
-use OCA\Faktura\Db\Payment;
 use OCA\Faktura\EInvoice\PdfTexts;
 use OCA\Faktura\EInvoice\UblXmlBuilder;
 use OCA\Faktura\Exception\EInvoiceException;
@@ -420,8 +419,7 @@ class DocumentTools implements ToolProvider {
 	public function paymentState(string $userId, int $companyId, int $id): array {
 		$document = $this->documents->get($userId, $companyId, $id)['document'];
 		$payments = $this->payments->list($userId, $companyId, $id);
-		// Not from paidTotal: that contains credit notes, whose refund is open on the credit note
-		$overpaid = array_sum(array_map(static fn (Payment $p): int => $p->getAmount(), $payments)) - $document->getGrossTotal();
+		$overpaid = $this->payments->overpaid($document);
 		return [
 			'payments' => $payments,
 			// Payments in the cash book are reversed, not deleted
@@ -430,7 +428,8 @@ class DocumentTools implements ToolProvider {
 			'paidTotal' => $document->getPaidTotal(),
 			'paymentStatus' => $document->getPaymentStatus(),
 			'openAmount' => PaymentService::openAmount($document),
-		] + ($overpaid > 0 ? ['overpaidAmount' => $overpaid] : []);
+		] + ($overpaid['surplus'] > 0 ? ['overpaidAmount' => $overpaid['surplus']] : [])
+			+ ($overpaid['charges'] > 0 ? ['paidCharges' => $overpaid['charges']] : []);
 	}
 
 	/** @return array<string, mixed> */

@@ -30,7 +30,7 @@
 						v-model="row.document"
 						:inputLabel="t('faktura', 'Document')"
 						:options="candidates"
-						:getOptionLabel="(d) => d.number + ' · ' + d.customerName + ' · ' + formatMoney(d.openAmount, d.currency)"
+						:getOptionLabel="(d) => d.number + ' · ' + d.customerName + ' · ' + (d.refund ? t('faktura', 'Paid too much: {amount}', { amount: formatMoney(d.openAmount, d.currency) }) : formatMoney(d.openAmount, d.currency))"
 						@update:modelValue="(d) => onDocument(row, d)" />
 					<AmountField v-model="row.amount" :currency="entry.currency" :label="t('faktura', 'Amount')" />
 					<NcButton
@@ -86,7 +86,7 @@ const busy = ref(false)
 const error = ref('')
 const rows = ref([{ document: null, amount: '', withDiscount: false }])
 
-const candidates = computed(() => documents.value.filter((d) => d.type === (props.entry.amount > 0 ? 'invoice' : 'credit_note') && d.currency === props.entry.currency))
+const candidates = computed(() => documents.value.filter((d) => (props.entry.amount > 0 ? d.type === 'invoice' && !d.refund : d.type === 'credit_note' || d.refund) && d.currency === props.entry.currency))
 
 /** Cents still unassigned, from the amounts typed so far. */
 const remaining = computed(() => {

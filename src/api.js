@@ -310,6 +310,7 @@ export const api = {
 		list: (companyId, documentId) => request('get', `/companies/${companyId}/documents/${documentId}/payments`),
 		create: (companyId, documentId, data) => request('post', `/companies/${companyId}/documents/${documentId}/payments`, data),
 		remove: (companyId, documentId, id) => request('delete', `/companies/${companyId}/documents/${documentId}/payments/${id}`),
+		charges: (companyId, documentId, amount) => request('put', `/companies/${companyId}/documents/${documentId}/paid-charges`, { amount }),
 		reverse: (companyId, documentId, paymentId, reason) => request('post', `/companies/${companyId}/documents/${documentId}/payments/${paymentId}/reverse`, { reason }),
 	},
 	dunning: {

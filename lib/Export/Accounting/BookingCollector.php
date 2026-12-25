@@ -85,7 +85,7 @@ class BookingCollector {
 		$paidDown = [];
 		$paid = $this->paidTaxes->between($companyId, $from, $to);
 		foreach ($paid as $t) {
-			if ($t['prepayment'] && $t['category'] !== PaidTaxes::EXCESS) {
+			if ($t['prepayment'] && $t['category'] !== PaidTaxes::EXCESS && !$t['surplus']) {
 				// Paid back with a credit note: negative here, but an open item of its own in RZL
 				$credit = $t['document_id'] !== $t['invoice_id'];
 				$sign = $credit ? -1 : 1;
@@ -305,15 +305,22 @@ class BookingCollector {
 			);
 		}
 
-		// Paid more than invoiced: no VAT, stays open on the debtor until the tax advisor clears it
-		$excess = [];
+		// Paid more than invoiced: stays open on the debtor until it is paid back or the tax advisor clears it
+		$excess = $surplus = $vat = [];
 		foreach ($paid as $t) {
 			if ($t['category'] === PaidTaxes::EXCESS) {
 				$excess[$t['number']] = ($excess[$t['number']] ?? 0) + $t['base'];
+			} elseif ($t['surplus']) {
+				$surplus[$t['number']] = ($surplus[$t['number']] ?? 0) + $t['base'] + $t['tax'];
+				$vat[$t['number']] = ($vat[$t['number']] ?? 0) + $t['tax'];
 			}
 		}
+		$euro = static fn (int $cents): string => number_format($cents / 100, 2, ',', '.') . ' EUR';
 		foreach (array_filter($excess) as $number => $amount) {
-			$warnings[] = ['code' => 'overpaid', 'document' => $number . ' (' . number_format($amount / 100, 2, ',', '.') . ' EUR)'];
+			$warnings[] = ['code' => 'overpaid', 'document' => $number . ' (' . $euro($amount) . ')'];
+		}
+		foreach (array_filter($surplus) as $number => $amount) {
+			$warnings[] = ['code' => 'overpaid_vat', 'document' => $number . ' (' . $euro($amount) . ', ' . $euro($vat[$number]) . ')'];
 		}
 
 		usort($bookings, static fn (Booking $a, Booking $b) => [$a->date, self::order($a->kind), $a->number] <=> [$b->date, self::order($b->kind), $b->number]);

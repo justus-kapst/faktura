@@ -34,6 +34,7 @@ describe('warnings about VAT', () => {
 		expect(exportWarning({ code: 'no_tax_key', document: 'E-1 (20 %)' })).toContain('E-1 (20 %)')
 		expect(exportWarning({ code: 'vat_when_refunded', document: 'GS-1' })).toContain('GS-1: the customer had already paid')
 		expect(exportWarning({ code: 'overpaid', document: 'RE-1 (5,00 EUR)' })).toContain('RE-1 (5,00 EUR)')
+		expect(exportWarning({ code: 'overpaid_vat', document: 'RE-1 (119,00 EUR, 19,00 EUR)' })).toContain('RE-1 (119,00 EUR, 19,00 EUR)')
 		expect(exportWarning({ code: 'reverse_charge', document: 'E-3 (Cloud Ltd)' })).toContain('E-3 (Cloud Ltd)')
 		expect(exportWarning({ code: 'foreign_vat_rate', document: 'E-2 (19 %)' })).toContain('E-2 (19 %)')
 	})

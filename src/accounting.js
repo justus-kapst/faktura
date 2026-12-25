@@ -81,7 +81,10 @@ export function exportWarning(w) {
 		return t('faktura', '{document}: this is not an Austrian VAT rate. VAT of another country cannot be deducted as input tax in Austria. Exception: 19 % in Jungholz and Mittelberg.', { document: w.document })
 	}
 	if (w.code === 'overpaid') {
-		return t('faktura', '{document}: paid more than invoiced. The excess has no VAT and stays open on the customer account.', { document: w.document })
+		return t('faktura', '{document}: paid beyond the invoice without VAT (reminder fees, interest, or paid back too much). It stays open on the customer account.', { document: w.document })
+	}
+	if (w.code === 'overpaid_vat') {
+		return t('faktura', '{document}: paid too much, or paid back (negative), with the VAT in it. The VAT return contains this VAT, the export does not: the amount stays open on the customer account.', { document: w.document })
 	}
 	if (w.code === 'vat_when_refunded') {
 		return t('faktura', '{document}: the customer had already paid the invoice. This file has the credit note on its own date, but its VAT counts in the month in which the money is paid back, as in the VAT return. Please tell your tax advisor.', { document: w.document })

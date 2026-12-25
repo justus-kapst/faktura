@@ -10,7 +10,7 @@ import { confirmAction } from '../confirm.js'
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		payments: { list: vi.fn(), create: vi.fn() },
+		payments: { list: vi.fn(), create: vi.fn(), charges: vi.fn() },
 		dunning: { history: vi.fn(async () => []) },
 		bank: { accounts: vi.fn(async () => []) },
 	},
@@ -23,6 +23,7 @@ function state(openAmount, ...amounts) {
 		paidTotal: amounts.reduce((a, b) => a + b, 0),
 		paymentStatus: openAmount ? 'open' : 'paid',
 		openAmount,
+		overpaid: { surplus: Math.max(0, amounts.reduce((a, b) => a + b, 0) - 11900), charges: 0 },
 		cashBookIds: [],
 	}
 }
@@ -70,6 +71,36 @@ describe('PaymentPanel', () => {
 		expect(confirmAction).toHaveBeenCalledTimes(2)
 		expect(confirmAction.mock.lastCall[0].lines).toEqual([expect.stringContaining('too much'), expect.stringContaining('more than a year ago'), expect.stringContaining('gets no entry there')])
 		expect(api.payments.create).not.toHaveBeenCalled()
+	})
+
+	it('records money paid back, but not more than was paid too much', async () => {
+		const wrapper = await open(state(0, 11900, 11900))
+		expect(wrapper.find('form').exists()).toBe(false)
+		await wrapper.findAll('.payments__actions nc-button-stub')[0].trigger('click')
+		await pay(wrapper, '119,01')
+		expect(api.payments.create).not.toHaveBeenCalled()
+
+		api.payments.create.mockResolvedValue(state(0, 11900, 11900, -11900))
+		await pay(wrapper, '119')
+		expect(confirmAction).not.toHaveBeenCalled()
+		expect(api.payments.create.mock.calls[0][2]).toMatchObject({ amount: '119', refund: true })
+		expect(wrapper.find('form').exists()).toBe(false)
+		expect(wrapper.find('.payments__excess').exists()).toBe(false)
+		expect(wrapper.text()).toContain('Paid back')
+	})
+
+	it('shows reminder fees apart from what was paid too much', async () => {
+		const wrapper = await open({ ...state(0, 12500), overpaid: { surplus: 100, charges: 500 } })
+		expect(wrapper.find('.payments__excess').text()).toContain('1')
+		await wrapper.findAll('.payments__actions nc-button-stub')[1].trigger('click')
+		await flushPromises()
+		const dialog = wrapper.findComponent('confirm-dialog-stub')
+		api.payments.charges.mockResolvedValue({ ...state(0, 12500), overpaid: { surplus: 0, charges: 600 } })
+		wrapper.vm.charging.amount = '6'
+		dialog.vm.$attrs.buttons[1].callback()
+		await flushPromises()
+		expect(api.payments.charges).toHaveBeenCalledWith(1, 7, '6')
+		expect(wrapper.find('.payments__excess').exists()).toBe(false)
 	})
 
 	it('does not ask for the open amount or less', async () => {

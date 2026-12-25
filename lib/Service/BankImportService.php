@@ -280,7 +280,7 @@ class BankImportService {
 				$row['booked'] = true;
 				foreach ($best->allocations as $allocation) {
 					$openItems = $this->reduce($openItems, $allocation);
-					if (!isset($openItems[$allocation->item->documentId])) {
+					if (!isset($openItems[$allocation->item->documentId]) && $allocation->item->type !== OpenItem::TYPE_OVERPAID) {
 						$settled->add($allocation->item);
 					}
 				}
@@ -424,22 +424,25 @@ class BankImportService {
 	}
 
 	/**
-	 * Unpaid documents for assigning an entry by hand.
+	 * Unpaid documents, and invoices paid too much, for assigning an entry by hand.
 	 *
 	 * @return list<array<string, mixed>>
 	 */
 	public function openDocuments(string $userId, int $companyId): array {
 		$this->access->requireMember($userId, $companyId);
 		return array_map(function (Document $d): array {
+			$refund = $d->getOverpaid() > 0;
 			$snapshot = json_decode((string)$d->getCustomerSnapshot(), true) ?: [];
 			return [
 				'id' => $d->getId(), 'type' => $d->getType(), 'number' => $d->getNumber(),
 				'customerName' => $snapshot['name'] ?? '', 'issueDate' => substr((string)$d->getIssueDate(), 0, 10),
 				'dueDate' => $d->getDueDate() !== null ? substr($d->getDueDate(), 0, 10) : null,
-				'grossTotal' => $d->getGrossTotal(), 'openAmount' => PaymentService::openAmount($d), 'currency' => $d->getCurrency(),
+				'grossTotal' => $d->getGrossTotal(), 'openAmount' => $refund ? $d->getOverpaid() : PaymentService::openAmount($d), 'currency' => $d->getCurrency(),
+				// Paid too much: the amount can be paid back
+				'refund' => $refund,
 				'discountAmount' => CashDiscount::amount($d), 'discountUntil' => CashDiscount::until($d),
 			];
-		}, $this->documents->findUnpaid($companyId));
+		}, [...$this->documents->findUnpaid($companyId), ...$this->documents->findOverpaid($companyId)]);
 	}
 
 	/**
@@ -478,16 +481,17 @@ class BankImportService {
 				}
 				/** @var Document $document */
 				$document = $this->documents->findInCompany($companyId, (int)$documentId);
-				if ($document->getType() !== ($incoming ? 'invoice' : 'credit_note')) {
+				$refund = !$incoming && $document->getType() === 'invoice';
+				if ($refund ? $document->getOverpaid() === 0 : $document->getType() !== ($incoming ? 'invoice' : 'credit_note')) {
 					throw new ValidationException(["allocations.$i.documentId" => $incoming
 						? 'Incoming money can only be booked on invoices'
-						: 'Outgoing money can only be booked on credit notes']);
+						: 'Outgoing money can only be booked on credit notes and on invoices that were paid too much']);
 				}
 				if ($document->getCurrency() !== $entry->getCurrency()) {
 					throw new ValidationException(["allocations.$i.documentId" => 'Currency does not match']);
 				}
 				$sum += $cents;
-				$item = OpenItems::of($document);
+				$item = OpenItems::of($document, [], $refund ? $document->getOverpaid() : null);
 				$discount = ($input['withDiscount'] ?? false) === true ? PaymentService::discountFor($document, $cents, "allocations.$i.withDiscount") : 0;
 				$items[] = new Allocation($item, Money::ofMinor($cents, $entry->getCurrency()), $discount > 0 ? Money::ofMinor($discount, $entry->getCurrency()) : null);
 			}
@@ -1120,9 +1124,10 @@ class BankImportService {
 		$paidOn = substr($entry->getBookingDate(), 0, 10);
 		$customerId = null;
 		foreach ($allocations as $allocation) {
+			$refund = $allocation->item->type === OpenItem::TYPE_OVERPAID;
 			$this->paymentService->record(
-				(int)$entry->getCompanyId(), $allocation->item->documentId, $allocation->amount->getMinor(),
-				$paidOn, $method, $reference, $entry->getFingerprint(), $userId, $entry->getBankAccountId(), discount: $allocation->discount?->getMinor() ?? 0,
+				(int)$entry->getCompanyId(), $allocation->item->documentId, ($refund ? -1 : 1) * $allocation->amount->getMinor(),
+				$paidOn, $method, $reference, $entry->getFingerprint(), $userId, $entry->getBankAccountId(), discount: $allocation->discount?->getMinor() ?? 0, refund: $refund,
 			);
 			$customerId ??= $this->documents->findInCompany($entry->getCompanyId(), $allocation->item->documentId)->getCustomerId();
 		}

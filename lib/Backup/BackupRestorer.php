@@ -275,6 +275,7 @@ class BackupRestorer {
 		}
 		// The backup may be older than this rule
 		$this->payments->recalculateCorrectedDiscounts($companyId);
+		$this->payments->recalculateOverpaid($companyId);
 		if (!$owner) {
 			$this->insert('faktura_company_users', [
 				'company_id' => $companyId, 'user_id' => $userId, 'role' => CompanyAccess::ROLE_OWNER, 'created_at' => $now,

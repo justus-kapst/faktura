@@ -6,7 +6,7 @@
 <template>
 	<NcNoteCard v-if="changed?.documents.length" type="warning">
 		<p>
-			{{ t('faktura', 'The Faktura update of {date} changed figures of this period, because credit notes and refunds are calculated more precisely since then. Please compare the figures with what you filed or passed on. If they differ, a correction may be needed. These invoices are affected:', { date: formatDate(localDay(changed.since)) }) }}
+			{{ t('faktura', 'The Faktura update of {date} changed figures of this period, because credit notes, refunds and overpayments are calculated more precisely since then. Please compare the figures with what you filed or passed on. If they differ, a correction may be needed. These invoices are affected:', { date: formatDate(localDay(changed.since)) }) }}
 		</p>
 		<ul>
 			<li v-for="d in changed.documents" :key="d.invoice">
