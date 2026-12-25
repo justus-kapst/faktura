@@ -114,3 +114,20 @@ it('VAT return: names the invoices whose figures an update changed', async () =>
 	expect(wrapper.text()).toContain('RE-1 · GS-1 · GS-2')
 	expect(wrapper.text()).toContain('The Faktura update of')
 })
+
+it('VAT return: names the assets whose input tax is corrected, and those left to the user', async () => {
+	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, global: { stubs: { NcSelect: true, VatPayments: true } } })
+	const assets = [
+		{ asset: 'Laptop', tax: 60000, amount: 12000, reason: 'change' },
+		{ asset: 'Regal', tax: 50000, amount: -30000, reason: 'supply' },
+		{ asset: 'Tisch', tax: null, amount: null, reason: 'unknown_tax' },
+	]
+	answers[0].resolve({ form: 'U 1', year: 2026, fields: [], unreported: [], currency: 'EUR', drafts: { count: 0, gross: 0 }, inputTaxCorrections: { country: 'AT', assets, amount: -18000, stock: 'vat' } })
+	await flushPromises()
+	const text = wrapper.text()
+	expect(text).toMatch(/Laptop · .*120.* deducted in addition · of .*600/)
+	expect(text).toMatch(/Regal · .*300.* to pay back .* the rest at once/)
+	expect(text).toContain('Tisch: the VAT on the purchase is not known')
+	expect(text).toContain('§ 12 Abs. 11 UStG, KZ 063')
+	expect(text).not.toContain('§ 15a')
+})

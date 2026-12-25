@@ -129,6 +129,7 @@
 					</tbody>
 				</table>
 			</div>
+			<InputTaxCorrections :corrections="report.inputTaxCorrections" :currency="report.currency" />
 			<template v-if="report.earlierYears?.length">
 				<h3>{{ t('faktura', 'Reductions for earlier years') }}</h3>
 				<p class="muted">
@@ -242,6 +243,7 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import ChangedFigures from './ChangedFigures.vue'
 import DraftNote from './DraftNote.vue'
+import InputTaxCorrections from './InputTaxCorrections.vue'
 import LateRecords from './LateRecords.vue'
 import VatPayments from './VatPayments.vue'
 import { api, errorText } from '../api.js'

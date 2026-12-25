@@ -9,6 +9,7 @@ namespace OCA\Faktura\Country\De;
 
 use DateTimeImmutable;
 use OCA\Faktura\Asset\DepreciationRules;
+use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
@@ -73,6 +74,7 @@ final class DeCountryModule extends AbstractCountryModule {
 				'45' => 'Kz 45 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
 				'60' => 'Kz 60 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
 				'66' => 'Kz 66 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
+				'64' => 'Kz 64 Berichtigung des Vorsteuerabzugs (§ 15a UStG; + zusätzlich abziehbar, − zurückzuzahlen)',
 				'83' => 'Kz 83 Umsatzsteuer-Vorauszahlung (+) / Überschuss (−)',
 				'50' => 'Kz 50 Ergänzende Angabe: Minderung der Bemessungsgrundlage durch uneinbringliche Forderungen (oben schon abgezogen)',
 			],
@@ -84,6 +86,7 @@ final class DeCountryModule extends AbstractCountryModule {
 			// § 18b UStG: by the invoice, not by the payment
 			'invoiceDateFields' => ['41', '21'],
 			'inputTaxField' => '66',
+			'inputTaxCorrectionField' => '64',
 			'payableField' => '83',
 		];
 	}
@@ -91,8 +94,8 @@ final class DeCountryModule extends AbstractCountryModule {
 	public function getVatAnnualForm(int $year): array {
 		// USt 2 A of 2025, 2026 and 2027 (Kz 650: line only checked for 2025). The numbers are not those of the UStVA; the lines move. Review every year.
 		$lines = match (true) {
-			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '83' => '118', '50' => '78'],
-			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '83' => '124'],
+			$year === 2025 => ['81' => '22', '86' => '25', '87' => '28', '41' => '38', '43' => '41', '236' => '48', '60' => '70', '21' => '74', '45' => '75', '66' => '79', '64' => '100 und 102', '359' => '100 und 102', '83' => '118', '50' => '78'],
+			$year === 2026, $year === 2027 => ['81' => '24', '86' => '27', '87' => '30', '41' => '42', '43' => '45', '236' => '53', '60' => '76', '21' => '80', '45' => '81', '66' => '85', '64' => '106 und 108', '359' => '106 und 108', '83' => '124'],
 			default => [],
 		};
 		$fields = [
@@ -109,17 +112,20 @@ final class DeCountryModule extends AbstractCountryModule {
 			'45' => 'Kz 205 Übrige nicht steuerbare Umsätze (Leistungsort nicht im Inland)',
 			'60' => 'Kz 209 Steuerpflichtige Umsätze, für die der Leistungsempfänger die Steuer schuldet (§ 13b UStG)',
 			'66' => 'Kz 320 Vorsteuerbeträge aus Rechnungen von anderen Unternehmern',
+			'64' => 'Kz 357 Berichtigung des Vorsteuerabzugs (§ 15a UStG): nachträglich abziehbar',
+			'359' => 'Kz 359 Berichtigung des Vorsteuerabzugs (§ 15a UStG): zurückzuzahlen',
 			'83' => 'Kz 816 Verbleibende Umsatzsteuer (+) / Überschuss (−)',
 			'50' => 'Kz 650 Ergänzende Angabe: Minderung der Bemessungsgrundlage durch uneinbringliche Forderungen (oben schon abgezogen)',
 		];
 		foreach ($lines as $key => $line) {
-			$fields[$key] = 'Zeile ' . $line . ', ' . $fields[$key];
+			$fields[$key] = (str_contains($line, ' ') ? 'Zeilen ' : 'Zeile ') . $line . ', ' . $fields[$key];
 		}
 		return [
 			'form' => 'USt 2 A',
 			'fields' => $fields,
 			'smallBusinessField' => '236',
 			'earlierYearsField' => null,
+			'inputTaxRepaidField' => '359',
 		] + $this->getVatReturnForm();
 	}
 
@@ -287,6 +293,10 @@ final class DeCountryModule extends AbstractCountryModule {
 	 * max 20 %) and July 2025 – December 2027 (3 times, max 30 %).
 	 * The pool for assets of EUR 250–1,000 (Sammelposten) is not modelled.
 	 */
+	public function getInputTaxCorrection(): InputTaxCorrection {
+		return new DeInputTaxCorrection();
+	}
+
 	public function getDepreciationRules(): DepreciationRules {
 		return new DepreciationRules(
 			80000,

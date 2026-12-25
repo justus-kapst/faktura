@@ -23,6 +23,7 @@ use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 /** Asset register and its depreciation in the cash-basis summary. */
@@ -267,6 +268,54 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame('2026-12-01', $asset['disposedOn']);
 		$this->expectException(ValidationException::class);
 		$this->assets->update(self::USER, $this->companyId, $id, ['cost' => '941'] + $input);
+	}
+
+	/**
+	 * Bought as a small business in 2025, VAT since 1 January 2026.
+	 *
+	 * @param array<string, int> $annual field => tax in the annual return
+	 */
+	#[DataProvider('inputTaxCorrections')]
+	public function testInputTaxOfAssetsIsCorrectedAfterTheChangeToVat(string $country, string $rate, array $annual, array $december): void {
+		$this->tearDown();
+		$companies = Server::get(CompanyService::class);
+		$this->companyId = $companies->create(self::USER, [
+			'name' => 'Klein', 'countryCode' => $country, 'taxNumber' => $country === 'DE' ? '12/345/67890' : '12 345/6789', 'smallBusiness' => true,
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+		])->getId();
+		$expenses = Server::get(ExpenseService::class);
+		$e = $expenses->create(self::USER, $this->companyId, [
+			'supplierName' => 'Elektro GmbH', 'receiptDate' => '2025-01-10', 'paidOn' => '2025-01-10', 'amountsAreGross' => false,
+			'lines' => [['category' => 'depreciation', 'description' => 'Maschine', 'amount' => '10000', 'vatRate' => $rate]],
+		]);
+		$expenses->book(self::USER, $this->companyId, $e->getId());
+		$c = $this->assets->candidates(self::USER, $this->companyId)[0];
+		$input = ['acquiredOn' => '2025-01-10', 'usefulLifeYears' => 8, 'method' => 'linear'];
+		$this->assets->create(self::USER, $this->companyId, $input + ['name' => 'Maschine', 'cost' => (string)($c['cost'] / 100), 'expenseLineId' => $c['expenseLineId']]);
+		// Entered by hand, with and without the VAT
+		$byHand = $this->assets->create(self::USER, $this->companyId, $input + ['name' => 'Regal', 'cost' => '12000', 'inputTax' => '2000', 'privatePercent' => '25']);
+		self::assertSame(200000, $byHand['inputTax']);
+		$this->assets->create(self::USER, $this->companyId, $input + ['name' => 'Tisch', 'cost' => '12000']);
+
+		$returns = Server::get(VatReturnService::class);
+		self::assertSame([], $returns->report(self::USER, $this->companyId, 2026, 'year')['inputTaxCorrections']['assets']);
+		$companies->update(self::USER, $this->companyId, ['smallBusiness' => false, 'smallBusinessSince' => '2026-01-01'] + $companies->get(self::USER, $this->companyId)->jsonSerialize());
+
+		$tax = static fn (array $r): array => array_filter(array_column($r['fields'], 'tax', 'key'));
+		$r = $returns->report(self::USER, $this->companyId, 2026, 'year');
+		self::assertSame($annual, $tax($r));
+		self::assertSame(-$r['payable'], $r['inputTaxCorrections']['amount']);
+		self::assertSame('vat', $r['inputTaxCorrections']['stock']);
+		self::assertSame(['Maschine' => 'change', 'Regal' => 'change', 'Tisch' => 'unknown_tax'], array_column($r['inputTaxCorrections']['assets'], 'reason', 'asset'));
+		self::assertSame($december, $tax($returns->report(self::USER, $this->companyId, 2026, '12')));
+		$january = $returns->report(self::USER, $this->companyId, 2026, '01');
+		self::assertSame([[], [], 'vat'], [$tax($january), $january['inputTaxCorrections']['assets'], $january['inputTaxCorrections']['stock']]);
+		self::assertSame([], $returns->report(self::USER, $this->companyId, 2025, 'year')['inputTaxCorrections']['assets']);
+	}
+
+	public static function inputTaxCorrections(): iterable {
+		yield 'AT' => ['AT', '20', ['063' => 70000, '095' => -70000], ['063' => 70000, '095' => -70000]];
+		yield 'DE, only in the annual return' => ['DE', '19', ['64' => 68000, '83' => -68000], []];
 	}
 
 	/** Rows of a refused input: field => message */

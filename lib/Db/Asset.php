@@ -58,6 +58,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setNewPrice(?int $newPrice)
  * @method ?int getRecognizedCost() cents; part of the cost that counts for tax, null = all of it
  * @method void setRecognizedCost(?int $recognizedCost)
+ * @method ?int getInputTax() cents; VAT on the purchase if the asset has no receipt in Faktura, null when not entered
+ * @method void setInputTax(?int $inputTax)
  * @method ?string getNote()
  * @method void setNote(?string $note)
  * @method int getCreatedAt()
@@ -89,6 +91,7 @@ class Asset extends Entity implements \JsonSerializable {
 	protected ?string $firstRegisteredOn = null;
 	protected ?int $newPrice = null;
 	protected ?int $recognizedCost = null;
+	protected ?int $inputTax = null;
 	protected ?string $note = null;
 	protected int $createdAt = 0;
 	protected int $updatedAt = 0;
@@ -117,6 +120,7 @@ class Asset extends Entity implements \JsonSerializable {
 		$this->addType('firstRegisteredOn', 'string');
 		$this->addType('newPrice', 'integer');
 		$this->addType('recognizedCost', 'integer');
+		$this->addType('inputTax', 'integer');
 		$this->addType('note', 'string');
 		$this->addType('createdAt', 'integer');
 		$this->addType('updatedAt', 'integer');

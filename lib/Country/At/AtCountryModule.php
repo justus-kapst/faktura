@@ -10,6 +10,7 @@ namespace OCA\Faktura\Country\At;
 use DateTimeImmutable;
 use OCA\Faktura\Asset\CarRules;
 use OCA\Faktura\Asset\DepreciationRules;
+use OCA\Faktura\Asset\InputTaxCorrection;
 use OCA\Faktura\Country\AbstractCountryModule;
 use OCA\Faktura\Country\VatRate;
 use OCA\Faktura\EInvoice\InvoiceData;
@@ -104,6 +105,7 @@ final class AtCountryModule extends AbstractCountryModule {
 				'124' => 'KZ 124 Ermäßigter Steuersatz 4,9 %',
 				'090' => 'KZ 090 Sonstige Berichtigungen (Minderungen über den Umsatz des Steuersatzes hinaus)',
 				'060' => 'KZ 060 Gesamtbetrag der Vorsteuern',
+				'063' => 'KZ 063 Berichtigung der Vorsteuer gemäß § 12 Abs. 10 und 11 UStG (+ zusätzlich abziehbar, − zurückzuzahlen)',
 				'095' => 'KZ 095 Vorauszahlung (+) / Überschuss (−)',
 			],
 			'totalField' => '000',
@@ -112,6 +114,7 @@ final class AtCountryModule extends AbstractCountryModule {
 			// Art. 21 Abs. 11 UStG, UStR 2000 Rz 4226: by the invoice, not by the payment
 			'invoiceDateFields' => ['017'],
 			'inputTaxField' => '060',
+			'inputTaxCorrectionField' => '063',
 			'payableField' => '095',
 			'smallBusinessField' => '016',
 		];
@@ -269,6 +272,10 @@ final class AtCountryModule extends AbstractCountryModule {
 	 * EUR 40,000 including VAT and NoVA (PKW-Angemessenheitsverordnung); if the
 	 * VAT of an electric car is deducted, EUR 33,333.33.
 	 */
+	public function getInputTaxCorrection(): InputTaxCorrection {
+		return new AtInputTaxCorrection();
+	}
+
 	public function getDepreciationRules(): DepreciationRules {
 		return new DepreciationRules(
 			100000,

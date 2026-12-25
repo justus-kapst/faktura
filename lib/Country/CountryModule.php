@@ -80,6 +80,9 @@ interface CountryModule {
 	/** Depreciation of fixed assets: low-value limit, first-year rule, declining-balance periods. */
 	public function getDepreciationRules(): \OCA\Faktura\Asset\DepreciationRules;
 
+	/** Input tax of assets when the company changes between small business and VAT. */
+	public function getInputTaxCorrection(): \OCA\Faktura\Asset\InputTaxCorrection;
+
 	/**
 	 * Expense categories that are only partly deductible for income tax,
 	 * e.g. business entertainment (AT 50 %, DE 70 %). The cash-basis summary
@@ -117,8 +120,10 @@ interface CountryModule {
 	 * and the special fields. Labels carry the field number. The
 	 * invoiceDateFields follow the invoice date also with cash basis. The
 	 * writeOffField repeats what uncollectible invoices took off the fields.
+	 * The inputTaxCorrectionField takes corrections of input tax of earlier
+	 * years, less than zero if it is paid back.
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string, writeOffField?: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, writeOffField?: string}
 	 */
 	public function getVatReturnForm(): array;
 
@@ -129,8 +134,9 @@ interface CountryModule {
 	 * - smallBusinessField: exempt turnover of a small business
 	 * - earlierYearsField: VAT of reductions (credit notes, cash discounts) of
 	 *   what was taxed in earlier years; null if they lower the turnover
+	 * - inputTaxRepaidField: own field for corrections of input tax that are paid back
 	 *
-	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string, writeOffField?: string}
+	 * @return array{form: string, fields: array<string, string>, totalField: ?string, correctionField: ?string, invoiceDateFields: list<string>, inputTaxField: string, inputTaxCorrectionField: string, payableField: string, smallBusinessField: string, earlierYearsField: ?string, inputTaxRepaidField?: string, writeOffField?: string}
 	 */
 	public function getVatAnnualForm(int $year): array;
 

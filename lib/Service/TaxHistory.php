@@ -35,6 +35,11 @@ class TaxHistory {
 		return $changed === [] && self::smallBusinessOn($company, $year . '-01-01');
 	}
 
+	/** @return list<string> days on which the company became a small business or stopped being one, ascending */
+	public static function smallBusinessChanges(Company $company): array {
+		return self::changes($company, self::SMALL_BUSINESS);
+	}
+
 	/** @return list<string> days on which the method changed, ascending; empty if the current one counts for all years */
 	public static function cashBasisChanges(Company $company): array {
 		return self::changes($company, self::CASH_BASIS);

@@ -114,6 +114,7 @@ export function emptyAsset() {
 		used: false,
 		firstRegisteredOn: '',
 		newPrice: '',
+		inputTax: '',
 		note: '',
 	}
 }
@@ -137,6 +138,7 @@ export function assetToForm(asset) {
 		proceedsOn: asset.proceedsOn ?? '',
 		firstRegisteredOn: asset.firstRegisteredOn ?? '',
 		newPrice: asset.newPrice ? inputDecimal((asset.newPrice / 100).toFixed(2)) : '',
+		inputTax: asset.inputTax !== null && asset.inputTax !== undefined ? inputDecimal((asset.inputTax / 100).toFixed(2)) : '',
 		note: asset.note ?? '',
 		decliningRate: asset.method === 'declining' ? inputDecimal(asset.decliningRate) : '',
 	}

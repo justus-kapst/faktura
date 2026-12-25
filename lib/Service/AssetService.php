@@ -470,6 +470,10 @@ class AssetService {
 				$v->addError('allowance', $obstacle);
 			}
 		}
+		if (array_key_exists('inputTax', $input)) {
+			$tax = $v->string('inputTax', false, 20);
+			$a->setInputTax($tax === null || $tax === '' ? null : $v->cents('inputTax'));
+		}
 		$a->setNote($v->string('note', false, 2000));
 
 		if (array_key_exists('expenseLineId', $input)) {
@@ -491,6 +495,10 @@ class AssetService {
 			if ($lineId === null) {
 				$a->setExpenseId(null);
 			}
+		}
+		if ($a->getExpenseLineId() !== null) {
+			// Known from the receipt
+			$a->setInputTax(null);
 		}
 		$v->throwIfInvalid();
 		// Once accepted, it stays: the company may no longer be a small business when the asset is sold
@@ -697,6 +705,7 @@ class AssetService {
 			'firstRegisteredOn' => $a->getFirstRegisteredOn(),
 			'newPrice' => $a->getNewPrice(),
 			'recognizedCost' => $a->getRecognizedCost() ?? $a->getCost(),
+			'inputTax' => $a->getInputTax(),
 			'note' => $a->getNote(),
 			// Opening + additions - amount - disposals = closing
 			'opening' => $start >= $year ? 0 : Depreciation::bookValueAt($a->getCost(), $schedule, $year - 1),
@@ -734,7 +743,7 @@ class AssetService {
 			'private_by_year' => $a->getPrivateByYear(), 'expense_line_id' => $a->getExpenseLineId(), 'disposed_on' => $a->getDisposedOn(),
 			'allowance' => $a->getAllowance(), 'disposal_kind' => $a->getDisposalKind(), 'proceeds' => $a->getProceeds(), 'proceeds_on' => $a->getProceedsOn(),
 			'asset_type' => $a->getAssetType(), 'used' => $a->getUsed(), 'first_registered_on' => $a->getFirstRegisteredOn(),
-			'new_price' => $a->getNewPrice(), 'recognized_cost' => $a->getRecognizedCost(),
+			'new_price' => $a->getNewPrice(), 'recognized_cost' => $a->getRecognizedCost(), 'input_tax' => $a->getInputTax(),
 		];
 	}
 }

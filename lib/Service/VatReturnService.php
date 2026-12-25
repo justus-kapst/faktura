@@ -40,6 +40,7 @@ class VatReturnService {
 		private DocumentTaxMapper $taxes,
 		private PaidTaxes $paidTaxes,
 		private InputTax $inputTax,
+		private InputTaxCorrections $inputTaxCorrections,
 		private CountryRegistry $countries,
 		private CashEntryMapper $cashEntries,
 		private LateRecordMapper $late,
@@ -225,7 +226,14 @@ class VatReturnService {
 			}
 		}
 		$fields[$form['inputTaxField']]['tax'] = $inputTax;
-		$payable = $outputTax - $inputTax;
+		// Assets bought before the company changed between small business and VAT
+		$assetCorrections = $this->inputTaxCorrections->between($company, $from, $to, $annual);
+		foreach ($assetCorrections as $c) {
+			$repaid = ($c['amount'] ?? 0) < 0 ? $form['inputTaxRepaidField'] ?? null : null;
+			$fields[$repaid ?? $form['inputTaxCorrectionField']]['tax'] += $repaid === null ? $c['amount'] ?? 0 : -$c['amount'];
+		}
+		$corrected = array_sum(array_map(intval(...), array_column($assetCorrections, 'amount')));
+		$payable = $outputTax - $inputTax - $corrected;
 		$fields[$form['payableField']]['tax'] = $payable;
 
 		return [
@@ -246,6 +254,8 @@ class VatReturnService {
 			'outputTax' => $outputTax,
 			'inputTax' => $inputTax,
 			'payable' => $payable,
+			// Positive: deducted in addition. Without an amount: the user has to calculate it
+			'inputTaxCorrections' => ['country' => $company->getCountryCode(), 'assets' => $assetCorrections, 'amount' => $corrected, 'stock' => $this->inputTaxCorrections->changedTo($company, $from, $to)],
 			'documentLines' => count($rows),
 			'expenses' => $expenseCount,
 			'inputTaxWhenPaid' => $this->inputTax->needsPayment($company, $from),

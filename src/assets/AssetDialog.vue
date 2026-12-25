@@ -50,6 +50,13 @@
 				:label="t('faktura', 'Acquisition cost')"
 				:error="errors.cost ?? ''"
 				:hint="smallBusiness ? t('faktura', 'Gross: without input tax deduction the VAT is part of the cost') : t('faktura', 'Net; with input tax not deductible the VAT is part of the cost')" />
+			<AmountField
+				v-if="!form.expenseLineId"
+				v-model="form.inputTax"
+				currency="EUR"
+				:label="t('faktura', 'VAT on the purchase invoice')"
+				:error="errors.inputTax ?? ''"
+				:hint="t('faktura', 'Optional. Needed if you change between small business and VAT within the following years; 0 if none was shown or it could not be deducted')" />
 			<NcSelect
 				v-model="form.method"
 				:inputLabel="t('faktura', 'Depreciation')"
@@ -330,7 +337,7 @@ async function save() {
 		message.value = t('faktura', 'Please check the highlighted fields.')
 		return false
 	}
-	const optional = Object.fromEntries(['newPrice', 'proceeds'].map((key) => [key, parseAmount(form.value[key])]))
+	const optional = Object.fromEntries(['newPrice', 'proceeds', 'inputTax'].map((key) => [key, parseAmount(form.value[key])]))
 	const invalid = Object.keys(optional).filter((key) => optional[key] === null && String(form.value[key]).trim() !== '')
 	if (invalid.length) {
 		errors.value = Object.fromEntries(invalid.map((key) => [key, 'Invalid number']))
