@@ -544,6 +544,39 @@ final class BankImportServiceTest extends TestCase {
 		self::assertSame(['office', 'Papier', 5000, 1000], [$line->getCategory(), $line->getDescription(), $line->getNet(), $line->getTax()]);
 	}
 
+	/** An invoice booked months ago is paid less 2 % cash discount; reopening the debit makes it unpaid again */
+	public function testDebitPaysABookedInvoiceLessCashDiscount(): void {
+		$expenses = Server::get(ExpenseService::class);
+		$book = function (string $amount, string $date) use ($expenses): int {
+			$id = (int)$expenses->create(self::USER, $this->companyId, ['supplierName' => 'Büro AG', 'receiptDate' => $date, 'lines' => [['category' => 'office', 'amount' => $amount, 'vatRate' => '20']]])->getId();
+			return (int)$expenses->book(self::USER, $this->companyId, $id, unpaid: true)->getId();
+		};
+		$more = $book('150.00', '2026-08-01');
+		$discounted = $book('122.45', '2026-08-01');
+		$exact = $book('120.00', '2026-08-02');
+		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::debit('120.00', 'D1')));
+		$entry = $this->bank->entries(self::USER, $this->companyId, 'open')[0]['id'];
+		self::assertSame([[$exact, true, 0], [$discounted, true, 245]], array_map(static fn (array $e): array => [$e['id'], $e['unpaid'], $e['discount']], $this->bank->expensesFor(self::USER, $this->companyId, $entry)));
+
+		$this->bank->assignExpense(self::USER, $this->companyId, $entry, $discounted);
+		$read = $expenses->get(self::USER, $this->companyId, $discounted);
+		self::assertSame(['2026-12-08', 'transfer', 245, false], [substr((string)$read['expense']->getPaidOn(), 0, 10), $read['expense']->getPaymentMethod(), $read['discount']['amount'], $read['unpayable']]);
+		self::assertEqualsCanonicalizing([$more, $exact], array_map(static fn ($e): int => (int)$e->getId(), $expenses->unpaid(self::USER, $this->companyId)));
+
+		$this->bank->reopen(self::USER, $this->companyId, $entry);
+		self::assertSame([null, null], [$expenses->get(self::USER, $this->companyId, $discounted)['expense']->getPaidOn(), $expenses->get(self::USER, $this->companyId, $discounted)['discount']]);
+
+		// Paid by hand before: the bank only confirms it
+		$expenses->pay(self::USER, $this->companyId, $exact, ['paidOn' => '2026-12-07']);
+		$mapper = Server::get(\OCA\Faktura\Db\ExpenseMapper::class);
+		$paid = $mapper->findInCompany($this->companyId, $exact);
+		$paid->setPaidAt($paid->getPaidAt() - 60);
+		$mapper->update($paid);
+		$this->bank->assignExpense(self::USER, $this->companyId, $entry, $exact);
+		$this->bank->reopen(self::USER, $this->companyId, $entry);
+		self::assertSame('2026-12-07', substr((string)$expenses->get(self::USER, $this->companyId, $exact)['expense']->getPaidOn(), 0, 10));
+	}
+
 	public function testMoneyInIsNoExpense(): void {
 		$this->bank->import(self::USER, $this->companyId, 'a.xml', self::camt(self::entry('9.99', 'x', 'C1', 'Fremd')));
 		$this->expectException(FinalizationException::class);

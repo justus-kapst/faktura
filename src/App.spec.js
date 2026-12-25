@@ -18,6 +18,7 @@ vi.mock('./api.js', () => ({
 		cashBook: { income: vi.fn(() => Promise.resolve({})) },
 		cashBasis: { year: vi.fn(() => Promise.resolve({ entries: [], expenseTotal: 0, profit: 0 })) },
 		fixedCosts: { missing: vi.fn(() => Promise.resolve([])) },
+		expenses: { unpaid: vi.fn(() => Promise.resolve([])) },
 	},
 }))
 

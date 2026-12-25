@@ -106,6 +106,9 @@ interface CountryModule {
 	 */
 	public function getCashBasisRules(bool $smallBusiness): array;
 
+	/** Whether a company whose own VAT is due on payment deducts input tax only once it has paid, too. */
+	public function inputTaxNeedsPayment(): bool;
+
 	/** @return list<string> domestic VAT rates in percent, today's and recent former ones */
 	public function getKnownVatRates(): array;
 

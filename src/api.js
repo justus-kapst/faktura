@@ -427,7 +427,10 @@ export const api = {
 		// "revision" as read, see documents
 		update: (companyId, id, data) => request('put', `/companies/${companyId}/expenses/${id}`, data),
 		remove: (companyId, id, revision) => request('delete', `/companies/${companyId}/expenses/${id}`, undefined, { revision }),
-		book: (companyId, id, revision) => request('post', `/companies/${companyId}/expenses/${id}/book`, { revision }),
+		book: (companyId, id, revision, unpaid = false) => request('post', `/companies/${companyId}/expenses/${id}/book`, { revision, unpaid }),
+		unpaid: (companyId) => request('get', `/companies/${companyId}/unpaid-expenses`),
+		pay: (companyId, id, data) => request('post', `/companies/${companyId}/expenses/${id}/payment`, data),
+		unpay: (companyId, id) => request('delete', `/companies/${companyId}/expenses/${id}/payment`),
 		reverse: (companyId, id, date, reason) => request('post', `/companies/${companyId}/expenses/${id}/reverse`, { date, reason }),
 		setYear: (companyId, id, year) => request('put', `/companies/${companyId}/expenses/${id}/count-year`, { year }),
 		fileUrl: (companyId, id) => url(`/companies/${companyId}/expenses/${id}/file`),

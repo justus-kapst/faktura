@@ -101,10 +101,16 @@
 							<a :href="'#/expenses/' + row.id" @click.prevent>{{ row.number ?? expenseStatusLabel(row.status) }}</a>
 							<span v-if="row.reversesId" class="badge">{{ t('faktura', 'Reversal') }}</span>
 							<span v-else-if="reversed.has(row.id)" class="badge">{{ t('faktura', 'Reversed') }}</span>
+							<span v-else-if="row.discountOfId" class="badge">{{ t('faktura', 'Cash discount') }}</span>
 							<span v-if="row.status === 'draft' && row.fixedCostId && !row.fileId" class="badge badge--warning">{{ t('faktura', 'Receipt missing') }}</span>
 							<span v-else-if="row.status === 'draft' && row.fixedCostState === 'review'" class="badge badge--warning">{{ t('faktura', 'Please check') }}</span>
 						</td>
-						<td>{{ row.paidOn ? formatDate(row.paidOn) : '–' }}</td>
+						<td v-if="isUnpaid(row)">
+							<span class="badge badge--first" :class="{ 'badge--warning': row.dueOn && row.dueOn < today }">{{ row.dueOn ? t('faktura', 'due on {date}', { date: formatDate(row.dueOn) }) : t('faktura', 'Unpaid') }}</span>
+						</td>
+						<td v-else>
+							{{ row.paidOn ? formatDate(row.paidOn) : '–' }}
+						</td>
 						<td>{{ row.supplierName || '–' }}</td>
 						<td>{{ row.receiptNumber }}</td>
 						<td class="num">
@@ -144,9 +150,9 @@ import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import NcTextField from '@nextcloud/vue/components/NcTextField'
 import { api, errorText } from '../api.js'
-import { formatDate } from '../documents.js'
+import { formatDate, localToday } from '../documents.js'
 import { formatMoney } from '../dunning.js'
-import { expenseStatusLabel, filterExpenses, importSummary, matchesExpense } from '../expenses.js'
+import { expenseStatusLabel, filterExpenses, importSummary, isUnpaid, matchesExpense } from '../expenses.js'
 
 const props = defineProps({
 	companyId: { type: Number, required: true },
@@ -155,6 +161,7 @@ const props = defineProps({
 })
 defineEmits(['open'])
 
+const today = localToday()
 const thisYear = new Date().getFullYear()
 const years = [
 	{ value: null, label: t('faktura', 'All years') },
@@ -173,11 +180,12 @@ const chips = computed(() => [
 	['all', t('faktura', 'All')],
 	['draft', t('faktura', 'Drafts')],
 	['missing', t('faktura', 'Without receipt')],
+	['unpaid', t('faktura', 'To pay')],
 	['booked', t('faktura', 'Booked')],
 ].map(([value, label]) => ({
 	value,
 	label,
-	count: ['draft', 'missing'].includes(value) ? rows.value.filter((r) => matchesExpense(r, value)).length : 0,
+	count: ['draft', 'missing', 'unpaid'].includes(value) ? rows.value.filter((r) => matchesExpense(r, value)).length : 0,
 })))
 
 const visible = computed(() => filterExpenses(rows.value, filter.value, search.value))
@@ -413,6 +421,10 @@ onMounted(load)
 	padding: 2px 10px;
 	margin-inline-start: 6px;
 	background-color: var(--color-background-dark);
+}
+
+.badge--first {
+	margin-inline-start: 0;
 }
 
 .badge--warning {

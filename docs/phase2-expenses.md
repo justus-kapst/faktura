@@ -20,7 +20,11 @@ into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
 | status | `draft` → `booked`; booked expenses are immutable |
 | supplier_name, supplier_vat_id, supplier_country | from the receipt |
 | receipt_number, receipt_date | supplier's invoice number and date |
-| paid_on, payment_method | cash basis: the year of `paid_on` counts |
+| paid_on, payment_method | cash basis: the year of `paid_on` counts; empty while a booked expense is unpaid |
+| due_on | last day to pay, for the list of what is still to pay |
+| paid_at | when the payment was recorded after booking; null if it was booked as paid |
+| discount_of_id | this entry is the cash discount taken when paying that expense |
+| input_tax_rule | null: booked before the payment mattered for input tax, the receipt date stays |
 | currency, net_total, tax_total, gross_total, deductible_tax | cents |
 | file_id | receipt in the user's Nextcloud files (picked, not uploaded twice) |
 | reverses_id | a correction reverses a booked expense (negative amounts) |
@@ -39,6 +43,52 @@ into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
 
 Booking works like finalizing an invoice: one transaction assigns the number,
 freezes totals and hash, and writes the audit entry.
+
+### Supplier invoices that are not paid yet
+
+An expense can be booked without a payment date (`unpaid: true` when booking;
+without it a missing payment date is still an error, so nothing is booked as
+unpaid by accident). It then has its number and content hash like any other,
+but does not count in the cash-basis summary. *Expenses → To pay* and the
+overview list these expenses by due date.
+
+The payment is recorded later with date and method. It is not part of the
+frozen content: the receipt stays as it was booked, the payment has its own
+audit entry and can be taken back. An expense booked as paid is only corrected
+by a reversal.
+
+If less is paid because of a cash discount, the difference is booked as an
+entry of its own with negative amounts, split over the lines, on the day of the
+payment. This has to be confirmed (`discount: true`), an amount that differs
+is otherwise refused. Not possible for cash payments and for purchases in an
+asset category. Part payments are not supported.
+
+Reversing an unpaid expense sets both entries off against each other on the
+day of the reversal; no money moves. Reversing an expense with a cash discount
+reverses the discount as well.
+
+### When the input tax counts
+
+`InputTax` decides, for the VAT return and the booking export alike:
+
+- With service and invoice, so by receipt date: Germany, whether VAT is owed
+  by invoice date or when paid (§ 15 Abs. 1 S. 1 Nr. 1 UStG, UStAE 15.2), and
+  Austria with VAT by invoice date.
+- Austria with cash-basis VAT: only once the invoice is paid as well (§ 12
+  Abs. 1 Z 1 lit. a UStG 1994, UStR 2000 Rz 1819), so on the later of receipt
+  date and payment. The VAT return names the invoices whose input tax is still
+  missing for this reason.
+- Austria, change of the method (UStR 2000 Rz 2481): the method on the receipt
+  date decides. Input tax deducted by receipt date does not count again when
+  the invoice is paid later; invoices unpaid on a change to VAT by invoice date
+  count on the day of the change.
+
+Expenses booked before this rule existed (`input_tax_rule` null) keep the
+receipt date, because their VAT returns are filed.
+
+Not modelled: the Austrian exceptions (turnover above EUR 2,000,000 in the
+previous year, utilities under § 17 Abs. 1 second sentence, transfer of the
+credit under § 215 Abs. 4 BAO), which deduct by receipt date.
 
 ### Reversal
 

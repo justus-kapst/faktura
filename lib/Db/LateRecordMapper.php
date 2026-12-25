@@ -22,6 +22,7 @@ class LateRecordMapper {
 	private const SOURCES = [
 		'document' => ['faktura_documents', 'number', 'issue_date', 'finalized_at', 'gross_total', ['status' => 'final']],
 		'expense' => ['faktura_expenses', 'number', 'receipt_date', 'booked_at', 'gross_total', ['status' => 'booked', 'reverses_id' => null]],
+		'expense_payment' => ['faktura_expenses', 'number', 'paid_on', 'paid_at', 'gross_total', ['status' => 'booked', 'reverses_id' => null, 'discount_of_id' => null]],
 		'reversal' => ['faktura_expenses', 'number', 'paid_on', 'booked_at', 'gross_total', ['status' => 'booked']],
 		'payment' => ['faktura_payments', 'document_id', 'paid_on', 'created_at', 'amount', []],
 		'cash' => ['faktura_cash_entries', 'number', 'entry_date', 'created_at', 'amount', ['payment_id' => null, 'expense_id' => null]],
@@ -40,12 +41,14 @@ class LateRecordMapper {
 	 * @param string $until last day, Y-m-d
 	 * @param list<string> $kinds see SOURCES; 'payment' includes the deleted ones ('payment_deleted')
 	 * @param bool $allPayments false: only those that change the VAT with accrual taxation, i.e. of down payment invoices and cash discounts
-	 * @param bool $byPayment also reversals only paid in the period; their tax belongs to the period of Expense::taxDate()
+	 * @param bool $byPayment also reversals and expenses only paid in the period; their tax belongs to the period of $inputTaxDay
 	 * @param ?callable(array<string, mixed>): bool $byInvoice whether the VAT of a row of PaidTaxes counts by the invoice; null: always, as in the export
 	 * @param ?callable(array<string, mixed>): bool $whenRefunded whether a row of a credited invoice also changes with other payments, see DownPaymentPeriods::countsWhenRefunded(); null: never
+	 * @param ?callable(Expense): ?string $inputTaxDay day on which the input tax of an expense counts, see InputTax::day(); null: Expense::taxDate()
 	 * @return ?array{since: int, records: list<array{kind: string, number: string, date: string, amount: int}>} null without an export of the whole period
 	 */
-	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'reversal', 'payment', 'cash'], bool $allPayments = true, bool $byPayment = true, ?callable $byInvoice = null, ?callable $whenRefunded = null): ?array {
+	public function find(int $companyId, string $from, string $until, array $kinds = ['document', 'expense', 'expense_payment', 'reversal', 'payment', 'cash'], bool $allPayments = true, bool $byPayment = true, ?callable $byInvoice = null, ?callable $whenRefunded = null, ?callable $inputTaxDay = null): ?array {
+		$inputTaxDay ??= static fn (Expense $e): ?string => $e->taxDate();
 		$since = null;
 		foreach ($this->log->findByEntity($companyId, 'company', $companyId) as $entry) {
 			$p = $entry->getAction() === 'accounting_export' ? json_decode((string)$entry->getPayload(), true) : null;
@@ -68,7 +71,7 @@ class LateRecordMapper {
 				$qb->expr()->gte($column, $qb->createNamedParameter($from)), $qb->expr()->lte($column, $qb->createNamedParameter($until)),
 			);
 			$qb->andWhere(match ($kind) {
-				'reversal' => $qb->expr()->orX($within('paid_on'), $within('receipt_date')),
+				'expense', 'expense_payment', 'reversal' => $qb->expr()->orX($within('paid_on'), $within('receipt_date')),
 				'payment' => $qb->expr()->lte($date, $qb->createNamedParameter($until)),
 				default => $within($date),
 			});
@@ -83,8 +86,26 @@ class LateRecordMapper {
 			$result = $qb->executeQuery();
 			while ($row = $result->fetch()) {
 				$day = substr((string)$row[$date], 0, 10);
+				if ($kind === 'expense' || $kind === 'expense_payment') {
+					$expense = Expense::fromRow($row);
+					$taxDate = $inputTaxDay($expense);
+					$counts = $taxDate !== null && $taxDate >= $from && $taxDate <= $until;
+					$byItsPayment = $counts && self::dayUnpaid($expense, $inputTaxDay) !== $taxDate;
+					if ($kind === 'expense') {
+						if (!$counts) {
+							continue;
+						}
+						$day = $taxDate;
+					} elseif ($counts && (int)$row['booked_at'] > $since) {
+						continue; // the expense itself is on the list
+					} elseif ($byItsPayment) {
+						$day = $taxDate;
+					} elseif (!$byPayment || !$expense->movedMoney() || $day < $from || $day > $until) {
+						continue;
+					}
+				}
 				if ($kind === 'reversal') {
-					$taxDate = Expense::fromRow($row)->taxDate();
+					$taxDate = (string)$inputTaxDay(Expense::fromRow($row));
 					if ($taxDate < $from || $taxDate > $until) {
 						if (!$byPayment || $day < $from || $day > $until) {
 							continue;
@@ -108,6 +129,9 @@ class LateRecordMapper {
 			}
 			$result->closeCursor();
 		}
+		if (in_array('expense_payment', $kinds, true)) {
+			array_push($records, ...$this->deletedExpensePayments($companyId, $from, $until, $since, $byPayment, $inputTaxDay));
+		}
 		if (in_array('payment', $kinds, true)) {
 			foreach ($this->deletedPayments($companyId, $until, $since, $allPayments, $whenRefunded !== null) as $deleted) {
 				if (!$deleted['certain'] || $deleted['record']['date'] < $from) {
@@ -120,6 +144,45 @@ class LateRecordMapper {
 		}
 		usort($records, static fn (array $a, array $b): int => [$a['date'], $a['number']] <=> [$b['date'], $b['number']]);
 		return ['since' => $since, 'records' => $records];
+	}
+
+	/**
+	 * Payments of expenses in the period that were exported and taken back afterwards.
+	 *
+	 * @param callable(Expense): ?string $inputTaxDay see find()
+	 * @return list<array{kind: string, number: string, date: string, amount: int}>
+	 */
+	private function deletedExpensePayments(int $companyId, string $from, string $until, int $since, bool $byPayment, callable $inputTaxDay): array {
+		$records = [];
+		foreach ($this->log->findByAction($companyId, 'unpay', $since) as $entry) {
+			$deleted = json_decode((string)$entry->getPayload(), true);
+			if ($deleted['paid_on'] < $from || $deleted['paid_on'] > $until || $deleted['paid_at'] > $since) {
+				continue;
+			}
+			if (!$byPayment) {
+				// Only where the input tax waits for the payment
+				$qb = $this->db->getQueryBuilder();
+				$result = $qb->select('*')->from('faktura_expenses')
+					->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+					->andWhere($qb->expr()->eq('id', $qb->createNamedParameter((int)$entry->getEntityId(), IQueryBuilder::PARAM_INT)))
+					->executeQuery();
+				$row = $result->fetch();
+				$result->closeCursor();
+				$expense = $row === false ? null : Expense::fromRow($row);
+				if ($expense === null || self::dayUnpaid($expense, $inputTaxDay) !== null) {
+					continue;
+				}
+			}
+			$records[] = ['kind' => 'expense_payment_deleted', 'number' => $deleted['number'], 'date' => $deleted['paid_on'], 'amount' => -(int)$deleted['amount']];
+		}
+		return $records;
+	}
+
+	/** @param callable(Expense): ?string $inputTaxDay see find() */
+	private static function dayUnpaid(Expense $expense, callable $inputTaxDay): ?string {
+		$unpaid = clone $expense;
+		$unpaid->setPaidOn(null);
+		return $inputTaxDay($unpaid);
 	}
 
 	/** @return list<array{certain: bool, record: array{kind: string, number: string, date: string, amount: int}, payment: array{id: int, document_id: int, amount: int, date: string, discount: bool}}> certain: false if it has to be calculated whether it changes the VAT; payments until the end of the period that were exported and deleted afterwards */

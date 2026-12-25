@@ -116,6 +116,25 @@
 						{{ failed.includes('overdue') ? t('faktura', 'Could not be loaded.') : t('faktura', 'Nothing overdue.') }}
 					</p>
 				</section>
+				<section v-if="unpaid.length || failed.includes('unpaid')">
+					<h3>{{ t('faktura', 'Still to pay') }}</h3>
+					<template v-if="unpaid.length">
+						<ul class="list">
+							<li v-for="e in unpaid.slice(0, 5)" :key="e.id">
+								<a :href="'#/expenses/' + e.id" @click.prevent="$emit('go', 'expenses', e.id)">{{ e.supplierName }}</a>
+								<span>{{ e.receiptNumber || e.number }}</span>
+								<span class="list__amount">{{ money(e.grossTotal, e.currency) }}</span>
+								<span v-if="e.dueOn" class="list__meta" :class="{ 'list__meta--alert': e.dueOn < today }">{{ t('faktura', 'due on {date}', { date: formatDate(e.dueOn) }) }}</span>
+							</li>
+						</ul>
+						<p class="muted">
+							{{ n('faktura', '%n supplier invoice, {amount}', '%n supplier invoices, together {amount}', unpaid.length, { amount: money(unpaid.reduce((s, e) => s + e.grossTotal, 0)) }) }}
+						</p>
+					</template>
+					<p v-else class="muted">
+						{{ t('faktura', 'Could not be loaded.') }}
+					</p>
+				</section>
 				<section>
 					<h3>{{ t('faktura', 'Drafts') }}</h3>
 					<ul v-if="drafts.length" class="list">
@@ -186,6 +205,8 @@ const invoices = ref([])
 const quotes = ref([])
 const overdue = ref([])
 const bankOpen = ref(0)
+/** booked supplier invoices that are not paid yet, the first due first */
+const unpaid = ref([])
 /** turnover against the small business limits, null for other companies */
 const smallBusiness = ref(null)
 /** parts that could not be loaded, keys of PARTS */
@@ -193,6 +214,7 @@ const failed = ref([])
 const PARTS = {
 	quotes: t('faktura', 'Quotes'),
 	overdue: t('faktura', 'Past due'),
+	unpaid: t('faktura', 'Still to pay'),
 	bank: t('faktura', 'Bank transactions to assign'),
 	cash: t('faktura', 'Cash sales'),
 	limit: t('faktura', 'Small business limit'),
@@ -313,7 +335,7 @@ async function loadReport() {
 onMounted(async () => {
 	loadReport()
 	try {
-		const [inv, quo, due, bank, cash, limit] = await Promise.allSettled([
+		const [inv, quo, due, bank, cash, limit, pay] = await Promise.allSettled([
 			api.documents.list(props.companyId, 'invoice,credit_note'),
 			api.documents.list(props.companyId, 'quote,order_confirmation,delivery_note'),
 			api.dunning.overdue(props.companyId),
@@ -321,16 +343,18 @@ onMounted(async () => {
 			// The chart may reach back into last year
 			api.cashBook.income(props.companyId, (Number(today.slice(0, 4)) - 1) + '-01-01'),
 			api.companies.smallBusiness(props.companyId),
+			api.expenses.unpaid(props.companyId),
 		])
 		if (inv.status === 'rejected') {
 			throw inv.reason
 		}
 		invoices.value = inv.value
-		failed.value = Object.entries({ quotes: quo, overdue: due, bank, cash, limit }).filter(([, result]) => result.status === 'rejected').map(([key]) => key)
+		failed.value = Object.entries({ quotes: quo, overdue: due, bank, cash, limit, unpaid: pay }).filter(([, result]) => result.status === 'rejected').map(([key]) => key)
 		quotes.value = quo.status === 'fulfilled' ? quo.value : []
 		cashIncome.value = cash.status === 'fulfilled' ? cash.value : {}
 		overdue.value = due.status === 'fulfilled' ? due.value : []
 		smallBusiness.value = limit.status === 'fulfilled' ? limit.value.status : null
+		unpaid.value = pay.status === 'fulfilled' ? pay.value : []
 		bankOpen.value = bank.status === 'fulfilled' ? bank.value.length : 0
 	} catch (e) {
 		error.value = errorText(e)

@@ -21,7 +21,14 @@
 				</NcButton>
 			</template>
 			<NcButton
-				v-else-if="canEdit && reversibleFrom"
+				v-if="canEdit && payable"
+				variant="primary"
+				:disabled="busy"
+				@click="paying = true">
+				{{ t('faktura', 'Record payment') }}
+			</NcButton>
+			<NcButton
+				v-if="readonly && canEdit && reversibleFrom && !expense?.discountOfId"
 				:disabled="busy"
 				@click="reverse">
 				{{ t('faktura', 'Reverse') }}
@@ -29,6 +36,9 @@
 			<NcActions v-if="(!readonly || canEdit) && !isNew && !loading && !missing" forceMenu>
 				<NcActionButton v-if="canEdit && !expense?.fixedCostId && !expense?.reversesId" :disabled="busy" @click="toFixedCost">
 					{{ t('faktura', 'Set up as fixed cost') }}
+				</NcActionButton>
+				<NcActionButton v-if="canEdit && unpayable" :disabled="busy" @click="unpay">
+					{{ t('faktura', 'Take back the payment') }}
 				</NcActionButton>
 				<NcActionButton v-if="!readonly" :disabled="busy" @click="remove">
 					{{ t('faktura', 'Delete draft') }}
@@ -73,9 +83,24 @@
 					{{ t('faktura', 'This expense has been reversed.') }}
 					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', reversedBy.id)">{{ t('faktura', 'Open reversal {number}', { number: reversedBy.number }) }}</a>
 				</template>
+				<template v-else-if="expense.discountOfId">
+					{{ t('faktura', 'This is the cash discount of another expense. To correct it, take back the payment of that expense.') }}
+					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', expense.discountOfId)">{{ t('faktura', 'Open the expense') }}</a>
+				</template>
+				<template v-else-if="payable">
+					{{ expense.dueOn
+						? t('faktura', 'Booked, but not paid yet. Due on {date}.', { date: formatDate(expense.dueOn) })
+						: t('faktura', 'Booked, but not paid yet.') }}
+					{{ t('faktura', 'It counts in the cash-basis summary once the payment is recorded.') }}
+				</template>
 				<template v-else>
 					{{ t('faktura', 'Booked expenses cannot be changed. Reverse the expense and enter it again to correct it.') }}
 				</template>
+			</NcNoteCard>
+
+			<NcNoteCard v-if="discount" type="info">
+				{{ t('faktura', 'Paid less {amount} cash discount.', { amount: formatMoney(discount.amount, currency) }) }}
+				<a href="#" class="expense-editor__link" @click.prevent="$emit('open', discount.id)">{{ t('faktura', 'Open the cash discount {number}', { number: discount.number }) }}</a>
 			</NcNoteCard>
 
 			<section v-if="turnOfYear" class="sidecard expense-editor__turn">
@@ -164,12 +189,19 @@
 							type="date"
 							:label="t('faktura', 'Paid on')"
 							:error="!!errors.paidOn"
-							:helperText="t('faktura', 'Decides the year of the cash-basis accounts')" />
+							:helperText="form.paidOn ? t('faktura', 'Decides the year of the cash-basis accounts') : t('faktura', 'Leave empty if it is not paid yet')" />
+						<NcTextField
+							v-if="!form.paidOn || form.dueOn"
+							v-model="form.dueOn"
+							type="date"
+							:label="t('faktura', 'To be paid by')"
+							:error="!!errors.dueOn" />
 						<NcSelect
+							v-if="form.paidOn"
 							v-model="form.paymentMethod"
 							class="expense__wide"
 							:inputLabel="t('faktura', 'Payment method')"
-							:options="paymentMethodOptions()"
+							:options="methodOptions"
 							:reduce="(o) => o.value"
 							:disabled="readonly" />
 					</fieldset>
@@ -309,6 +341,7 @@
 						:key="note"
 						type="warning"
 						:text="note" />
+					<NcNoteCard v-if="!form.paidOn" type="info" :text="t('faktura', 'There is no payment date, so the expense is booked as not paid yet. The payment is recorded later, here or in the bank view.')" />
 					<ul class="fk-dialog__facts">
 						<li>{{ t('faktura', 'The expense gets the next receipt number.') }}</li>
 						<li>{{ t('faktura', 'The receipt file is copied to the archive.') }}</li>
@@ -339,6 +372,13 @@
 						:text="confirm.message" />
 				</template>
 			</ConfirmDialog>
+			<PayDialog
+				v-if="paying"
+				:companyId="companyId"
+				:expense="expense"
+				:currency="currency"
+				@close="paying = false"
+				@saved="onPaid" />
 			<TripDialog
 				v-if="trip"
 				:companyId="companyId"
@@ -377,13 +417,14 @@ import CategorySelect from '../components/CategorySelect.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EditorBar from '../components/EditorBar.vue'
 import VehicleSelect from '../components/VehicleSelect.vue'
+import PayDialog from './PayDialog.vue'
 import TripDialog from './TripDialog.vue'
 import YearChoice from './YearChoice.vue'
 import { answerLost, api, draftSaver, errorText, hasFieldErrors } from '../api.js'
 import { periodWarning } from '../cashbook/cashBook.js'
 import { confirmAction } from '../confirm.js'
 import { expenseDateNotes, formatDate, localToday } from '../documents.js'
-import { formatMoney, paymentMethodOptions } from '../dunning.js'
+import { formatMoney, paymentMethodLabel, paymentMethodOptions } from '../dunning.js'
 import { amountErrors, applyScan, e6ToDecimal, emptyExpenseLine, expenseStatusLabel, isForeignRate, missingExpenseText, noInputTaxLaw, noInputTaxText, scanText, setCategory, splitLine, turnOfYearText, usualVatRate } from '../expenses.js'
 import { fixedCostFromExpense, setPrefill } from '../fixedCosts.js'
 import { formatDecimal, inputDecimal } from '../format.js'
@@ -464,6 +505,7 @@ function blankForm() {
 		receiptNumber: '',
 		receiptDate: '',
 		paidOn: '',
+		dueOn: '',
 		paymentMethod: 'transfer',
 		note: '',
 		amountsAreGross: true,
@@ -487,11 +529,24 @@ const reversedBy = ref(null)
 const reversibleFrom = ref(null)
 /** years to choose from for a payment around the turn of the year, null if there is no choice */
 const turnOfYear = ref(null)
+/** booked and not paid yet */
+const payable = ref(false)
+/** whether the payment was added later and can be taken back */
+const unpayable = ref(false)
+/** cash discount taken with the payment: { id, number, amount } */
+const discount = ref(null)
+const paying = ref(false)
+/** The methods to choose from, and the one of a cash discount or an unpaid expense that was reversed */
+const methodOptions = computed(() => {
+	const { paymentMethod } = form.value
+	const options = paymentMethodOptions()
+	return !paymentMethod || options.some((o) => o.value === paymentMethod) ? options : [...options, { value: paymentMethod, label: paymentMethodLabel(paymentMethod) }]
+})
 const status = computed(() => {
 	if (!expense.value) {
 		return ''
 	}
-	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : expenseStatusLabel(expense.value.status))
+	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : (payable.value ? t('faktura', 'Unpaid') : expenseStatusLabel(expense.value.status)))
 })
 const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10), taxDate: expense.value?.receiptDate?.slice(0, 10) }, confirm.value?.date ?? ''))
 
@@ -566,6 +621,9 @@ function fill(data) {
 	reversibleFrom.value = data.reversibleFrom ?? null
 	cashBookStart.value = data.cashBookStart ?? null
 	turnOfYear.value = data.turnOfYear ?? null
+	payable.value = !!data.payable
+	unpayable.value = !!data.unpayable
+	discount.value = data.discount ?? null
 	revision = data.revision
 	conflict.value = ''
 	const e = data.expense
@@ -576,6 +634,7 @@ function fill(data) {
 		receiptNumber: e.receiptNumber ?? '',
 		receiptDate: e.receiptDate ?? '',
 		paidOn: e.paidOn ?? '',
+		dueOn: e.dueOn ?? '',
 		paymentMethod: e.paymentMethod ?? 'transfer',
 		note: e.note ?? '',
 		amountsAreGross: true,
@@ -619,6 +678,7 @@ function payload() {
 		receiptNumber: f.receiptNumber || null,
 		receiptDate: f.receiptDate || null,
 		paidOn: f.paidOn || null,
+		dueOn: f.dueOn || null,
 		paymentMethod: f.paymentMethod || null,
 		note: f.note || null,
 		amountsAreGross: f.amountsAreGross,
@@ -723,7 +783,7 @@ async function doBook() {
 	confirm.value = null
 	busy.value = true
 	try {
-		fill(await api.expenses.book(props.companyId, expense.value.id, revision))
+		fill(await api.expenses.book(props.companyId, expense.value.id, revision, !form.value.paidOn))
 		showSuccess(cashEntry.value
 			? t('faktura', 'Expense booked and entered in the cash book as {number}', { number: cashEntry.value.number })
 			: t('faktura', 'Expense booked'))
@@ -732,6 +792,34 @@ async function doBook() {
 			return
 		}
 		message.value = { type: 'error', text: e.missing?.length ? missingExpenseText(e.missing) : errorText(e) }
+	} finally {
+		busy.value = false
+	}
+}
+
+/** @param {object} data the paid expense */
+function onPaid(data) {
+	paying.value = false
+	fill(data)
+	showSuccess(t('faktura', 'Payment recorded'))
+}
+
+async function unpay() {
+	if (!await confirmAction({
+		title: t('faktura', 'Take back the payment?'),
+		lines: [
+			t('faktura', 'The expense is unpaid again and does not count in the cash-basis summary until a payment is recorded.'),
+			...(discount.value ? [t('faktura', 'The cash discount is reversed.')] : []),
+		],
+		action: t('faktura', 'Take back the payment'),
+	})) {
+		return
+	}
+	busy.value = true
+	try {
+		fill(await api.expenses.unpay(props.companyId, expense.value.id))
+	} catch (e) {
+		showError(errorText(e))
 	} finally {
 		busy.value = false
 	}

@@ -44,6 +44,16 @@
 				{{ t('faktura', 'VAT that you owe yourself as the customer is not included: services from abroad and other reverse charge purchases, and goods bought in other EU countries. Please add them to the return yourself.') }}
 			</NcNoteCard>
 			<DraftNote :drafts="report.drafts" :currency="report.currency" />
+			<NcNoteCard v-if="report.unpaidExpenses?.length" type="info">
+				<p>
+					{{ t('faktura', 'The input tax of these expenses is not included, because they were not paid by the end of the period. With taxation on payments received (Ist-Besteuerung) it only counts once the invoice is paid (§ 12 Abs. 1 Z 1 lit. a UStG).') }}
+				</p>
+				<ul>
+					<li v-for="e in report.unpaidExpenses" :key="e.id">
+						<a :href="'#/expenses/' + e.id" class="vat-return__link">{{ e.number }}</a> · {{ e.supplierName }} · {{ t('faktura', '{amount} input tax', { amount: money(e.tax) }) }} · {{ e.paidOn ? t('faktura', 'paid on {date}', { date: formatDate(e.paidOn) }) : t('faktura', 'Unpaid') }}
+					</li>
+				</ul>
+			</NcNoteCard>
 			<NcNoteCard v-if="report.pendingRefunds?.length" type="info">
 				<p>
 					{{ t('faktura', 'These credit notes are not included yet, or only in part, because the customer had already paid the invoice. In Germany they lower turnover and VAT in the month in which the money is paid back. Please record the refund as a payment on the credit note, also if it is set off against another invoice:') }}
@@ -74,12 +84,24 @@
 					</li>
 				</ul>
 			</NcNoteCard>
+			<NcNoteCard v-if="report.openExpenses?.length" type="info">
+				<p>
+					{{ t('faktura', 'Since the change to VAT on invoices issued, the input tax of these expenses counts here, although they were not paid yet (UStR 2000 Rz 2481). Their later payments do not count again.') }}
+				</p>
+				<ul>
+					<li v-for="e in report.openExpenses" :key="e.id">
+						<a :href="'#/expenses/' + e.id" class="vat-return__link">{{ e.number }}</a> · {{ e.supplierName }} · {{ t('faktura', '{amount} input tax', { amount: money(e.tax) }) }}
+					</li>
+				</ul>
+			</NcNoteCard>
 			<ChangedFigures :changed="report.changed" />
 			<LateRecords :late="report.late" :currency="report.currency" />
 			<p class="muted">
-				{{ report.cashBasis
-					? t('faktura', 'VAT on payments received (cash basis) and cash sales from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) })
-					: t('faktura', 'VAT on invoices issued and cash sales from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) }) }}
+				{{ report.inputTaxWhenPaid
+					? t('faktura', 'VAT on payments received (cash basis) and cash sales from {from} to {to}; input tax of paid expenses, by receipt or payment date, whichever is later.', { from: formatDate(report.from), to: formatDate(report.to) })
+					: report.cashBasis
+						? t('faktura', 'VAT on payments received (cash basis) and cash sales from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) })
+						: t('faktura', 'VAT on invoices issued and cash sales from {from} to {to}; input tax by receipt date.', { from: formatDate(report.from), to: formatDate(report.to) }) }}
 			</p>
 			<div class="vat-return__scroll">
 				<table v-stack-table class="vat-return__table">
@@ -336,6 +358,10 @@ onMounted(load)
 </script>
 
 <style scoped>
+.vat-return__link {
+	text-decoration: underline;
+}
+
 .vat-return {
 	box-sizing: border-box;
 	padding: 16px 24px 48px 56px;

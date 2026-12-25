@@ -38,6 +38,7 @@ export function accountGroups(accounts, categories) {
 function baseLabel(key) {
 	return {
 		debtors: t('faktura', 'Debtors (collective account)'),
+		creditors: t('faktura', 'Creditors (collective account, for expenses booked before they are paid)'),
 		bank: t('faktura', 'Bank'),
 		cash: t('faktura', 'Cash'),
 		private: t('faktura', 'Private withdrawals'),
