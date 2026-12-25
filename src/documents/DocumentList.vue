@@ -131,6 +131,7 @@
 							</td>
 							<td>
 								<span class="badge" :class="'badge--' + row.listStatus.key">{{ row.listStatus.label.split(' · ')[0] }}</span>
+								<span v-if="row.listStatus.key === 'overpaid'" class="document-list__detail">{{ money(row.overpaid, row.currency) }}</span>
 								<span v-if="row.listStatus.label.includes(' · ')" class="document-list__detail">{{ row.listStatus.label.split(' · ')[1] }}</span>
 							</td>
 							<td class="document-list__actions" @click.stop>
@@ -230,8 +231,8 @@ const search = ref('')
 const filter = ref('all')
 const year = ref(null)
 const today = ref(localToday())
-/** What is still to be paid does not end with the year: these filters ignore it */
-const ALL_YEARS = ['open', 'overdue']
+/** What is still to be paid, or paid back, does not end with the year: these filters ignore it */
+const ALL_YEARS = ['open', 'overdue', 'overpaid']
 
 /** Rows with their display status, newest first as delivered by the API */
 const decorated = computed(() => rows.value.map((row) => ({ ...row, listStatus: listStatus(row, today.value) })))
@@ -257,11 +258,14 @@ function rowsFor(key) {
 	return (ALL_YEARS.includes(key) ? decorated.value : inYear.value).filter((row) => matches(row, key))
 }
 
+/** Rare, so the filter only shows up when there is something behind it */
+const overpaidChip = computed(() => filter.value === 'overpaid' || rowsFor('overpaid').length > 0)
+
 const chipDefs = computed(() => props.kind === 'quotes'
 	? [['all', t('faktura', 'All')], ['draft', statusLabel('draft')], ['sent', statusLabel('sent')], ['accepted', statusLabel('accepted')], ['rejected', statusLabel('rejected')]]
 	: props.kind === 'orders'
 		? [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['sent', statusLabel('sent')]]
-		: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')]])
+		: [['all', t('faktura', 'All')], ['draft', t('faktura', 'Drafts')], ['open', t('faktura', 'Open')], ['overdue', t('faktura', 'Past due')], ['paid', t('faktura', 'Paid')], ...(overpaidChip.value ? [['overpaid', t('faktura', 'Overpaid')]] : [])])
 
 /**
  * @param {object} row decorated row
@@ -273,6 +277,9 @@ function matches(row, key) {
 	}
 	if (key === 'open') {
 		return ['open', 'partial', 'overdue'].includes(row.listStatus.key)
+	}
+	if (key === 'paid') {
+		return ['paid', 'overpaid'].includes(row.listStatus.key)
 	}
 	if (key === 'sent') {
 		return ['sent', 'expired'].includes(row.listStatus.key)
@@ -522,6 +529,7 @@ onMounted(() => {
 }
 
 .document-list__scroll {
+	container: document-list / inline-size;
 	overflow-x: auto;
 }
 
@@ -543,6 +551,14 @@ onMounted(() => {
 	padding: 4px 8px;
 	border-bottom: 1px solid var(--color-border);
 	white-space: nowrap;
+}
+
+/* Small laptops: closer together, so the actions stay in view */
+@container document-list (max-width: 900px) {
+	.document-list__table th,
+	.document-list__table td {
+		padding-inline: 4px;
+	}
 }
 
 /* A long name wraps instead of pushing the amounts out of the view */
@@ -596,7 +612,8 @@ onMounted(() => {
 	color: var(--color-primary-element-light-text);
 }
 
-.badge--partial {
+.badge--partial,
+.badge--overpaid {
 	background-color: var(--color-warning);
 	color: var(--color-warning-text, black);
 }

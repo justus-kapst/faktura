@@ -82,6 +82,10 @@ describe('listStatus', () => {
 	it('shows paid invoices as paid, even when past due', () => {
 		expect(listStatus(invoice({ paymentStatus: 'paid' }), '2027-02-01').key).toBe('paid')
 	})
+	it('marks invoices with too much money', () => {
+		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 3000 }), '2027-02-01').key).toBe('overpaid')
+		expect(listStatus(invoice({ paymentStatus: 'paid', overpaid: 0 }), '2027-02-01').key).toBe('paid')
+	})
 	it('treats credit notes as issued documents without payment state', () => {
 		expect(listStatus(invoice({ type: 'credit_note' }), '2027-02-01').key).toBe('final')
 	})

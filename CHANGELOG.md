@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoices that were paid too much: the money paid back can be recorded on the invoice, also in cash with an entry in the cash book, and an outgoing transfer can be assigned to the invoice in the bank view. API and MCP: `refund` when recording a payment.
 - Invoices: reminder fees and default interest paid with an invoice are shown apart from what was paid too much. Faktura takes what its reminders asked for, and the amount can be changed. MCP: `set_paid_charges`.
 - VAT return: what was paid too much is listed with its VAT.
+- Invoices that were paid too much are marked in the list of invoices, with the amount and a filter of their own, and listed on the overview.
 - Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.
 - Expenses have a `revision` in the API, like documents. Sent back when saving, deleting or booking, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
 - MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked. So do `update_document_draft`, `update_expense`, `delete_draft` and `delete_expense`, so changes made by a person in the meantime are not overwritten or deleted.

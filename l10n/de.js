@@ -1017,6 +1017,11 @@ OC.L10N.register(
   "%n Rechnung",
   "%n Rechnungen"
  ],
+ "Overpaid": "Zu viel bezahlt",
+ "_%n more in the list of invoices_::_%n more in the list of invoices_": [
+  "%n weitere in der Rechnungsliste",
+  "%n weitere in der Rechnungsliste"
+ ],
  "{amount} this year": "{amount} im laufenden Jahr",
  "_+%n day_::_+%n days_": [
   "+%n Tag",

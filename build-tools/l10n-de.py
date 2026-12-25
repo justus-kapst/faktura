@@ -781,7 +781,7 @@ T = {
  "Invoiced in {month} (net)": "Fakturiert im {month} (netto)", "Invoiced per month (net)": "Fakturiert pro Monat (netto)",
  "No drafts.": "Keine Entwürfe.", "No open quotes.": "Keine offenen Angebote.", "Nothing overdue.": "Nichts überfällig.",
  "Overview": "Übersicht", "Quotes awaiting an answer": "Angebote ohne Antwort", "Recently issued": "Zuletzt ausgestellt",
- "_%n invoice_::_%n invoices_": ["%n Rechnung", "%n Rechnungen"], "{amount} this year": "{amount} im laufenden Jahr",
+ "_%n invoice_::_%n invoices_": ["%n Rechnung", "%n Rechnungen"], "Overpaid": "Zu viel bezahlt", "_%n more in the list of invoices_::_%n more in the list of invoices_": ["%n weitere in der Rechnungsliste", "%n weitere in der Rechnungsliste"], "{amount} this year": "{amount} im laufenden Jahr",
  # Editor facelift
  "_+%n day_::_+%n days_": ["+%n Tag", "+%n Tage"],
  "as date": "wie Datum",
