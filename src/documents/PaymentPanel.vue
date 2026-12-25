@@ -24,7 +24,7 @@
 				<tr v-for="p in state.payments" :key="p.id">
 					<td>{{ formatDate(p.paidOn) }}</td>
 					<td>
-						<template v-if="isRefund(p)">{{ t('faktura', 'Paid back') }} · </template>{{ paymentMethodLabel(p.method) }}
+						{{ (isRefund(p) ? t('faktura', 'Paid back') + ' · ' : '') + paymentMethodLabel(p.method) }}
 						<span v-if="accounts.length > 1 && accountName(p.bankAccountId)" class="payments__account">· {{ accountName(p.bankAccountId) }}</span>
 					</td>
 					<td>{{ referenceText(p) }}<span v-if="isReversed(p)" class="payments__account"> {{ t('faktura', 'Reversed') }}</span></td>
@@ -121,7 +121,11 @@
 			<NcButton type="submit" :disabled="busy">
 				{{ document.type === 'credit_note' || refunding ? t('faktura', 'Record refund') : t('faktura', 'Record payment') }}
 			</NcButton>
-			<NcButton v-if="refunding" variant="tertiary" :disabled="busy" @click="refunding = false">
+			<NcButton
+				v-if="refunding"
+				variant="tertiary"
+				:disabled="busy"
+				@click="refunding = false">
 				{{ t('faktura', 'Cancel') }}
 			</NcButton>
 		</form>
@@ -530,6 +534,7 @@ onMounted(load)
 }
 
 .payments {
+	container: payments / inline-size;
 	margin: 16px 0;
 	padding: 12px 16px;
 	border: 1px solid var(--color-border);
@@ -584,8 +589,8 @@ onMounted(load)
 	width: 44px;
 }
 
-/* Phones: a payment wraps onto two lines instead of widening the page */
-@media (max-width: 700px) {
+/* Phones, and beside the document: a payment wraps onto two lines instead of widening the page */
+@container payments (max-width: 480px) {
 	.payments__table tr {
 		display: flex;
 		flex-wrap: wrap;
