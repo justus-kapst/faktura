@@ -69,6 +69,16 @@ class PaymentController extends Controller {
 		}, Http::STATUS_CREATED);
 	}
 
+	/** Settles another open invoice of the customer with what was paid too much on this one. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'POST', url: '/api/companies/{companyId}/documents/{id}/set-off')]
+	public function setOff(int $companyId, int $id): Response {
+		return $this->handle(function () use ($companyId, $id): array {
+			$this->payments->offset($this->userId(), $companyId, $id, $this->request->getParams());
+			return $this->state($companyId, $id);
+		}, Http::STATUS_CREATED);
+	}
+
 	/** How much of what was paid beyond the invoice are reminder fees and interest; without an amount: what the reminders asked for. */
 	#[NoAdminRequired]
 	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/documents/{id}/paid-charges')]
@@ -79,7 +89,7 @@ class PaymentController extends Controller {
 		});
 	}
 
-	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, overpaid: array{surplus: int, charges: int}, chargesChosen: bool, discountAmount: int, discountUntil: ?string} */
+	/** @return array{payments: list<mixed>, cashBookIds: list<int>, cashBookStart: ?string, paidTotal: int, paymentStatus: string, openAmount: int, overpaid: array{surplus: int, charges: int}, chargesChosen: bool, offsetTargets: list<array{id: int, number: string, issueDate: ?string, openAmount: int}>, discountAmount: int, discountUntil: ?string} */
 	private function state(int $companyId, int $id): array {
 		$document = $this->documents->get($this->userId(), $companyId, $id)['document'];
 		return [
@@ -92,6 +102,7 @@ class PaymentController extends Controller {
 			'openAmount' => PaymentService::openAmount($document),
 			'overpaid' => $this->payments->overpaid($document),
 			'chargesChosen' => $document->getPaidCharges() !== null,
+			'offsetTargets' => $this->payments->offsetTargets($document),
 			'discountAmount' => CashDiscount::amount($document),
 			'discountUntil' => CashDiscount::until($document),
 		];

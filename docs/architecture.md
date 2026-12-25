@@ -221,6 +221,12 @@ scoped libraries and validating it with Mustang.
   both (`surplusRows()` where the VAT goes by the invoice, `rows()` where it
   goes by the payment). `documents.overpaid` stores the surplus for lists and
   the bank matching. A refund is a negative payment on the invoice.
+- Set-off (`PaymentService::offset()`): a surplus settles another open invoice
+  of the same customer with two payments of the method `offset` on the same day,
+  negative on the overpaid invoice and positive on the other one, linked by
+  `offset_of`. All reports treat them as money paid back and paid again, so they
+  cancel out except for different VAT rates. The day is that of the declaration
+  to the customer (DE UStAE 13.6). Deleting one deletes both.
 - Credit notes for paid invoices, where the VAT goes by the invoice: in Germany
   they lower turnover and VAT when the money is paid back
   (`CountryModule::correctsVatWhenRefunded()`, `PaidTaxes::correctionRows()`),

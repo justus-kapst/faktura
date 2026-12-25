@@ -54,8 +54,21 @@ class PaymentTools implements ToolProvider {
 					$this->payments->setCharges($u, $companyId, $a->int('id'), $a->input()['amount'] ?? null);
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}, idempotent: true),
+			new Tool('set_off_overpayment', 'payments', 'Set off overpayment',
+				'Settles another open invoice of the same customer with what was paid too much on an invoice (overpaidAmount). No money moves: Faktura records a payment with the method "offset" on both invoices. Deleting one of them deletes the other as well. Ask the user first.',
+				Schema::company([
+					'id' => Schema::int('ID of the overpaid invoice'),
+					'targetId' => Schema::int('ID of the open invoice of the same customer (see list_open_items)'),
+					'paidOn' => Schema::date('Day of the set-off'),
+					'amount' => Schema::decimal('Amount in the document currency. Leave out to set off as much as possible.'),
+				], ['id', 'targetId', 'paidOn']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->payments->offset($u, $companyId, $a->int('id'), $a->input());
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}),
 			new Tool('delete_payment', 'payments', 'Delete payment',
-				'Deletes a recorded payment. Cash payments that are in the cash book cannot be deleted; use reverse_payment.',
+				'Deletes a recorded payment. A set-off is deleted on both invoices. Cash payments that are in the cash book cannot be deleted; use reverse_payment.',
 				Schema::company($document + ['paymentId' => Schema::int('ID of the payment (see list_payments)')], ['id', 'paymentId']),
 				function (Args $a, string $u): array {
 					$companyId = $a->companyId();

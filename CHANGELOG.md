@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - VAT return, cash-basis summary and accounting export: a note names the invoices for which this update changed the figures of a past period, so they can be compared with what was filed. The API and MCP return them as `changed`.
 - Invoices that were paid too much: the money paid back can be recorded on the invoice, also in cash with an entry in the cash book, and an outgoing transfer can be assigned to the invoice in the bank view. API and MCP: `refund` when recording a payment.
 - Invoices: reminder fees and default interest paid with an invoice are shown apart from what was paid too much. Faktura takes what its reminders asked for, and the amount can be changed. MCP: `set_paid_charges`.
+- Invoices that were paid too much: the surplus can be set off against another open invoice of the same customer with one click. Turnover, VAT, the cash-basis summary and the accounting export follow, and deleting the set-off undoes it on both invoices. MCP: `set_off_overpayment`.
 - VAT return: what was paid too much is listed with its VAT.
 - Invoices that were paid too much are marked in the list of invoices, with the amount and a filter of their own, and listed on the overview.
 - Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.

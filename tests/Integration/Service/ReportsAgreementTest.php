@@ -754,6 +754,79 @@ final class ReportsAgreementTest extends TestCase {
 		}
 	}
 
+	/** @return iterable<string, array{string, bool, bool}> country, VAT when paid, small business */
+	public static function setOffs(): iterable {
+		foreach (['DE', 'AT'] as $country) {
+			yield "$country by invoice" => [$country, false, false];
+			yield "$country by payment" => [$country, true, false];
+			yield "$country small business" => [$country, false, true];
+		}
+	}
+
+	/** What was paid too much settles another invoice: no money moves, and nothing counts twice or not at all. */
+	#[DataProvider('setOffs')]
+	public function testSurplusSetOffAgainstAnotherInvoice(string $country, bool $cashBasis, bool $small): void {
+		$this->change(static function ($c) use ($country, $cashBasis, $small): void {
+			$c->setCountryCode($country);
+			$c->setVatCashBasis($cashBasis);
+			$c->setSmallBusiness($small);
+		});
+		$year = (int)date('Y') - 1;
+		$vat = $small ? 0 : ($country === 'DE' ? 19 : 20);
+		$gross = 1000 + 10 * $vat;
+		$payments = Server::get(PaymentService::class);
+		$mapper = Server::get(DocumentMapper::class);
+		$line = [['1000', $small ? 'exempt' : 'standard']];
+		$customer = $this->customer($country);
+		$paid = $this->document($customer, $line, ['type' => 'invoice', 'issueDate' => "$year-01-05"]);
+		$open = $this->document($customer, $line, ['type' => 'invoice', 'issueDate' => "$year-02-05"]);
+		$foreign = $this->document($this->customer($country), $line, ['type' => 'invoice', 'issueDate' => "$year-02-05"]);
+		$payments->add(self::USER, $this->companyId, $paid, ['amount' => (string)$gross, 'paidOn' => "$year-01-20"]);
+		$payments->add(self::USER, $this->companyId, $paid, ['amount' => (string)($gross / 2), 'paidOn' => "$year-02-20"]);
+		$document = fn (int $id) => $mapper->findInCompany($this->companyId, $id);
+		self::assertSame([$open], array_column($payments->offsetTargets($document($paid)), 'id'));
+
+		foreach ([['targetId' => $foreign], ['targetId' => $paid], ['amount' => (string)($gross / 2 + 1)], ['paidOn' => "$year-02-19"], ['targetId' => null]] as $wrong) {
+			try {
+				$payments->offset(self::USER, $this->companyId, $paid, $wrong + ['targetId' => $open, 'paidOn' => "$year-03-10"]);
+				self::fail(json_encode($wrong));
+			} catch (ValidationException) {
+				self::assertSame(0, $document($open)->getPaidTotal());
+			}
+		}
+		$payments->offset(self::USER, $this->companyId, $paid, ['targetId' => $open, 'paidOn' => "$year-03-10"]);
+		self::assertSame([0, 'paid'], [$document($paid)->getOverpaid(), $document($paid)->getPaymentStatus()]);
+		self::assertSame([$gross * 50, 'partial'], [$document($open)->getPaidTotal(), $document($open)->getPaymentStatus()]);
+		self::assertSame([], $payments->offsetTargets($document($paid)));
+
+		$payable = fn (string $period): int => Server::get(VatReturnService::class)->report(self::USER, $this->companyId, $year, $period)['payable'];
+		$income = fn (): int => Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year)['income']['gross'];
+		self::assertSame($gross * 150, $income());
+		if (!$small) {
+			// By invoice the three invoices count in January and February, and the surplus from February to March
+			self::assertSame($cashBasis ? [$vat * 1000, $vat * 500, 0] : [$vat * 1000, $vat * 2500, -$vat * 500], array_map($payable, ['01', '02', '03']));
+		}
+		$csv = Server::get(AccountingExportService::class)->export(self::USER, $this->companyId, $country === 'DE' ? 'datev' : 'rzl', $year, '03')['content'];
+		$rows = array_values(array_filter(explode("\r\n", $csv), static fn (string $l): bool => str_contains($l, 'Verrechnung ')));
+		self::assertCount($country === 'DE' ? 2 : 4, $rows, $csv);
+		if ($country === 'DE') {
+			$fields = array_map(static fn (string $l): array => str_getcsv($l, ';', '"', ''), $rows);
+			self::assertSame([$fields[0][0], $fields[0][6], $fields[0][7]], [$fields[1][0], $fields[1][6], $fields[1][7]]);
+			self::assertSame('1360', $fields[0][6]);
+			self::assertEqualsCanonicalizing(['S', 'H'], array_column($fields, 1));
+		}
+
+		// Undone from either side
+		$offsets = $payments->list(self::USER, $this->companyId, $open);
+		$payments->delete(self::USER, $this->companyId, (int)$offsets[0]->getId(), documentId: $open);
+		self::assertSame([$gross * 50, 0, 2], [$document($paid)->getOverpaid(), $document($open)->getPaidTotal(), count($payments->list(self::USER, $this->companyId, $paid))]);
+		$payments->offset(self::USER, $this->companyId, $paid, ['targetId' => $open, 'paidOn' => "$year-03-10", 'amount' => '10']);
+		self::assertSame([$gross * 50 - 1000, 1000], [$document($paid)->getOverpaid(), $document($open)->getPaidTotal()]);
+		$last = array_values(array_filter($payments->list(self::USER, $this->companyId, $paid), static fn ($p): bool => $p->getMethod() === 'offset'))[0];
+		$payments->delete(self::USER, $this->companyId, (int)$last->getId());
+		self::assertSame([$gross * 50, 0], [$document($paid)->getOverpaid(), $document($open)->getPaidTotal()]);
+	}
+
 	/** Reminder fees are damages without VAT, whatever else was paid too much. */
 	public function testReminderFeesPaidWithTheInvoice(): void {
 		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => date('Y-m-d', (int)strtotime('-60 days'))]);

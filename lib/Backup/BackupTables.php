@@ -92,7 +92,7 @@ final class BackupTables {
 		'faktura_document_lines' => ['document_id' => 'faktura_documents', 'article_id' => 'faktura_articles', 'deducts_document_id' => 'faktura_documents'],
 		'faktura_document_taxes' => ['document_id' => 'faktura_documents'],
 		'faktura_recurring' => ['template_id' => 'faktura_documents', 'last_document_id' => 'faktura_documents'],
-		'faktura_payments' => ['document_id' => 'faktura_documents', 'bank_account_id' => 'faktura_bank_accounts', 'reverses_id' => 'faktura_payments', 'discount_of' => 'faktura_payments'],
+		'faktura_payments' => ['document_id' => 'faktura_documents', 'bank_account_id' => 'faktura_bank_accounts', 'reverses_id' => 'faktura_payments', 'discount_of' => 'faktura_payments', 'offset_of' => 'faktura_payments'],
 		'faktura_dunnings' => ['document_id' => 'faktura_documents'],
 		'faktura_sepa_mandates' => ['customer_id' => 'faktura_customers'],
 		'faktura_sepa_runs' => ['bank_account_id' => 'faktura_bank_accounts'],

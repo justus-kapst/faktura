@@ -19,6 +19,7 @@ to the audit log with its SHA-256.
 | Finalized invoice | debtors (Soll) to the revenue account of each VAT line (rate or VAT case) |
 | Finalized credit note | the same, Haben on the debtor side |
 | Booked expense | expense account of the category to bank or cash; net plus deductible input tax, non-deductible tax stays in the expense; private share to the private account; purchases taken into the asset register to the fixed assets account; reversals with the opposite sign |
+| Surplus set off against another invoice | on both invoices debtors against the transit account, which ends at zero, so each open item is right |
 | Payment received | bank or cash to debtors (credit-note refunds the other way round); payments with a bank account (bank import, chosen on a manual payment, or the account a direct debit file collects to) use the G/L account of that bank account if one is set (Bank → Bank accounts) |
 | Cash income without an invoice (cash book) | cash to the revenue account, one booking per VAT rate; no debtor |
 | Other cash book entry made by hand, cash difference | cash to private deposits, private withdrawals, cash in transit (from/to the bank) or cash surplus/shortage; only with a [cash book](cash-book.md) |

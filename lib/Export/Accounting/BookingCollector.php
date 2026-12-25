@@ -293,8 +293,9 @@ class BookingCollector {
 				continue;
 			}
 			$bookings[] = new Booking(
-				kind: 'payment', date: $p['paid_on'], number: (string)$p['number'],
-				account: $p['method'] === 'cash' ? $accounts['cash'] : ($ledger[$p['bank_account_id'] ?? 0] ?? $accounts['bank']), contraAccount: $debtor($p['customer_id']),
+				kind: $p['method'] === Payment::OFFSET ? 'offset' : 'payment', date: $p['paid_on'], number: (string)$p['number'],
+				// Set off against another invoice: no money, both bookings cancel out on the transit account
+				account: $p['method'] === Payment::OFFSET ? $accounts['cash_transit'] : ($p['method'] === 'cash' ? $accounts['cash'] : ($ledger[$p['bank_account_id'] ?? 0] ?? $accounts['bank'])), contraAccount: $debtor($p['customer_id']),
 				// Return debits and reversed cash payments are negative: money out again
 				debit: ($p['type'] !== 'credit_note') === ($p['amount'] > 0), amount: abs($p['amount']), net: abs($p['amount']), tax: 0, rateE6: 0,
 				taxType: Booking::NO_TAX, vatCase: 'standard', text: (string)($p['customer']['name'] ?? ''),
@@ -371,6 +372,6 @@ class BookingCollector {
 
 	/** A cash discount comes before its payment: RZL only clears the invoice in this order. */
 	private static function order(string $kind): int {
-		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'discount' => 4, 'payment' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
+		return ['invoice' => 0, 'credit_note' => 1, 'expense' => 2, 'private' => 3, 'discount' => 4, 'payment' => 5, 'offset' => 5, 'expense_payment' => 6, 'cash' => 7][$kind] ?? 9;
 	}
 }

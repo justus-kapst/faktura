@@ -47,7 +47,7 @@ final class RzlWriter {
 			$first = $group[0];
 			if (in_array($first->kind, ['invoice', 'credit_note', 'discount'], true)) {
 				array_push($lines, ...$this->revenue($group));
-			} elseif (in_array($first->kind, ['payment', 'expense_payment'], true)) {
+			} elseif (in_array($first->kind, ['payment', 'offset', 'expense_payment'], true)) {
 				array_push($lines, ...$this->payment($first));
 			} elseif ($first->kind === 'cash') {
 				array_push($lines, ...$this->cash($first));
@@ -121,12 +121,12 @@ final class RzlWriter {
 			self::line(
 				account: $b->account, contra: $b->contraAccount, op: '0', date: $b->date, valuta: null,
 				debit: $b->debit ? $b->amount : 0, credit: $b->debit ? 0 : $b->amount, tax: 0, circle: 'BA', number: $b->number,
-				keys: $keys, type: '1', text: $b->text, text2: 'Zahlung ' . $b->number, vatId: null,
+				keys: $keys, type: '1', text: $b->text, text2: ($b->kind === 'offset' ? 'Verrechnung ' : 'Zahlung ') . $b->number, vatId: null,
 			),
 			self::line(
 				account: $b->contraAccount, contra: $b->account, op: $op, date: $b->date, valuta: null,
 				debit: $b->debit ? 0 : $b->amount, credit: $b->debit ? $b->amount : 0, tax: 0, circle: 'BA', number: $b->number,
-				keys: $keys, type: '1', text: $b->text, text2: 'Zahlung ' . $b->number, vatId: null,
+				keys: $keys, type: '1', text: $b->text, text2: ($b->kind === 'offset' ? 'Verrechnung ' : 'Zahlung ') . $b->number, vatId: null,
 			),
 		];
 	}
