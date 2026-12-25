@@ -7,12 +7,16 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Tests\Integration\Service;
 
+use OCA\Faktura\Db\ExpenseMapper;
+use OCA\Faktura\Exception\FinalizationException;
+use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\CashBasisService;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\PaymentService;
+use OCA\Faktura\Service\TurnOfYearService;
 use OCP\Files\IRootFolder;
 use OCP\IDBConnection;
 use OCP\IUserManager;
@@ -112,6 +116,106 @@ final class CashBasisServiceTest extends TestCase {
 		$this->assertSame(10000 - (9000 + 3500), $report['profit']);
 		$this->assertSame(70, $report['nonDeductible'][0]['percent']);
 		$this->assertSame(1500, $report['nonDeductible'][0]['amount']);
+	}
+
+	/** @param array<string, mixed> $input */
+	private function bookRent(string $receiptDate, string $paidOn, array $input = []): int {
+		$expenses = Server::get(ExpenseService::class);
+		$id = $expenses->create(self::USER, $this->companyId, $input + [
+			'supplierName' => 'Vermieter', 'receiptDate' => $receiptDate, 'paidOn' => $paidOn, 'paymentMethod' => 'transfer',
+			'lines' => [['category' => 'rent', 'amount' => '500', 'vatRate' => '0']],
+		])->getId();
+		$expenses->book(self::USER, $this->companyId, $id);
+		return $id;
+	}
+
+	/** @return array{rent: int, turn: array<string, mixed>} */
+	private function rent(int $year): array {
+		$report = Server::get(CashBasisService::class)->year(self::USER, $this->companyId, $year);
+		return ['rent' => array_column($report['expenses'], 'amount', 'category')['rent'] ?? 0, 'turn' => $report['turnOfYear']];
+	}
+
+	public function testRegularPaymentsAroundTheTurnOfTheYearAreAskedAbout(): void {
+		$this->setUpCompany('DE');
+		$this->bookRent('2025-10-01', '2025-10-05');
+		$this->bookRent('2025-11-01', '2025-11-05');
+		$id = $this->bookRent('2025-12-01', '2026-01-05');
+		// Not regular, and outside the window
+		$once = ['supplierName' => 'Baumarkt', 'lines' => [['category' => 'office', 'amount' => '50', 'vatRate' => '0']]];
+		$this->bookRent('2025-12-30', '2025-12-30', $once);
+		$this->bookRent('2026-01-11', '2026-01-11', []);
+		// Another category, but every month the same
+		foreach (['2025-10-31', '2025-11-30', '2025-12-31'] as $day) {
+			$hosting = $this->bookRent($day, $day, ['supplierName' => 'Hoster'] + $once);
+		}
+		$turnOfYear = Server::get(TurnOfYearService::class);
+
+		// Nothing changes by itself, both years ask
+		foreach ([2025, 2026] as $year) {
+			$turn = $this->rent($year)['turn'];
+			$this->assertSame([$hosting, $id], array_column($turn['expenses'], 'id'));
+			$this->assertSame([2, 10, false], [$turn['open'], $turn['days'], $turn['byDueDate']]);
+		}
+		$this->assertSame(100000, $this->rent(2025)['rent']);
+		$this->assertSame(100000, $this->rent(2026)['rent']);
+
+		$turnOfYear->choose(self::USER, $this->companyId, $id, 2025);
+		$this->assertSame(150000, $this->rent(2025)['rent']);
+		$this->assertSame(50000, $this->rent(2026)['rent']);
+		$this->assertSame(1, $this->rent(2025)['turn']['open']);
+		$this->assertStringContainsString('(zählt zu 2025)', Server::get(CashBasisService::class)->csv(self::USER, $this->companyId, 2025));
+
+		// The answer "year of the payment" is one too, and it can be taken back
+		$turnOfYear->choose(self::USER, $this->companyId, $id, 2026);
+		$this->assertSame([100000, 1], [$this->rent(2025)['rent'], $this->rent(2025)['turn']['open']]);
+		$turnOfYear->choose(self::USER, $this->companyId, $id, null);
+		$this->assertSame(2, $this->rent(2025)['turn']['open']);
+
+		$this->expectException(ValidationException::class);
+		$turnOfYear->choose(self::USER, $this->companyId, $id, 2024);
+	}
+
+	public function testReversalCountsInTheYearChosenForItsOriginal(): void {
+		$this->setUpCompany('AT');
+		$id = $this->bookRent('2025-12-01', '2026-01-15');
+		Server::get(TurnOfYearService::class)->choose(self::USER, $this->companyId, $id, 2025);
+		$this->assertSame(50000, $this->rent(2025)['rent']);
+		Server::get(ExpenseService::class)->reverse(self::USER, $this->companyId, $id, '2026-02-01');
+		$this->assertSame([0, 0], [$this->rent(2025)['rent'], $this->rent(2026)['rent']]);
+		$this->assertSame([], $this->rent(2025)['turn']['expenses']);
+
+		$this->expectException(FinalizationException::class);
+		Server::get(TurnOfYearService::class)->choose(self::USER, $this->companyId, $id, 2026);
+	}
+
+	public function testTheDueDayOfAFixedCostDecidesWhetherToAsk(): void {
+		$expenses = Server::get(ExpenseMapper::class);
+		// [country, due, paid, asked, suggested]
+		foreach ([
+			['AT', '2026-01-01', '2025-12-30', true, 2026],
+			['AT', '2026-01-05', '2026-01-05', false, null],
+			['AT', '2025-12-15', '2026-01-05', false, null],
+			['DE', '2026-01-05', '2026-01-05', true, null],
+			['DE', '2025-12-15', '2026-01-05', false, null],
+		] as [$country, $due, $paid, $asked, $suggested]) {
+			if (isset($this->companyId)) {
+				$this->tearDown();
+			}
+			$this->setUpCompany($country);
+			$expense = $expenses->findInCompany($this->companyId, $this->bookRent($paid, $paid));
+			$expense->setFixedCostDue($due);
+			$expenses->update($expense);
+			$found = $this->rent((int)substr($paid, 0, 4))['turn']['expenses'];
+			$this->assertSame($asked ? [$suggested] : [], array_column($found, 'suggestedYear'), $country . ' ' . $due . ' ' . $paid);
+		}
+	}
+
+	public function testYearCannotBeChosenAtOtherTimes(): void {
+		$this->setUpCompany('AT');
+		$id = $this->bookRent('2026-01-16', '2026-01-16');
+		$this->assertNull(Server::get(ExpenseService::class)->get(self::USER, $this->companyId, $id)['turnOfYear']);
+		$this->expectException(FinalizationException::class);
+		Server::get(TurnOfYearService::class)->choose(self::USER, $this->companyId, $id, 2025);
 	}
 
 	public function testOwnSocialInsuranceIsNoBusinessExpenseInGermany(): void {

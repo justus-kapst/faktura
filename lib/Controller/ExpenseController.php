@@ -11,6 +11,7 @@ use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Service\ExpenseImportService;
 use OCA\Faktura\Service\ExpenseService;
 use OCA\Faktura\Service\ReceiptScanService;
+use OCA\Faktura\Service\TurnOfYearService;
 use OCP\AppFramework\Controller;
 use OCP\AppFramework\Http;
 use OCP\AppFramework\Http\Attribute\FrontpageRoute;
@@ -37,6 +38,7 @@ class ExpenseController extends Controller {
 		private ExpenseService $expenses,
 		private ReceiptScanService $scans,
 		private ExpenseImportService $imports,
+		private TurnOfYearService $turnOfYear,
 		private IUserSession $session,
 	) {
 		parent::__construct(Application::APP_ID, $request);
@@ -139,6 +141,16 @@ class ExpenseController extends Controller {
 			$reversal = $this->expenses->reverse($this->userId(), $companyId, $id, $date ?: null, $reason ?: null);
 			return $this->expenses->get($this->userId(), $companyId, (int)$reversal->getId());
 		}, Http::STATUS_CREATED);
+	}
+
+	/** Year in which a payment around the turn of the year counts; without "year" the year of the payment again. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'PUT', url: '/api/companies/{companyId}/expenses/{id}/count-year')]
+	public function countYear(int $companyId, int $id, ?int $year = null): Response {
+		return $this->handle(function () use ($companyId, $id, $year): array {
+			$this->turnOfYear->choose($this->userId(), $companyId, $id, $year);
+			return $this->expenses->get($this->userId(), $companyId, $id);
+		});
 	}
 
 	#[NoAdminRequired]

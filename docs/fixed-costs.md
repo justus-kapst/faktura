@@ -97,10 +97,8 @@ prefilled; "Hide" removes a suggestion for good. In the expense editor,
   or the debit's booking day when the debit arrived before the receipt. A
   debit that comes a few days after the expense was booked does not change
   it any more (booked expenses are immutable). Around the turn of the year
-  this decides the year in the cash-basis accounts; for regularly recurring
-  expenses both countries attribute payments shortly before or after the
-  turn of the year to the year they belong to (AT § 19 Abs. 2 with Abs. 1 EStG: 15 days,
-  DE § 11 Abs. 2 EStG: "a short time", 10 days by case law), which Faktura does not apply on its own.
+  the cash-basis summary asks in which year it counts, see
+  [Payments around the turn of the year](phase2-expenses.md#payments-around-the-turn-of-the-year).
 - Input tax needs an invoice with the required details; Faktura books only
   with a receipt.
 

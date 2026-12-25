@@ -46,6 +46,7 @@ class CashBasisService {
 		private OpenDrafts $drafts,
 		private VatPaymentMapper $vatPayments,
 		private ChangedFigures $changed,
+		private TurnOfYearService $turnOfYear,
 	) {
 	}
 
@@ -61,6 +62,7 @@ class CashBasisService {
 	 *   allowances: ?array<string, mixed>,
 	 *   drafts: array{count: int, gross: int},
 	 *   changed: ?array{since: int, documents: list<array{invoice: string, creditNotes: list<string>}>},
+	 *   turnOfYear: array{days: int, byDueDate: bool, open: int, expenses: list<array<string, mixed>>},
 	 *   unregisteredAssets: list<array<string, mixed>>,
 	 *   assetWarnings: list<array{reason: string, asset: string}>,
 	 *   assetProceeds: list<array{name: string, kind: string, date: string, amount: int, counted: int}>,
@@ -145,6 +147,10 @@ class CashBasisService {
 			$withoutInputTax = ExpenseCalculator::withoutInputTax($expense, $lines, (bool)$company->getSmallBusiness());
 			$date = substr((string)$expense->getPaidOn(), 0, 10);
 			$reference = trim($expense->getNumber() . ' ' . $expense->getSupplierName());
+			if ((int)substr($date, 0, 4) !== $year) {
+				// Chosen by the user, see TurnOfYearService
+				$reference .= ' (zählt zu ' . $year . ')';
+			}
 			foreach ($lines as $line) {
 				$private = $line->getPrivatePercentE6();
 				$deductible = ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $private, $withoutInputTax);
@@ -263,6 +269,7 @@ class CashBasisService {
 			'allowances' => $this->allowances($company, $year, $profit),
 			'drafts' => $this->drafts->between($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-01-01', $year + 1), false),
 			'changed' => $this->changed->find($companyId, sprintf('%04d-01-01', $year), sprintf('%04d-12-31', $year), null),
+			'turnOfYear' => $this->turnOfYear->forYear($companyId, $year),
 			'unregisteredAssets' => $depreciation['unregistered'],
 			'assetWarnings' => $assetWarnings,
 			'assetProceeds' => $assetProceeds,

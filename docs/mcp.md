@@ -35,7 +35,7 @@ Admins choose under **Administration settings → Faktura** which groups are off
 | Payments and reminders | off | record/delete payments (`requestId` protects against recording twice), reverse cash payments, issue reminders, reminder PDF, dunning settings |
 | Cash book | off | list entries and balance, cash income, purchases, private deposits/withdrawals, transfers from/to the bank, correct and reverse entries, cash count, PDF of a month, daily cash report, CSV; `requestId` protects against recording twice (docs/cash-book.md) |
 | Customers and articles | off | create, change, delete customers, articles and vehicles, VIES check |
-| Expenses | off | create, change, book, reverse, delete expenses, travel allowance, import receipts from Files |
+| Expenses | off | create, change, book, reverse, delete expenses, choose the year of a payment around the turn of the year, travel allowance, import receipts from Files |
 | Receipt inbox | off | list, create, change, delete and run IMAP/folder sources, test an IMAP login, list imported items |
 | Recurring invoices | off | create, change, delete schedules |
 | Bank | off | bank accounts, statement import (CSV, CAMT), booking and ignoring transactions |
