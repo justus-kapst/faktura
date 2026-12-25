@@ -245,6 +245,29 @@ class DocumentMapper extends CompanyScopedMapper {
 		return $sum;
 	}
 
+	/**
+	 * Day of the supply of each issued invoice, or of the invoice if that is
+	 * earlier or no other day is known.
+	 *
+	 * @return array<int, string> by document id, Y-m-d
+	 */
+	public function findSupplyDays(int $companyId): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id', 'issue_date', 'service_date_from', 'service_date_to')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('invoice')));
+		$result = $qb->executeQuery();
+		$days = [];
+		while ($row = $result->fetch()) {
+			$issued = substr((string)$row['issue_date'], 0, 10);
+			$days[(int)$row['id']] = min($issued, substr((string)($row['service_date_to'] ?? $row['service_date_from'] ?? $issued), 0, 10));
+		}
+		$result->closeCursor();
+		return $days;
+	}
+
 	/** The issued document of a type with the latest date, of one year or of all. */
 	public function findLatestIssued(int $companyId, string $type, ?int $year): ?Document {
 		$qb = $this->db->getQueryBuilder();

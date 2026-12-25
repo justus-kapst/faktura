@@ -27,6 +27,7 @@ use OCA\Faktura\Db\PaymentMapper;
 use OCA\Faktura\Expense\ExpenseCalculator;
 use OCA\Faktura\Money\ScaledDecimal;
 use OCA\Faktura\Service\PaidTaxes;
+use OCA\Faktura\Service\TaxHistory;
 
 /**
  * Turns the finalized documents, booked expenses and payments of a period
@@ -250,7 +251,7 @@ class BookingCollector {
 			if ($entry->getType() === CashTypes::INCOME) {
 				foreach ($entry->taxRows() as $t) {
 					$rate = ScaledDecimal::toString($t['rate_e6']);
-					$case = $t['rate_e6'] > 0 ? 'standard' : self::revenueCase($t['category'] ?? 'E', '', $company);
+					$case = $t['rate_e6'] > 0 ? 'standard' : self::revenueCase($t['category'] ?? 'E', '', $company, $entry->getEntryDate());
 					$key = $case === 'standard' ? 'revenue_' . str_replace('.', '_', $rate) : 'revenue_' . $case;
 					$gross = $t['net'] + $t['tax'];
 					if ($gross === 0) {
@@ -333,8 +334,8 @@ class BookingCollector {
 		return ['bookings' => $bookings, 'warnings' => $warnings];
 	}
 
-	/** VAT case of a revenue line (EN 16931 VAT category). */
-	public static function revenueCase(string $category, string $buyerCountry, Company $company): string {
+	/** VAT case of a revenue line (EN 16931 VAT category); $day: whether the company was a small business then, null: now. */
+	public static function revenueCase(string $category, string $buyerCountry, Company $company, ?string $day = null): string {
 		return match ($category) {
 			'S' => 'standard',
 			'K' => 'ic_supply',
@@ -345,7 +346,7 @@ class BookingCollector {
 				!AbstractCountryModule::isEuCountry($buyerCountry) => 'not_taxable',
 				default => 'rc_eu',
 			},
-			'E' => $company->getSmallBusiness() ? 'small_business' : 'exempt',
+			'E' => ($day === null ? $company->getSmallBusiness() : TaxHistory::smallBusinessOn($company, $day)) ? 'small_business' : 'exempt',
 			'O' => 'not_taxable',
 			'Z' => 'zero_rate',
 			default => 'exempt',

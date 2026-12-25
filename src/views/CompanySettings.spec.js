@@ -25,6 +25,30 @@ it.each([
 	wrapper.unmount()
 })
 
+it('asks since when a change of the VAT method counts', async () => {
+	const company = { id: 1, name: 'Muster', countryCode: 'AT', vatCashBasis: true, vatCashBasisSince: null, smallBusiness: false, smallBusinessSince: null, role: 'owner' }
+	const wrapper = mount(CompanySettings, { props: { company }, shallow: true })
+	const form = () => wrapper.findComponent({ name: 'EntityForm' })
+	const type = async (data) => {
+		await form().vm.$emit('update:modelValue', { ...form().props('modelValue'), ...data })
+		await flushPromises()
+	}
+	const shown = () => form().props('fields').map((f) => f.key).filter((key) => key.endsWith('Since'))
+	const notes = () => wrapper.findAllComponents({ name: 'NcNoteCard' }).map((n) => n.props('type'))
+	expect(shown()).toEqual([])
+	await type({ vatCashBasis: false })
+	expect(shown()).toEqual(['vatCashBasisSince'])
+	expect(form().props('modelValue').vatCashBasisSince).toMatch(/^20\d\d-01-01$/)
+	expect(notes()).toEqual(['info'])
+	await type({ vatCashBasisSince: '' })
+	expect(notes()).toEqual(['warning'])
+	await type({ vatCashBasis: true })
+	expect(shown()).toEqual([])
+	expect(form().props('modelValue').vatCashBasisSince).toBe(null)
+	expect(notes()).toEqual([])
+	wrapper.unmount()
+})
+
 it('asks before company data is left that is not saved', async () => {
 	confirmAction.mockClear()
 	const company = { id: 1, name: 'Muster', countryCode: 'AT', street: 'Ring 1', postalCode: '1010', city: 'Wien', phone: null, role: 'owner' }

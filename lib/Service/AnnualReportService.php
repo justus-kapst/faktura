@@ -68,7 +68,8 @@ class AnnualReportService {
 		$expenses = $report['expenseTotal'] + ($gross ? $report['vat']['inputTax'] : 0) + ($settles ? $settled['paid'] : 0);
 
 		$small = null;
-		if ($company->getSmallBusiness()) {
+		$smallAllYear = TaxHistory::smallBusinessAllYear($company, $year);
+		if (TaxHistory::smallBusinessOn($company, $year . '-01-01') || TaxHistory::smallBusinessOn($company, $year . '-12-31')) {
 			$s = $this->smallBusiness->yearStatus($company, $year);
 			$small = [
 				'turnover' => $money($s['turnover']), 'limit' => $money($s['limit']),
@@ -160,12 +161,12 @@ class AnnualReportService {
 				'taxNumber' => (string)$company->getTaxNumber(),
 				'vatId' => (string)$company->getVatId(),
 				'vatLabel' => $this->renderer->texts('de', $country)['vat_id'],
-				'smallBusiness' => (bool)$company->getSmallBusiness(),
+				'smallBusiness' => $smallAllYear,
 			],
 			'method' => match (true) {
 				$gross => 'Bruttomethode: vereinnahmte Umsatzsteuer zählt als Einnahme, gezahlte Vorsteuer als Ausgabe. Umsatzsteuer-Zahlungen an das Finanzamt zählen als Ausgabe, Erstattungen als Einnahme.'
 					. ($settled['paidCount'] + $settled['refundCount'] === 0 ? ' Für dieses Jahr sind keine erfasst; falls es welche gab, fehlen sie im Gewinn.' : ''),
-				$company->getSmallBusiness() => 'Kleinunternehmer: alle Beträge brutto, ohne Vorsteuerabzug.',
+				$smallAllYear => 'Kleinunternehmer: alle Beträge brutto, ohne Vorsteuerabzug.',
 				default => 'Nettomethode: Umsatzsteuer ist weder Einnahme noch Ausgabe; nur nicht abziehbare Vorsteuer zählt zu den Ausgaben.',
 			},
 			'summary' => [
@@ -186,7 +187,7 @@ class AnnualReportService {
 				'%s: nur %d %% von %s zählen als Ausgabe (%s); %s sind nicht absetzbar. Die Vorsteuer bleibt abziehbar.',
 				$n['label'], $n['percent'], $money($n['full']), $n['law'], $money($n['amount']),
 			), $report['nonDeductible']),
-			'vatInfo' => $gross || $company->getSmallBusiness() ? null : sprintf(
+			'vatInfo' => $gross || $smallAllYear ? null : sprintf(
 				'Zur Information: vereinnahmte Umsatzsteuer %s, abziehbare Vorsteuer %s.',
 				$money($report['vat']['received']), $money($report['vat']['inputTax']),
 			),
@@ -249,7 +250,8 @@ class AnnualReportService {
 		$gross = $report['vatMethod'] === 'gross';
 		$taxFree = $income['taxFreeField'] !== '' ? $income['taxFree'] : 0;
 		$rows = [
-			['field' => $income['field'], 'amount' => $income['net'] - $income['assets'] - $taxFree, 'kind' => 'income'],
+			['field' => $income['field'], 'amount' => $income['net'] - $income['assets'] - $income['small'] - $taxFree, 'kind' => 'income'],
+			['field' => $income['smallField'], 'amount' => $income['small'], 'kind' => 'income'],
 			['field' => $income['taxFreeField'], 'amount' => $taxFree, 'kind' => 'income'],
 			['field' => $income['assetsField'], 'amount' => $income['assets'], 'kind' => 'income'],
 		];

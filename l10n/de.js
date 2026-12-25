@@ -2647,6 +2647,15 @@ OC.L10N.register(
  "This invoice is in a direct debit file that is not completed yet. Mark the file as collected or cancel it first.": "Diese Rechnung steht in einer Lastschriftdatei, die noch nicht abgeschlossen ist. Buche die Datei zuerst als bezahlt oder storniere sie.",
  "More than is still open": "Mehr als noch offen ist",
  "This entry belongs to a payment. Delete the payment instead.": "Dieser Eintrag gehört zu einer Zahlung. Lösche stattdessen die Zahlung.",
- "Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.": "Entwürfe und Abo-Rechnungen werden mit der neuen Einstellung neu berechnet. Bitte danach die Summen prüfen."
+ "Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.": "Entwürfe und Abo-Rechnungen werden mit der neuen Einstellung neu berechnet. Bitte danach die Summen prüfen.",
+ "Counts from": "Gilt ab",
+ "First day with this setting. Reports of earlier days follow the setting from before. Empty: counts for all years": "Erster Tag mit dieser Einstellung. Auswertungen für frühere Tage richten sich nach der Einstellung davor. Leer: gilt für alle Jahre",
+ "Method counts from (1 January)": "Besteuerungsart gilt ab (1. Jänner/Januar)",
+ "The method can only change on 1 January. Invoices from before stay with the other method. Empty: counts for all years": "Die Besteuerungsart kann nur zum 1. Jänner/Januar wechseln. Rechnungen von davor bleiben bei der anderen Art. Leer: gilt für alle Jahre",
+ "The method can only change on 1 January": "Die Besteuerungsart kann nur zum 1. Jänner/Januar wechseln",
+ "Reports of earlier periods stay as they are. Those from the given day on are calculated with the new setting: please check returns that you have already filed for them.": "Auswertungen früherer Zeiträume bleiben, wie sie sind. Ab dem angegebenen Tag wird mit der neuen Einstellung gerechnet: Bitte prüfen Sie Meldungen, die Sie dafür schon abgegeben haben.",
+ "Since the change to VAT on invoices issued, these invoices from before count here with what was still unpaid (§ 17 Abs. 4 UStG). Their later payments do not count again.": "Durch den Wechsel zur Soll-Besteuerung zählen diese älteren Rechnungen hier mit dem Betrag, der noch offen war (§ 17 Abs. 4 UStG). Ihre späteren Zahlungen zählen nicht noch einmal.",
+ "{amount} plus {vat} VAT": "{amount} zuzüglich {vat} USt",
+ "Income as a small business": "Einnahmen als Kleinunternehmer"
 },
 "nplurals=2; plural=(n != 1);");

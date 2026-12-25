@@ -80,7 +80,15 @@
 								{{ report.income.count }}
 							</td>
 							<td class="num">
-								{{ money(report.income.net - report.income.assets - (report.income.taxFreeField ? report.income.taxFree : 0)) }}
+								{{ money(report.income.net - report.income.assets - report.income.small - (report.income.taxFreeField ? report.income.taxFree : 0)) }}
+							</td>
+						</tr>
+						<tr v-if="report.income.small !== 0">
+							<td>{{ t('faktura', 'Income as a small business') }}</td>
+							<td>{{ report.income.smallField }}</td>
+							<td />
+							<td class="num">
+								{{ money(report.income.small) }}
 							</td>
 						</tr>
 						<tr v-if="report.income.taxFreeField && report.income.taxFree !== 0">

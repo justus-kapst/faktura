@@ -748,7 +748,7 @@ final class ReportsAgreementTest extends TestCase {
 		$since = $config->getValueInt('faktura', ChangedFigures::SINCE);
 		try {
 			$config->setValueInt('faktura', ChangedFigures::SINCE, time() + 5);
-			self::assertSame($small ? [0, 0, 0, 0, 0] : [0, 0, 1, 1, 1], array_map(static fn (int $m): int => count($report(sprintf('%02d', $m))['changed']['documents'] ?? []), [1, 2, 3, 4, 5]));
+			self::assertSame($small && $country === 'DE' ? [0, 0, 0, 0, 0] : [0, 0, 1, 1, 1], array_map(static fn (int $m): int => count($report(sprintf('%02d', $m))['changed']['documents'] ?? []), [1, 2, 3, 4, 5]));
 		} finally {
 			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
 		}

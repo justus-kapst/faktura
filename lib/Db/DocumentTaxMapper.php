@@ -91,6 +91,24 @@ class DocumentTaxMapper extends CompanyScopedMapper {
 		return $this->settlements($companyId, array_values($roots), $to);
 	}
 
+	/** @return list<array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array{id: int, document_id: int, amount: int, date: string, discount: bool, booked_at: int}>}> all invoices issued before a day except down payments, with the payments before it */
+	public function findSettlementsBefore(int $companyId, string $day): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')->from('faktura_documents')
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
+			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter('invoice')))
+			->andWhere($qb->expr()->lt('issue_date', $qb->createNamedParameter($day)))
+			->orderBy('id', 'ASC');
+		$result = $qb->executeQuery();
+		$roots = [];
+		while (($id = $result->fetchOne()) !== false) {
+			$roots[] = (int)$id;
+		}
+		$result->closeCursor();
+		return array_values(array_filter($this->settlements($companyId, $roots, $day), static fn (array $s): bool => !$s['invoice']['prepayment']));
+	}
+
 	/** @return ?array{invoice: array<string, mixed>, credits: list<array<string, mixed>>, payments: list<array<string, mixed>>} one invoice with all its credit notes and payments, see findSettlements(); null without tax lines */
 	public function findSettlement(int $companyId, int $invoiceId): ?array {
 		return $this->settlements($companyId, [$invoiceId], null)[0] ?? null;

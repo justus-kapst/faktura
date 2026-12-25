@@ -66,7 +66,11 @@ class VatReturnService {
 		$country = $this->countries->get($company->getCountryCode());
 		$annual = $period === 'year';
 		$form = $annual ? $country->getVatAnnualForm($year) : $country->getVatReturnForm();
-		$cash = (bool)$company->getVatCashBasis();
+		$cash = TaxHistory::cashBasisOn($company, $from);
+		$changes = TaxHistory::cashBasisChanges($company);
+		$openFallsDue = $country->taxesOpenInvoicesOnChange();
+		// By the method on the day of each invoice, not by the one of the period
+		$whenPaid = TaxHistory::countsWhenPaid($company, $changes === [] ? [] : $this->documents->findSupplyDays($companyId), $openFallsDue);
 
 		$fields = [];
 		foreach ($form['fields'] as $key => $label) {
@@ -76,10 +80,10 @@ class VatReturnService {
 		$unreported = [];
 		$outputTax = 0;
 		$fieldOf = static fn (array $r): ?string => $country->getVatReturnField($r['category'], $r['rate_e6'], $r['buyer_country']);
-		// Turnover of a small business is exempt, but only the annual return has a field for it.
+		// Turnover of a small business is exempt. Not every form has a field for it.
 		// Documents only have this category when they were issued as a small business.
 		$keyOf = static function (array $r) use ($form, $fields, $fieldOf, $company): ?string {
-			$small = ($r['type'] ?? '') !== CashTypes::INCOME || $company->getSmallBusiness();
+			$small = ($r['type'] ?? '') !== CashTypes::INCOME || TaxHistory::smallBusinessOn($company, $r['date']);
 			$key = $r['category'] === 'E' && $small ? $form['smallBusinessField'] ?? null : $fieldOf($r);
 			return $key !== null && isset($fields[$key]) ? $key : null;
 		};
@@ -92,9 +96,10 @@ class VatReturnService {
 		};
 		// Some fields follow the invoice date, also when the VAT is due on payment. So does the rest
 		// after a down payment that is reported with its final invoice: the total belongs in one return.
-		$deducting = $cash ? $this->lines->findAllDeducting($companyId) : [];
+		$deducting = $cash || $changes !== [] ? $this->lines->findAllDeducting($companyId) : [];
 		$byInvoiceDate = static fn (array $r): bool => in_array($fieldOf($r), $form['invoiceDateFields'], true)
 			|| (isset($deducting[$r['invoice_id']]) && $country->getDownPaymentTiming($r['category'], $r['buyer_country']) === 'final');
+		$byInvoice = static fn (array $r): bool => !$whenPaid($r) || $byInvoiceDate($r);
 		$downPayments = $this->downPayments->between($country, $companyId, $from, $to);
 		$rows = $downPayments['rows'];
 		// What a credit note takes back of a paid invoice counts when it is paid back (DE)
@@ -104,19 +109,19 @@ class VatReturnService {
 				continue; // among the corrections below
 			}
 			// The VAT of a down payment is always due when it is paid (AT § 19 Abs. 2, DE § 13 Abs. 1 Nr. 1a UStG).
-			if (!$deferred($r) && ((!$cash && !$r['prepayment']) || $byInvoiceDate($r))) {
+			if (!$deferred($r) && ((!$whenPaid($r) && !$r['prepayment']) || $byInvoiceDate($r))) {
 				$sign = $r['type'] === 'credit_note' ? -1 : 1;
 				$rows[] = ['base' => $sign * $r['base'], 'tax' => $sign * $r['tax']] + $r;
 			}
 		}
-		$corrections = $this->paidTaxes->corrections($companyId, $from, $to, static fn (array $r): bool => $whenRefunded($r) && (!$cash || $byInvoiceDate($r)));
+		$corrections = $this->paidTaxes->corrections($companyId, $from, $to, static fn (array $r): bool => $whenRefunded($r) && $byInvoice($r));
 		array_push($rows, ...$corrections['rows']);
 		foreach ($this->paidTaxes->discounts($companyId, $from, $to) as $r) {
 			// Lowers what the invoice reported, on the day the customer took it (AT § 16, DE § 17 UStG)
-			if (!$whenRefunded($r) && (!$cash || $byInvoiceDate($r))) {
+			if (!$whenRefunded($r) && $byInvoice($r)) {
 				$rows[] = ['type' => 'discount', 'base' => -$r['base'], 'tax' => -$r['tax']] + $r;
 			}
-			if ($r['write_off'] && $r['base'] > 0 && $r['category'] === 'S' && $r['document_id'] === $r['invoice_id'] && (!$cash || $byInvoiceDate($r))
+			if ($r['write_off'] && $r['base'] > 0 && $r['category'] === 'S' && $r['document_id'] === $r['invoice_id'] && $byInvoice($r)
 				&& ($form['writeOffField'] ?? null) !== null) {
 				// For information only, it is part of the fields above
 				$fields[$form['writeOffField']]['base'] += $r['base'];
@@ -124,14 +129,23 @@ class VatReturnService {
 		}
 		foreach ($this->paidTaxes->between($companyId, $from, $to) as $r) {
 			// Reminder fees and interest are no turnover, what was paid by mistake is
-			if (!$deferred($r) && ($cash || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !$byInvoiceDate($r)) {
+			if (!$deferred($r) && ($whenPaid($r) || $r['prepayment']) && $r['category'] !== PaidTaxes::EXCESS && !$byInvoiceDate($r)) {
 				$rows[] = $r;
 			}
 		}
 		foreach ($this->paidTaxes->surplus($companyId, $from, $to) as $r) {
 			// Paid beyond the invoice by mistake: turnover on that day, until it is paid back
-			if (!$r['prepayment'] && (!$cash || $byInvoiceDate($r))) {
+			if (!$r['prepayment'] && $byInvoice($r)) {
 				$rows[] = $r;
+			}
+		}
+		$openInvoices = [];
+		foreach ($openFallsDue ? $changes : [] as $day) {
+			if ($day >= $from && $day < $to && !TaxHistory::cashBasisOn($company, $day)) {
+				// From VAT on payments to VAT on invoices: what is still unpaid is taxed now, once
+				$before = date('Y-m-d', (int)strtotime($day . ' -1 day'));
+				$openInvoices = $this->paidTaxes->openOn($companyId, $day, static fn (array $r): bool => $whenPaid(['date' => $before] + $r) && !$byInvoiceDate($r));
+				array_push($rows, ...$openInvoices);
 			}
 		}
 		// Cash income without an invoice is taxed on the day it was taken, with both methods
@@ -217,7 +231,9 @@ class VatReturnService {
 			'from' => $from,
 			'to' => $until,
 			'cashBasis' => $cash,
-			'smallBusiness' => (bool)$company->getSmallBusiness(),
+			'smallBusiness' => TaxHistory::smallBusinessOn($company, $until),
+			// Unpaid when the method changed: included in this return as a whole
+			'openInvoices' => array_map(static fn (array $r): array => ['number' => $r['number'], 'base' => $r['base'], 'tax' => $r['tax']], $openInvoices),
 			'currency' => $company->getCurrency() ?: 'EUR',
 			'fields' => array_values(array_filter($fields, static fn (array $f): bool => $f['base'] !== 0 || $f['tax'] !== 0
 				|| in_array($f['key'], [$form['inputTaxField'], $form['payableField']], true))),
@@ -233,13 +249,13 @@ class VatReturnService {
 			'annual' => $annual ? ['country' => $company->getCountryCode()] + $this->settlement($companyId, $year, $payable) : null,
 			'downPayments' => ['waiting' => $downPayments['waiting'], 'choices' => $downPayments['choices']],
 			// Without cash-basis VAT only payments of down payments, cash discounts and (DE) credited invoices change this return
-			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash, byPayment: false,
-				byInvoice: static fn (array $r): bool => !$cash || $byInvoiceDate($r), whenRefunded: $whenRefunded),
+			'late' => $this->late->find($companyId, $from, $until, allPayments: $cash && $changes === [], byPayment: false,
+				byInvoice: $byInvoice, whenRefunded: $whenRefunded),
 			'pendingRefunds' => array_map(static fn (array $p): array => ['number' => $p['number'], 'date' => $p['date'], 'amount' => $p['amount']],
 				array_values(array_filter($corrections['pending'], static fn (array $p): bool => array_filter($p['taxes'], static fn (array $t): bool => $keyOf($t) !== null) !== []))),
 			// Paid too much and not paid back within the period, negative if it was paid too much before
 			'overpaid' => array_values(array_filter($surplus, static fn (array $s): bool => $s['amount'] !== 0)),
-			'changed' => $this->changed->find($companyId, $from, $until, static fn (array $r): bool => !$cash || $byInvoiceDate($r), $whenRefunded, static fn (array $r): bool => $keyOf($r) !== null),
+			'changed' => $this->changed->find($companyId, $from, $until, $byInvoice, $whenRefunded, static fn (array $r): bool => $keyOf($r) !== null),
 		];
 	}
 
