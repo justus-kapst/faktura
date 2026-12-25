@@ -221,6 +221,7 @@ class VatReturnService {
 			'currency' => $company->getCurrency() ?: 'EUR',
 			'fields' => array_values(array_filter($fields, static fn (array $f): bool => $f['base'] !== 0 || $f['tax'] !== 0
 				|| in_array($f['key'], [$form['inputTaxField'], $form['payableField']], true))),
+			'payableField' => $form['payableField'],
 			'outputTax' => $outputTax,
 			'inputTax' => $inputTax,
 			'payable' => $payable,

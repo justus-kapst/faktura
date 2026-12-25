@@ -37,6 +37,7 @@ class CompanyService {
 		private AuditLogService $audit,
 		private ITimeFactory $time,
 		private SepaMandateMapper $mandates,
+		private DocumentService $documents,
 	) {
 	}
 
@@ -103,6 +104,9 @@ class CompanyService {
 			$company = $this->companies->update($company);
 			$this->amendCreditorId($companyId, $oldCreditorId, (string)$company->getSepaCreditorId());
 			$this->audit->record($companyId, $userId, 'company', $companyId, 'update', ['changes' => $changes]);
+			if (array_key_exists('smallBusiness', $changes)) {
+				$this->documents->followTaxSetting($companyId);
+			}
 			return $company;
 		}, $this->db);
 	}

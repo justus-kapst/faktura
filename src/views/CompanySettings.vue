@@ -33,6 +33,7 @@
 					<EntityForm v-model="form" :fields="shownFields" :errors="errors" />
 				</fieldset>
 				<NcNoteCard v-if="taxChange" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
+				<NcNoteCard v-if="!isNew && !!form.smallBusiness !== !!company.smallBusiness" type="info" :text="t('faktura', 'Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.')" />
 				<div class="company-settings__actions">
 					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
 						{{ isNew ? t('faktura', 'Create own company') : t('faktura', 'Save') }}

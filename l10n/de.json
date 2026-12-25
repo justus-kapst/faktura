@@ -2618,7 +2618,8 @@
   "A down payment invoice cannot be written off. Correct it with a credit note if it will not be paid.": "Eine Anzahlungsrechnung kann nicht ausgebucht werden. Wird sie nicht bezahlt, korrigiere sie mit einer Gutschrift.",
   "This invoice is in a direct debit file that is not completed yet. Mark the file as collected or cancel it first.": "Diese Rechnung steht in einer Lastschriftdatei, die noch nicht abgeschlossen ist. Buche die Datei zuerst als bezahlt oder storniere sie.",
   "More than is still open": "Mehr als noch offen ist",
-  "This entry belongs to a payment. Delete the payment instead.": "Dieser Eintrag gehört zu einer Zahlung. Lösche stattdessen die Zahlung."
+  "This entry belongs to a payment. Delete the payment instead.": "Dieser Eintrag gehört zu einer Zahlung. Lösche stattdessen die Zahlung.",
+  "Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.": "Entwürfe und Abo-Rechnungen werden mit der neuen Einstellung neu berechnet. Bitte danach die Summen prüfen."
  },
  "pluralForm": "nplurals=2; plural=(n != 1);"
 }

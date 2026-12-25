@@ -461,6 +461,32 @@ final class DocumentServiceTest extends TestCase {
 		self::assertSame('final', $this->documents->finalize('alice', $id, $doc, $second)->getStatus());
 	}
 
+	/** What the lists and the editor show is what will be invoiced, also after the setting has changed. */
+	public function testDraftsFollowTheSmallBusinessSetting(): void {
+		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
+		$id = $company->getId();
+		$companies = Server::get(CompanyService::class);
+		$setting = static fn (bool $small) => $companies->update('alice', $id, ['smallBusiness' => $small, 'vatId' => 'ATU12345678'] + $companies->get('alice', $id)->jsonSerialize());
+		$book = Server::get(ArticleService::class)->create('alice', $id, ['name' => 'Fachbuch', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'reduced_10']);
+		$input = ['type' => 'invoice', 'customerId' => $customer->getId(), 'lines' => [
+			['name' => 'Projekt', 'quantity' => '1', 'unitPrice' => '8000'],
+			['name' => 'Fachbuch', 'quantity' => '1', 'unitPrice' => '100', 'articleId' => $book->getId()],
+		]];
+		$draft = $this->documents->create('alice', $id, $input)->getId();
+		$template = $this->documents->create('alice', $id, $input, 'template')->getId();
+		$issued = $this->documents->finalize('alice', $id, $this->documents->create('alice', $id, $input)->getId());
+		$totals = fn (): array => array_map(fn (int $d): int => $this->documents->get('alice', $id, $d)['document']->getGrossTotal(), [$draft, $template, $issued->getId()]);
+		self::assertSame([810000, 810000, 810000], $totals());
+
+		$setting(false);
+		self::assertSame([971000, 971000, 810000], $totals(), '20 % and the rate of the article');
+		$setting(true);
+		self::assertSame([810000, 810000, 810000], $totals());
+		$setting(false);
+		self::assertSame(['standard', 'reduced_10'], array_map(static fn ($l) => $l->getVatRateKey(), $this->documents->get('alice', $id, $draft)['lines']));
+		self::assertSame(971000, $this->documents->finalize('alice', $id, $draft)->getGrossTotal());
+	}
+
 	public function testCreditNoteKeepsTheTaxOfItsInvoice(): void {
 		[$company, $customer] = $this->setUpCompany(smallBusiness: true);
 		$id = $company->getId();

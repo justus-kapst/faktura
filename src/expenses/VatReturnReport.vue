@@ -85,7 +85,7 @@
 						</tr>
 					</thead>
 					<tbody>
-						<tr v-for="f in report.fields" :key="f.key" :class="{ 'vat-return__total': f.key === report.fields[report.fields.length - 1].key }">
+						<tr v-for="f in report.fields" :key="f.key" :class="{ 'vat-return__total': f.key === report.payableField }">
 							<td>{{ f.label }}</td>
 							<td class="num">
 								{{ f.base ? money(f.base) : '' }}

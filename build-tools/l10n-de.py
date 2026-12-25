@@ -2240,6 +2240,7 @@ T = {
  "This invoice is in a direct debit file that is not completed yet. Mark the file as collected or cancel it first.": "Diese Rechnung steht in einer Lastschriftdatei, die noch nicht abgeschlossen ist. Buche die Datei zuerst als bezahlt oder storniere sie.",
  "More than is still open": "Mehr als noch offen ist",
  "This entry belongs to a payment. Delete the payment instead.": "Dieser Eintrag gehört zu einer Zahlung. Lösche stattdessen die Zahlung.",
+ "Drafts and recurring invoices are recalculated with the new setting. Please check their totals afterwards.": "Entwürfe und Abo-Rechnungen werden mit der neuen Einstellung neu berechnet. Bitte danach die Summen prüfen.",
 }
 PLURAL = "nplurals=2; plural=(n != 1);"
 out = pathlib.Path(__file__).resolve().parent.parent / "l10n"

@@ -96,6 +96,11 @@ describe('DocumentEditor', () => {
 		expect(api.documents.remove.mock.calls).toEqual([[1, 5, 'r1+']])
 	})
 
+	it('shows the standard rate for lines from the time as a small business', async () => {
+		await open({ lines: [{ ...line, vatRateKey: null }] })
+		expect(wrapper.find('.totals').text()).toMatch(/120[.,]00/)
+	})
+
 	it('lets the user overrule the small business limit after a question', async () => {
 		api.documents.check.mockRejectedValueOnce(new ApiError('Above', 409, 'small_business_previous'))
 		await open({ customerId: 9 })

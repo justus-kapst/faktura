@@ -834,6 +834,8 @@ function toForm(d) {
 		lines: d.lines.map((l) => ({
 			...l,
 			key: ++keySeq,
+			// A line from the time as a small business may have none
+			vatRateKey: l.vatRateKey ?? (props.smallBusiness ? null : 'standard'),
 			quantity: inputDecimal(l.quantity),
 			unitPrice: inputDecimal(l.unitPrice),
 			discountPercent: l.discountPercent === '0' ? '' : inputDecimal(l.discountPercent),
