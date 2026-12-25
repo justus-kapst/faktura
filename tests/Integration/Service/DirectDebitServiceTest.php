@@ -341,6 +341,33 @@ final class DirectDebitServiceTest extends TestCase {
 		self::assertSame('open', $this->reload($a)->getPaymentStatus(), 'rolled back');
 	}
 
+	public function testDraftSaysThatTheCashDiscountFallsAway(): void {
+		$create = fn (array $data = [], string $status = 'draft'): Document => $this->documents->create(self::USER, $this->companyId, $data + [
+			'type' => 'invoice', 'customerId' => $this->customerId, 'discountPercent' => '2', 'discountDays' => 10,
+			'lines' => [['name' => 'Wartung', 'quantity' => '1', 'unitCode' => 'C62', 'unitPrice' => '100', 'vatRateKey' => 'standard']],
+		], $status);
+		$hints = fn (Document $d): array => $this->documents->check(self::USER, $this->companyId, (int)$d->getId())['hints'];
+		$draft = $create();
+		self::assertFalse($this->documents->collectedByDirectDebit($draft));
+		self::assertSame([], $hints($draft));
+
+		$this->mandate();
+		self::assertTrue($this->documents->collectedByDirectDebit($draft));
+		self::assertTrue($this->documents->collectedByDirectDebit($create([], 'template')));
+		self::assertFalse($this->documents->collectedByDirectDebit($create(['type' => 'quote'])));
+		self::assertFalse($this->documents->collectedByDirectDebit($create(['customerId' => null])));
+		self::assertSame([['kind' => 'direct_debit', 'discount' => 240]], $hints($draft));
+		$final = $this->documents->finalize(self::USER, $this->companyId, $draft->getId());
+		self::assertNull($final->getDiscountPercentE6());
+		self::assertFalse($this->documents->collectedByDirectDebit($final), 'only for drafts');
+
+		// By transfer the discount stays, and nothing is to be said
+		$transfer = $create(['paymentMeans' => 'transfer']);
+		self::assertSame([], $hints($transfer));
+		self::assertNotNull($this->documents->finalize(self::USER, $this->companyId, $transfer->getId())->getDiscountPercentE6());
+		self::assertSame([], $hints($create(['discountPercent' => null, 'discountDays' => null])));
+	}
+
 	public function testPaymentMeansPerInvoice(): void {
 		// Direct debit asked for, but no mandate yet: finalizing fails
 		try {

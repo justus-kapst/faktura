@@ -167,7 +167,7 @@ import { computed, onMounted, ref } from 'vue'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import { api, errorText } from '../api.js'
-import { formatDate, listStatus, localToday, openCents, typeLabel, viewOf } from '../documents.js'
+import { formatDate, isOverpaid, listStatus, localToday, openCents, typeLabel, viewOf } from '../documents.js'
 import { formatDecimal } from '../format.js'
 import { centsToDecimal } from '../money.js'
 import { currentCompany } from '../store.js'
@@ -273,7 +273,7 @@ const months = computed(() => {
 const drafts = computed(() => [...invoices.value, ...quotes.value].filter((d) => d.status === 'draft'))
 const pendingQuotes = computed(() => quotes.value.filter((q) => q.type === 'quote' && q.status === 'sent'))
 /** Invoices with more money received than they ask for */
-const overpaid = computed(() => issued.value.filter((d) => d.overpaid > 0))
+const overpaid = computed(() => issued.value.filter(isOverpaid))
 const recent = computed(() => issued.value
 	.filter((d) => d.type === 'invoice')
 	.sort((a, b) => (b.finalizedAt ?? 0) - (a.finalizedAt ?? 0))

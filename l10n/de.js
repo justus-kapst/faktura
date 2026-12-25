@@ -2563,6 +2563,14 @@ OC.L10N.register(
  "Paid too much: these amounts are included as turnover, and are lowered again when you pay them back and record the refund on the invoice.": "Zu viel bezahlt: Diese Beträge sind als Umsatz enthalten. Sie werden wieder abgezogen, wenn du sie zurückzahlst und die Rückzahlung auf der Rechnung erfasst.",
  "{amount}, including {vat} VAT": "{amount}, darin {vat} Umsatzsteuer",
  "{document}: paid beyond the invoice without VAT (reminder fees, interest, or paid back too much). It stays open on the customer account.": "{document}: über die Rechnung hinaus bezahlt, ohne Umsatzsteuer (Mahnspesen, Zinsen oder zu viel zurückgezahlt). Der Betrag bleibt auf dem Kundenkonto offen.",
+ "The customer has a SEPA mandate. The full amount is collected by direct debit, so there is no cash discount. To grant it, choose \"Bank transfer\" as payment.": "Für diesen Kunden gibt es ein SEPA-Mandat. Der volle Betrag wird per Lastschrift eingezogen, also ohne Skonto. Soll das Skonto gelten, wähle bei der Zahlung „Überweisung“.",
+ "The invoice is collected by direct debit, so the agreed cash discount falls away: the full amount of {total} is collected.": "Die Rechnung wird per Lastschrift eingezogen, deshalb entfällt das vereinbarte Skonto: Eingezogen wird der volle Betrag von {total}.",
+ "You keep this amount: the invoice is not marked as overpaid.": "Du behältst diesen Betrag: Die Rechnung steht in Listen und Übersicht nicht mehr als „Zu viel bezahlt“.",
+ "Keep and no longer show": "Behalten und nicht mehr anzeigen",
+ "Mark as overpaid again": "Wieder als „Zu viel bezahlt“ anzeigen",
+ "No longer marked as overpaid": "Wird nicht mehr als „Zu viel bezahlt“ angezeigt",
+ "Marked as overpaid again": "Wird wieder als „Zu viel bezahlt“ angezeigt",
+ "No cash discount: collected by direct debit": "Kein Skonto, da Einzug per Lastschrift",
  "{document}: paid too much, or paid back (negative), with the VAT in it. The VAT return contains this VAT, the export does not: the amount stays open on the customer account.": "{document}: zu viel bezahlt oder zurückgezahlt (negativ), dahinter die enthaltene Umsatzsteuer. Sie steht in der Umsatzsteuervoranmeldung, aber nicht im Export: Der Betrag bleibt auf dem Kundenkonto offen."
 },
 "nplurals=2; plural=(n != 1);");

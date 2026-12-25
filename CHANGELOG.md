@@ -37,12 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Invoices: reminder fees and default interest paid with an invoice are shown apart from what was paid too much. Faktura takes what its reminders asked for, and the amount can be changed. MCP: `set_paid_charges`.
 - Invoices that were paid too much: the surplus can be set off against another open invoice of the same customer with one click. Turnover, VAT, the cash-basis summary and the accounting export follow, and deleting the set-off undoes it on both invoices. MCP: `set_off_overpayment`.
 - VAT return: what was paid too much is listed with its VAT.
+- Invoices that were paid too much: "Keep and no longer show" for a few cents nobody will pay back. The surplus stays turnover, and the invoice is marked again if more is paid too much. MCP: `keep_overpayment`.
 - Invoices that were paid too much are marked in the list of invoices, with the amount and a filter of their own, and listed on the overview.
 - Before a credit note is finalized, Faktura says if the customer has taken a cash discount on the invoice, and how much is to be paid back.
 - Expenses have a `revision` in the API, like documents. Sent back when saving, deleting or booking, it prevents overwriting a change somebody else made in the meantime (answer 409 `changed`). Without it everything works as before.
 - MCP: `finalize_document` and `book_expense` take an optional `revision`, so only what was looked at before is issued or booked. So do `update_document_draft`, `update_expense`, `delete_draft` and `delete_expense`, so changes made by a person in the meantime are not overwritten or deleted.
 
 ### Fixed
+- Cash discount: if a customer has a SEPA mandate, the draft now says that the invoice is collected in full and the discount falls away, also with the payment "Automatic", and it is said again before the invoice is finalized. Before, the discount disappeared without a word.
+- Phones: the list of invoices has its own button for a new invoice while the navigation is closed.
 - VAT return, down payments: for supplies from Austria to other EU countries (KZ 017) and for services from Germany to businesses outside the EU (field 45) the total is reported with the final invoice, as the EU VAT Directive and the guide to the UStVA 2026 ask for.
 - Austria: declining-balance depreciation is reported in KZ 9134 instead of KZ 9130.
 - Asset register: assets bought during the year showed their cost as book value on 1 January.

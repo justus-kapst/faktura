@@ -381,6 +381,20 @@ describe('DocumentEditor', () => {
 		expect(wrapper.find('.confirm').text()).toContain('is before the date of RE-7')
 	})
 
+	it('says that the cash discount falls away with a direct debit mandate', async () => {
+		const data = { customerId: 3, discountPercent: '2', discountDays: 10 }
+		await open(data)
+		expect(wrapper.text()).toContain('2 % cash discount until')
+		wrapper.unmount()
+		await open({ ...data, directDebit: true })
+		expect(wrapper.text()).not.toContain('2 % cash discount until')
+		expect(wrapper.text()).toContain('The customer has a SEPA mandate.')
+		wrapper.unmount()
+		await open({ ...data, directDebit: true, paymentMeans: 'transfer' })
+		expect(wrapper.text()).toContain('2 % cash discount until')
+		expect(wrapper.text()).not.toContain('no cash discount')
+	})
+
 	it('names the cash discount before a credit note is finalized', async () => {
 		const stubs = { ConfirmDialog: { props: ['name', 'buttons'], template: '<div class="confirm"><slot /></div>' }, NcNoteCard: { props: ['text'], template: '<p>{{ text }}</p>' } }
 		api.documents.get.mockResolvedValue(draft({ customerId: 3, grossTotal: 119000 }))

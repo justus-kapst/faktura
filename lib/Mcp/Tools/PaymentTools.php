@@ -54,6 +54,14 @@ class PaymentTools implements ToolProvider {
 					$this->payments->setCharges($u, $companyId, $a->int('id'), $a->input()['amount'] ?? null);
 					return $this->documents->paymentState($u, $companyId, $a->int('id'));
 				}, idempotent: true),
+			new Tool('keep_overpayment', 'payments', 'Keep overpayment',
+				'Keeps what was paid too much on an invoice (overpaidAmount), usually a few cents: the invoice is no longer marked as overpaid. Turnover and VAT do not change, and it can still be paid back or set off. If more is paid too much later, the invoice is marked again.',
+				Schema::company($document + ['keep' => Schema::bool('false: mark the invoice as overpaid again. Default true')], ['id']),
+				function (Args $a, string $u): array {
+					$companyId = $a->companyId();
+					$this->payments->keepOverpaid($u, $companyId, $a->int('id'), ($a->input()['keep'] ?? true) !== false);
+					return $this->documents->paymentState($u, $companyId, $a->int('id'));
+				}, idempotent: true),
 			new Tool('set_off_overpayment', 'payments', 'Set off overpayment',
 				'Settles another open invoice of the same customer with what was paid too much on an invoice (overpaidAmount). No money moves: Faktura records a payment with the method "offset" on both invoices. Deleting one of them deletes the other as well. Ask the user first.',
 				Schema::company([

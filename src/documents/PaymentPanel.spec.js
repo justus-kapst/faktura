@@ -10,7 +10,7 @@ import { confirmAction } from '../confirm.js'
 vi.mock('../api.js', async (original) => ({
 	...await original(),
 	api: {
-		payments: { list: vi.fn(), create: vi.fn(), charges: vi.fn(), setOff: vi.fn() },
+		payments: { list: vi.fn(), create: vi.fn(), charges: vi.fn(), keepOverpaid: vi.fn(), setOff: vi.fn() },
 		dunning: { history: vi.fn(async () => []) },
 		bank: { accounts: vi.fn(async () => []) },
 	},
@@ -91,7 +91,7 @@ describe('PaymentPanel', () => {
 
 	it('sets a surplus off against the oldest open invoice of the customer', async () => {
 		const plain = await open(state(0, 11900, 5000))
-		expect(plain.findAll('.payments__actions nc-button-stub')).toHaveLength(2)
+		expect(plain.findAll('.payments__actions nc-button-stub')).toHaveLength(3)
 
 		const wrapper = await open({ ...state(0, 11900, 5000), offsetTargets: [{ id: 8, number: 'RE-2', openAmount: 8000 }, { id: 9, number: 'RE-3', openAmount: 100 }] })
 		await wrapper.findAll('.payments__actions nc-button-stub')[1].trigger('click')
@@ -114,10 +114,23 @@ describe('PaymentPanel', () => {
 		expect(wrapper.text()).not.toContain('Paid back')
 	})
 
+	it('keeps a small surplus, and shows it again', async () => {
+		const wrapper = await open(state(0, 11910))
+		api.payments.keepOverpaid.mockResolvedValue({ ...state(0, 11910), overpaidKept: 10 })
+		const button = () => wrapper.findAll('.payments__actions nc-button-stub')[1]
+		await button().trigger('click')
+		await flushPromises()
+		expect(api.payments.keepOverpaid).toHaveBeenLastCalledWith(1, 7, true)
+		expect(wrapper.emitted('changed')).toBeTruthy()
+		expect(wrapper.text()).toContain('You keep this amount')
+		await button().trigger('click')
+		expect(api.payments.keepOverpaid).toHaveBeenLastCalledWith(1, 7, false)
+	})
+
 	it('shows reminder fees apart from what was paid too much', async () => {
 		const wrapper = await open({ ...state(0, 12500), overpaid: { surplus: 100, charges: 500 } })
 		expect(wrapper.find('.payments__excess').text()).toContain('1')
-		await wrapper.findAll('.payments__actions nc-button-stub')[1].trigger('click')
+		await wrapper.findAll('.payments__actions nc-button-stub')[2].trigger('click')
 		await flushPromises()
 		const dialog = wrapper.findComponent('confirm-dialog-stub')
 		api.payments.charges.mockResolvedValue({ ...state(0, 12500), overpaid: { surplus: 0, charges: 600 } })

@@ -827,6 +827,39 @@ final class ReportsAgreementTest extends TestCase {
 		self::assertSame([$gross * 50, 0], [$document($paid)->getOverpaid(), $document($open)->getPaidTotal()]);
 	}
 
+	/** A few cents that nobody pays back: no longer shown, but still turnover. */
+	public function testKeepsASmallSurplus(): void {
+		$invoice = $this->document($this->customer('DE'), [['100', 'standard']], ['type' => 'invoice']);
+		$payments = Server::get(PaymentService::class);
+		$state = function () use ($invoice): array {
+			$document = Server::get(DocumentMapper::class)->findInCompany($this->companyId, $invoice);
+			return [$document->getOverpaid(), $document->getOverpaidKept()];
+		};
+		try {
+			$payments->keepOverpaid(self::USER, $this->companyId, $invoice, true);
+			self::fail('Nothing to keep');
+		} catch (ValidationException $e) {
+			self::assertArrayHasKey('amount', $e->errors);
+		}
+		$this->pay($invoice, '119.10');
+		$tax = $this->vatReturn()['outputTax'];
+		$payments->keepOverpaid(self::USER, $this->companyId, $invoice, true);
+		self::assertSame([10, 10], $state());
+		self::assertSame(1902, $tax);
+		self::assertSame($tax, $this->vatReturn()['outputTax']);
+
+		// More than was kept is shown again
+		$this->pay($invoice, '5');
+		self::assertSame([510, 10], $state());
+		$payments->keepOverpaid(self::USER, $this->companyId, $invoice, true);
+		$payments->keepOverpaid(self::USER, $this->companyId, $invoice, false);
+		self::assertSame([510, 0], $state());
+		$payments->keepOverpaid(self::USER, $this->companyId, $invoice, true);
+		// Paid back after all: the next surplus is a new one
+		$payments->add(self::USER, $this->companyId, $invoice, ['amount' => '5.10', 'paidOn' => date('Y-m-d'), 'refund' => true]);
+		self::assertSame([0, 0], $state());
+	}
+
 	/** Reminder fees are damages without VAT, whatever else was paid too much. */
 	public function testReminderFeesPaidWithTheInvoice(): void {
 		$invoice = $this->document($this->customer('DE'), [['1000', 'standard']], ['type' => 'invoice', 'issueDate' => date('Y-m-d', (int)strtotime('-60 days'))]);

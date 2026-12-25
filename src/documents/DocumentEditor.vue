@@ -403,8 +403,8 @@
 						<p v-else-if="doc.type === 'invoice' && !isTemplate" class="muted">
 							{{ t('faktura', 'Due {date}', { date: dueDateText }) }}
 						</p>
-						<p v-if="discountText" class="muted">
-							{{ discountText }}
+						<p v-if="discountText || discountDropped" class="muted">
+							{{ discountText || t('faktura', 'No cash discount: collected by direct debit') }}
 						</p>
 					</section>
 
@@ -504,8 +504,8 @@
 									:error="!!errors.discountDays"
 									:helperText="errText('discountDays')" />
 							</div>
-							<p v-if="form.paymentMeans === 'direct_debit' && form.discountPercent" class="muted">
-								{{ t('faktura', 'With direct debit there is no cash discount: the full amount is collected.') }}
+							<p v-if="discountDropped" class="muted">
+								{{ discountDropped }}
 							</p>
 							<NcSelect
 								:inputLabel="t('faktura', 'Document language')"
@@ -672,6 +672,9 @@ const dateNotes = ref([])
 /** what to know before finalizing, see DocumentService::hints() */
 const hints = ref([])
 const discountHint = computed(() => {
+	if (hints.value.some((h) => h.kind === 'direct_debit')) {
+		return t('faktura', 'The invoice is collected by direct debit, so the agreed cash discount falls away: the full amount of {total} is collected.', { total: money(doc.value.grossTotal) }, undefined, { escape: false })
+	}
 	const hint = hints.value.find((h) => h.kind === 'discount')
 	if (!hint) {
 		return ''
@@ -917,11 +920,25 @@ const summary = computed(() => {
 	})))
 })
 
+/** The invoice will be collected by direct debit: chosen, or because the customer has a mandate */
+const byDirectDebit = computed(() => form.value.paymentMeans === 'direct_debit'
+	|| (!form.value.paymentMeans && !!doc.value?.directDebit && form.value.customerId === doc.value.customerId))
+
+/** Why the cash discount of the form does not count */
+const discountDropped = computed(() => {
+	if (doc.value?.type !== 'invoice' || !(Number(parseDecimal(form.value.discountPercent)) > 0) || !byDirectDebit.value) {
+		return ''
+	}
+	return form.value.paymentMeans === 'direct_debit'
+		? t('faktura', 'With direct debit there is no cash discount: the full amount is collected.')
+		: t('faktura', 'The customer has a SEPA mandate. The full amount is collected by direct debit, so there is no cash discount. To grant it, choose "Bank transfer" as payment.')
+})
+
 /** Amount and last day of the cash discount, as the finalization will compute them */
 const discountText = computed(() => {
 	const percent = parseDecimal(form.value.discountPercent)
 	const days = parseInt(form.value.discountDays, 10)
-	if (doc.value?.type !== 'invoice' || !(Number(percent) > 0) || Number.isNaN(days) || form.value.paymentMeans === 'direct_debit') {
+	if (doc.value?.type !== 'invoice' || !(Number(percent) > 0) || Number.isNaN(days) || byDirectDebit.value) {
 		return ''
 	}
 	const params = { percent: formatDecimal(percent, 0), amount: money(summary.value.gross - percentOf(summary.value.gross, percent)) }

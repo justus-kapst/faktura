@@ -284,7 +284,10 @@ class DocumentController extends Controller {
 	/** @return array<string, mixed> */
 	private function full(int $companyId, int $id): array {
 		$data = $this->documents->get($this->userId(), $companyId, $id);
-		return self::presentFull($data) + ['openDownPayments' => $this->downPayments->notDeducted($data['document'])];
+		return self::presentFull($data) + [
+			'openDownPayments' => $this->downPayments->notDeducted($data['document']),
+			'directDebit' => $this->documents->collectedByDirectDebit($data['document']),
+		];
 	}
 
 	/**

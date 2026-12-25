@@ -225,6 +225,8 @@ scoped libraries and validating it with Mustang.
   both (`surplusRows()` where the VAT goes by the invoice, `rows()` where it
   goes by the payment). `documents.overpaid` stores the surplus for lists and
   the bank matching. A refund is a negative payment on the invoice.
+  `documents.overpaid_kept` is what the user keeps: up to it, lists and overview
+  no longer mark the invoice. The figures do not change.
 - Set-off (`PaymentService::offset()`): a surplus settles another open invoice
   of the same customer with two payments of the method `offset` on the same day,
   negative on the overpaid invoice and positive on the other one, linked by

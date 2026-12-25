@@ -560,6 +560,30 @@ class PaymentService {
 		}, $this->db);
 	}
 
+	/**
+	 * Keeps what was paid too much, so that the invoice is no longer shown as
+	 * overpaid, or shows it again. Turnover and VAT stay as they are. If more
+	 * is paid too much later, the invoice is shown again by itself.
+	 */
+	public function keepOverpaid(string $userId, int $companyId, int $documentId, bool $keep): Document {
+		$this->access->requireEditor($userId, $companyId);
+		return $this->atomic(function () use ($userId, $companyId, $documentId, $keep): Document {
+			$this->audit->lock($companyId);
+			/** @var Document $document */
+			$document = $this->documents->findInCompany($companyId, $documentId);
+			if ($keep && $document->getOverpaid() <= 0) {
+				throw new ValidationException(['amount' => 'Nothing was paid too much on this invoice']);
+			}
+			$kept = $keep ? $document->getOverpaid() : 0;
+			if ($document->getOverpaidKept() !== $kept) {
+				$this->audit->record($companyId, $userId, 'document', $documentId, 'overpaid_kept', ['amount' => $kept, 'before' => $document->getOverpaidKept()]);
+				$document->setOverpaidKept($kept);
+				$document = $this->documents->update($document);
+			}
+			return $document;
+		}, $this->db);
+	}
+
 	/** Stores what was paid too much, for all invoices: once after the update, and for a restored backup. */
 	public function recalculateOverpaid(?int $companyId = null): void {
 		foreach ($this->documents->findPaidBeyond($companyId) as ['company_id' => $company, 'id' => $id]) {
@@ -570,6 +594,7 @@ class PaymentService {
 	private function setPaid(Document $document, int $paid): Document {
 		$document->setPaidTotal($paid);
 		$document->setOverpaid($this->overpaid($document)['surplus']);
+		$document->setOverpaidKept(min($document->getOverpaidKept(), $document->getOverpaid()));
 		$document->setPaymentStatus(match (true) {
 			$paid >= $document->getGrossTotal() => 'paid',
 			$paid > 0 => 'partial',
