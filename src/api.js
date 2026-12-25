@@ -211,6 +211,7 @@ export const api = {
 		documentSettings: (id) => request('get', `/companies/${id}/document-settings`),
 		updateDocumentSettings: (id, data) => request('put', `/companies/${id}/document-settings`, data),
 		smallBusiness: (id) => request('get', `/companies/${id}/small-business`),
+		firstVatDay: (id) => request('get', `/companies/${id}/first-vat-day`),
 		options: (id, language) => request('get', `/companies/${id}/options`, undefined, { language }),
 	},
 	customers: {

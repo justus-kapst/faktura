@@ -32,8 +32,9 @@
 				<fieldset :disabled="!canEdit || saving">
 					<EntityForm v-model="form" :fields="shownFields" :errors="errors" />
 				</fieldset>
+				<NcNoteCard v-if="firstVatDayText" type="info" :text="firstVatDayText" />
 				<NcNoteCard v-if="taxChange === 'since'" type="info" :text="t('faktura', 'Reports of earlier periods stay as they are. Those from the given day on are calculated with the new setting: please check returns that you have already filed for them.')" />
-				<NcNoteCard v-if="taxChange === 'all'" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
+				<NcNoteCard v-if="taxChange === 'all' && firstVatDay?.reason !== 'unknown'" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
 				<NcNoteCard v-if="!isNew && (!!form.smallBusiness !== !!company.smallBusiness || (form.smallBusinessSince || null) !== (company.smallBusinessSince || null))" type="info" :text="t('faktura', 'Drafts and recurring invoices are recalculated with the new setting. Drafts for supplies made before the first day entered here keep the old one: the date of supply decides or, without one, the invoice date. Please check the totals afterwards.')" />
 				<div class="company-settings__actions">
 					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
@@ -65,7 +66,7 @@
 
 <script setup>
 import { t } from '@nextcloud/l10n'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, toRaw, watch } from 'vue'
 import NcButton from '@nextcloud/vue/components/NcButton'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import BackupSettings from '../backup/BackupSettings.vue'
@@ -81,6 +82,7 @@ import MemberSettings from './MemberSettings.vue'
 import { api, errorText } from '../api.js'
 import { localToday } from '../documents.js'
 import { companyFields, defaultCompanyCountry } from '../fields.js'
+import { formatDate } from '../format.js'
 import { vReveal } from '../reveal.js'
 import { selectCompany, upsertCompany } from '../store.js'
 import { guardInput } from '../unsaved.js'
@@ -108,7 +110,29 @@ const tabs = [
 
 const fields = companyFields()
 const form = ref({})
-const shownFields = computed(() => fields.filter((field) => !field.when || field.when(form.value, props.company)))
+/** Turned off: from when VAT is due, as the server knows it; reason 'unknown' as long as it has not answered */
+const firstVatDay = ref(null)
+const shownFields = computed(() => fields
+	.filter((field) => !field.when || field.when(form.value, props.company))
+	// Empty would count for all years, although invoices without VAT were issued
+	.map((field) => (field.key === 'smallBusinessSince' && firstVatDay.value?.reason === 'unknown' ? { ...field, required: true } : field)))
+const firstVatDayText = computed(() => {
+	const { day, reason, countsWhenPaid } = firstVatDay.value ?? {}
+	if (reason === 'limit') {
+		return countsWhenPaid
+			? t('faktura', 'With the payment of {date} the turnover exceeded the small business limit, so VAT is due from that day on, also for earlier supplies that are paid later (UStAE 19.7 Abs. 1). Please check the day: Faktura does not know turnover from elsewhere.', { date: formatDate(day) })
+			: t('faktura', 'With the supply of {date} the turnover exceeded the small business limit, so VAT is due from that day on. Earlier supplies stay without VAT (UStR 2000 Rz 996). Please check the day: Faktura does not know turnover from elsewhere.', { date: formatDate(day) })
+	}
+	if (reason === 'previous') {
+		return t('faktura', 'The turnover of the year before was above the small business limit, so VAT is due from the start of this year.')
+	}
+	if (reason === 'unknown') {
+		return countsWhenPaid
+			? t('faktura', 'Please enter the first day with VAT. If the limit was exceeded this year, it is the day of the payment that exceeded it. If you give up the scheme voluntarily, it is the first day of the year: invoices issued without VAT since then have to be corrected.')
+			: t('faktura', 'Please enter the first day with VAT. If the limit including the tolerance of 10 % was exceeded this year, it is the day of the supply that exceeded it. Within the tolerance the scheme goes on until the end of the year. If you give it up voluntarily, it is the first day of the year: invoices issued without VAT since then have to be corrected.')
+	}
+	return null
+})
 /** The data the form started with */
 let stored = {}
 const errors = ref({})
@@ -134,6 +158,7 @@ const canEdit = computed(() => isNew.value || props.company.role === 'owner')
 function reset() {
 	stored = props.company ? { ...props.company } : { countryCode: defaultCompanyCountry(), currency: 'EUR', smallBusiness: false, cashBook: true }
 	form.value = { ...stored }
+	firstVatDay.value = null
 	errors.value = {}
 	message.value = null
 }
@@ -141,11 +166,36 @@ function reset() {
 watch(() => props.company, reset, { immediate: true })
 for (const key of TAX_SETTINGS) {
 	watch(() => !!form.value[key], (value) => {
-		if (!isNew.value) {
-			// A change usually counts from the start of the year; turned back, the stored day is right again
-			form.value[key + 'Since'] = value === !!props.company[key] ? props.company[key + 'Since'] ?? null : localToday().slice(0, 4) + '-01-01'
+		if (isNew.value) {
+			return
 		}
+		if (key === 'smallBusiness') {
+			firstVatDay.value = null
+			if (!value && props.company[key]) {
+				form.value[key + 'Since'] = null
+				suggestFirstVatDay()
+				return
+			}
+		}
+		// A change usually counts from the start of the year; turned back, the stored day is right again
+		form.value[key + 'Since'] = value === !!props.company[key] ? props.company[key + 'Since'] ?? null : localToday().slice(0, 4) + '-01-01'
 	})
+}
+
+/** A wrong day would change the VAT of drafts and returns without notice, so no guess: without an answer the user has to enter it */
+async function suggestFirstVatDay() {
+	const waiting = { day: null, reason: 'unknown', countsWhenPaid: props.company.countryCode === 'DE' }
+	firstVatDay.value = waiting
+	const id = props.company.id
+	const found = await api.companies.firstVatDay(id).catch(() => null)
+	// Turned back, another company, or a day typed in the meantime
+	if (!found || toRaw(firstVatDay.value) !== waiting || props.company?.id !== id) {
+		return
+	}
+	firstVatDay.value = found
+	if (!form.value.smallBusinessSince) {
+		form.value.smallBusinessSince = found.day
+	}
 }
 // The form is part of this view, not of its tab: what was discarded must not come back with the tab
 watch(activeTab, reset)
@@ -164,7 +214,7 @@ guardInput(
  *
  */
 async function save() {
-	errors.value = Object.fromEntries(fields
+	errors.value = Object.fromEntries((isNew.value ? fields : shownFields.value)
 		.filter((f) => f.required && f.type !== 'select' && !String(form.value[f.key] ?? '').trim())
 		.map((f) => [f.key, 'Required']))
 	message.value = null

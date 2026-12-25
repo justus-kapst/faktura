@@ -313,6 +313,36 @@ final class AssetServiceTest extends TestCase {
 		self::assertSame([], $returns->report(self::USER, $this->companyId, 2025, 'year')['inputTaxCorrections']['assets']);
 	}
 
+	/** Sold in the second year: the rest of the period at once. Buildings are only named. */
+	#[DataProvider('soldAssets')]
+	public function testInputTaxOfASoldAssetAndOfABuilding(string $country, string $field, int $rest): void {
+		$this->tearDown();
+		$companies = Server::get(CompanyService::class);
+		$this->companyId = $companies->create(self::USER, [
+			'name' => 'Klein', 'countryCode' => $country, 'taxNumber' => $country === 'DE' ? '12/345/67890' : '12 345/6789', 'smallBusiness' => true,
+			'street' => 'Hauptstraße 1', 'postalCode' => '1010', 'city' => 'Wien',
+		])->getId();
+		$input = ['acquiredOn' => '2025-01-10', 'method' => 'linear'];
+		$this->assets->create(self::USER, $this->companyId, $input + ['name' => 'Maschine', 'cost' => '12000', 'inputTax' => '2000', 'usefulLifeYears' => 8, 'disposedOn' => '2026-05-20', 'disposalKind' => 'sold', 'proceeds' => '6000', 'proceedsOn' => '2026-05-20']);
+		$this->assets->create(self::USER, $this->companyId, $input + ['name' => 'Halle', 'cost' => '120000', 'inputTax' => '20000', 'usefulLifeYears' => 40]);
+		$companies->update(self::USER, $this->companyId, ['smallBusiness' => false, 'smallBusinessSince' => '2026-01-01'] + $companies->get(self::USER, $this->companyId)->jsonSerialize());
+
+		$returns = Server::get(VatReturnService::class);
+		$of = function (string $period) use ($returns, $field): array {
+			$r = $returns->report(self::USER, $this->companyId, 2026, $period);
+			return [array_column($r['fields'], 'tax', 'key')[$field] ?? 0, array_column($r['inputTaxCorrections']['assets'], 'amount', 'asset')];
+		};
+		self::assertSame([$rest, ['Maschine' => $rest]], $of('05'));
+		self::assertSame([0, []], $of('04'));
+		self::assertSame($rest, $of('year')[0]);
+		self::assertSame(['Maschine' => $rest, 'Halle' => null], $of('year')[1]);
+	}
+
+	public static function soldAssets(): iterable {
+		yield 'AT' => ['AT', '063', 160000];
+		yield 'DE' => ['DE', '64', 160000];
+	}
+
 	public static function inputTaxCorrections(): iterable {
 		yield 'AT' => ['AT', '20', ['063' => 70000, '095' => -70000], ['063' => 70000, '095' => -70000]];
 		yield 'DE, only in the annual return' => ['DE', '19', ['64' => 68000, '83' => -68000], []];

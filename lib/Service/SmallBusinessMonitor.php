@@ -147,15 +147,71 @@ class SmallBusinessMonitor {
 	}
 
 	/**
+	 * The first day with VAT if a small business turns the setting off now.
+	 * Within a year that is the day the limit was exceeded: from this supply
+	 * on (AT UStR 2000 Rz 996), or from this payment on (DE UStAE 19.7 Abs.
+	 * 1). Otherwise the scheme ends with a year.
+	 *
+	 * @return array{day: ?string, reason: string, countsWhenPaid: bool} reason: limit, previous (the turnover of the
+	 *                                                                   year before), year (nothing issued yet), or unknown without a day
+	 */
+	public function firstVatDay(string $userId, int $companyId): array {
+		$this->access->requireMember($userId, $companyId);
+		$company = $this->companies->find($companyId);
+		$today = LocalDate::today($this->time);
+		$year = (int)substr($today, 0, 4);
+		$start = sprintf('%04d-01-01', $year);
+		$whenPaid = $this->limitsInCents($company, $year)['whenPaid'];
+		$found = static fn (?string $day, string $reason): array => ['day' => $day, 'reason' => $reason, 'countsWhenPaid' => $whenPaid];
+
+		// Exceeded last year and not noticed until now
+		$day = TaxHistory::smallBusinessOn($company, sprintf('%04d-01-01', $year - 1)) ? $this->exceededOn($company, $year - 1) : null;
+		if ($day !== null) {
+			return $found($day, 'limit');
+		}
+		$limits = $this->limitsInCents($company, $year);
+		if ($this->turnover($company, $year - 1) > $limits['previous'] && !in_array(self::PREVIOUS, self::checked($company)[$year] ?? [], true)) {
+			return $found($start, 'previous');
+		}
+		$day = $this->exceededOn($company, $year);
+		if ($day !== null && $day <= $today) {
+			return $found($day, 'limit');
+		}
+		$issued = $this->turnover($company, $year) !== 0 || $this->documents->sumSuppliedByDay($companyId, $year) !== [];
+		return $issued ? $found(null, 'unknown') : $found($start, 'year');
+	}
+
+	/** The day on which the turnover of a year exceeded its limit, null if it did not or the user has overruled it */
+	private function exceededOn(Company $company, int $year): ?string {
+		$limits = $this->limitsInCents($company, $year);
+		if (in_array(self::CURRENT, self::checked($company)[$year] ?? [], true)) {
+			return null;
+		}
+		$days = $limits['whenPaid'] ? [] : $this->documents->sumSuppliedByDay((int)$company->getId(), $year);
+		foreach ($this->received($company, $year, !$limits['whenPaid']) as $row) {
+			$days[$row['date']] = ($days[$row['date']] ?? 0) + $row['base'];
+		}
+		ksort($days);
+		$sum = 0;
+		foreach ($days as $day => $amount) {
+			$sum += $amount;
+			if ($sum > $limits['current']) {
+				return (string)$day;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * Turnover received in a year, invoices and cash income.
 	 *
 	 * @return list<array{key: string, number: string, date: string, payment_id: ?int, base: int, exempt: bool}>
 	 */
-	private function received(Company $company, int $year): array {
+	private function received(Company $company, int $year, bool $onlyCash = false): array {
 		$from = sprintf('%04d-01-01', $year);
 		$to = sprintf('%04d-01-01', $year + 1);
 		$rows = [];
-		foreach ($this->paidTaxes->between((int)$company->getId(), $from, $to) as $r) {
+		foreach ($onlyCash ? [] : $this->paidTaxes->between((int)$company->getId(), $from, $to) as $r) {
 			if ($r['category'] !== PaidTaxes::EXCESS) {
 				// Invoices only have the category E when they were issued as a small business
 				$rows[] = ['key' => 'i' . $r['invoice_id'], 'number' => $r['number'], 'date' => $r['date'], 'payment_id' => $r['payment_id'], 'base' => $r['base'], 'exempt' => $r['category'] === 'E'];

@@ -49,6 +49,41 @@ it('asks since when a change of the VAT method counts', async () => {
 	wrapper.unmount()
 })
 
+it('suggests the first day with VAT, or asks for it', async () => {
+	const company = { id: 1, name: 'Muster', countryCode: 'AT', street: 'Ring 1', postalCode: '1010', city: 'Wien', vatCashBasis: true, smallBusiness: true, smallBusinessSince: null, role: 'owner' }
+	const ask = vi.spyOn(api.companies, 'firstVatDay')
+	const update = vi.spyOn(api.companies, 'update')
+	const wrapper = mount(CompanySettings, { props: { company }, shallow: true })
+	const form = () => wrapper.findComponent({ name: 'EntityForm' })
+	const since = () => form().props('modelValue').smallBusinessSince
+	const type = async (data) => {
+		await form().vm.$emit('update:modelValue', { ...form().props('modelValue'), ...data })
+		await flushPromises()
+	}
+	const notes = () => wrapper.findAllComponents({ name: 'NcNoteCard' }).map((n) => n.props('text')).join('|')
+	ask.mockResolvedValueOnce({ day: '2026-08-16', reason: 'limit', countsWhenPaid: false })
+	await type({ smallBusiness: false })
+	expect(since()).toBe('2026-08-16')
+	expect(notes()).toContain('Earlier supplies stay without VAT')
+	await type({ smallBusiness: true })
+	expect(since()).toBe(null)
+	expect(notes()).toBe('')
+
+	// Not known, also when the server does not answer: no day, and none may be left out
+	for (const answer of [() => Promise.resolve({ day: null, reason: 'unknown', countsWhenPaid: false }), () => Promise.reject(new Error('offline'))]) {
+		ask.mockImplementationOnce(answer)
+		await type({ smallBusiness: false })
+		expect(since()).toBe(null)
+		expect(notes()).toContain('Please enter the first day with VAT.')
+		await wrapper.find('form').trigger('submit')
+		await flushPromises()
+		expect(form().props('errors')).toEqual({ smallBusinessSince: 'Required' })
+		expect(update).not.toHaveBeenCalled()
+		await type({ smallBusiness: true })
+	}
+	wrapper.unmount()
+})
+
 it('asks before company data is left that is not saved', async () => {
 	confirmAction.mockClear()
 	const company = { id: 1, name: 'Muster', countryCode: 'AT', street: 'Ring 1', postalCode: '1010', city: 'Wien', phone: null, role: 'owner' }

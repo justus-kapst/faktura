@@ -225,24 +225,30 @@ class DocumentMapper extends CompanyScopedMapper {
 	 * document, its own date counts.
 	 */
 	public function sumSuppliedInYear(int $companyId, int $year): int {
+		return array_sum($this->sumSuppliedByDay($companyId, $year));
+	}
+
+	/** @return array<string, int> net amount by day of the supply (Y-m-d) in cents, ascending, see sumSuppliedInYear() */
+	public function sumSuppliedByDay(int $companyId, int $year): array {
 		$qb = $this->db->getQueryBuilder();
 		$supplied = $qb->createFunction('COALESCE(' . $qb->getColumnName('service_date_to') . ', ' . $qb->getColumnName('service_date_from') . ', ' . $qb->getColumnName('issue_date') . ')');
-		$qb->select('type')
-			->selectAlias($qb->func()->sum('net_total'), 'total')
+		$qb->select('type', 'net_total')
+			->selectAlias($supplied, 'supplied')
 			->from($this->getTableName())
 			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
 			->andWhere($qb->expr()->eq('status', $qb->createNamedParameter('final')))
 			->andWhere($qb->expr()->in('type', $qb->createNamedParameter(['invoice', 'credit_note'], IQueryBuilder::PARAM_STR_ARRAY)))
 			->andWhere($qb->expr()->gte($supplied, $qb->createNamedParameter(sprintf('%04d-01-01', $year))))
-			->andWhere($qb->expr()->lt($supplied, $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))))
-			->groupBy('type');
+			->andWhere($qb->expr()->lt($supplied, $qb->createNamedParameter(sprintf('%04d-01-01', $year + 1))));
 		$result = $qb->executeQuery();
-		$sum = 0;
+		$days = [];
 		while ($row = $result->fetch()) {
-			$sum += ($row['type'] === 'credit_note' ? -1 : 1) * (int)$row['total'];
+			$day = substr((string)$row['supplied'], 0, 10);
+			$days[$day] = ($days[$day] ?? 0) + ($row['type'] === 'credit_note' ? -1 : 1) * (int)$row['net_total'];
 		}
 		$result->closeCursor();
-		return $sum;
+		ksort($days);
+		return $days;
 	}
 
 	/**

@@ -92,4 +92,11 @@ class CompanyController extends Controller {
 			'untaxed' => $this->smallBusiness->untaxedThisYear($this->userId(), $companyId),
 		]);
 	}
+
+	/** From when VAT is due if the small business setting is turned off now. */
+	#[NoAdminRequired]
+	#[FrontpageRoute(verb: 'GET', url: '/api/companies/{companyId}/first-vat-day')]
+	public function firstVatDay(int $companyId): Response {
+		return $this->handle(fn () => $this->smallBusiness->firstVatDay($this->userId(), $companyId));
+	}
 }

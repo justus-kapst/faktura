@@ -524,6 +524,46 @@ final class DocumentServiceTest extends TestCase {
 		self::assertSame(971000, $this->documents->finalize('alice', $id, $draft)->getGrossTotal());
 	}
 
+	/** Turning the setting off: the day the limit was exceeded, 1 January only if that is right */
+	public function testFirstDayWithVat(): void {
+		$companies = Server::get(CompanyService::class);
+		$monitor = Server::get(SmallBusinessMonitor::class);
+		$year = (int)substr(LocalDate::today(Server::get(ITimeFactory::class)), 0, 4);
+		$last = $year - 1;
+		// Invoices with day of supply, day of payment and net amount => day and reason
+		$cases = [
+			'nothing issued' => [[], [$year . '-01-01', 'year'], [$year . '-01-01', 'year']],
+			'below the limits' => [[[$year . '-01-01', $year . '-01-01', '1000']], [null, 'unknown'], [null, 'unknown']],
+			'above the one for the next year' => [[[$last . '-05-01', $last . '-06-01', '30000'], [$last . '-05-02', $last . '-06-02', '26000']], [$year . '-01-01', 'previous'], [$year . '-01-01', 'previous']],
+			'exceeded last year' => [[[$last . '-05-01', $last . '-09-01', '60000'], [$last . '-07-01', $last . '-08-01', '1000'], [$last . '-07-20', $last . '-10-01', '45000']], [$last . '-07-01', 'limit'], [$last . '-10-01', 'limit']],
+			'exceeded this year' => [[[$year . '-01-01', $year . '-01-01', '101000']], [$year . '-01-01', 'limit'], [$year . '-01-01', 'limit']],
+			// Supplied last year, paid this year
+			'open at the end of the year' => [[[$last . '-12-01', $year . '-01-01', '101000']], [$last . '-12-01', 'limit'], [$year . '-01-01', 'limit']],
+		];
+		foreach ($cases as $name => [$invoices, $austria, $germany]) {
+			[$company, $customer] = $this->setUpCompany(smallBusiness: true);
+			$id = (int)$company->getId();
+			$country = static fn (string $code) => $companies->update('alice', $id, ['countryCode' => $code] + $companies->get('alice', $id)->jsonSerialize());
+			$country('DE'); // counts what is paid, so all of them can be issued
+			$issued = [];
+			foreach ($invoices as [$supplied, $paid, $price]) {
+				$d = (int)$this->documents->create('alice', $id, ['type' => 'invoice', 'customerId' => $customer->getId(), 'issueDate' => $supplied, 'lines' => [['name' => 'Projekt', 'quantity' => '1', 'unitPrice' => $price]]])->getId();
+				$monitor->confirm('alice', $id, $d); // forgotten again below
+				$this->documents->finalize('alice', $id, $d);
+				$issued[] = [$d, $paid, $price];
+			}
+			foreach ($issued as [$d, $paid, $price]) {
+				Server::get(PaymentService::class)->add('alice', $id, $d, ['amount' => $price, 'paidOn' => $paid, 'method' => 'transfer']);
+			}
+			$row = $companies->get('alice', $id);
+			$row->setSmallBusinessChecked(null);
+			Server::get(\OCA\Faktura\Db\CompanyMapper::class)->update($row);
+			self::assertSame(['day' => $germany[0], 'reason' => $germany[1], 'countsWhenPaid' => true], $monitor->firstVatDay('alice', $id), 'DE ' . $name);
+			$country('AT');
+			self::assertSame(['day' => $austria[0], 'reason' => $austria[1], 'countsWhenPaid' => false], $monitor->firstVatDay('alice', $id), 'AT ' . $name);
+		}
+	}
+
 	/** The day of the supply decides, also for what is invoiced after the change (AT UStR 2000 Rz 996, DE UStAE 19.7) */
 	public function testSuppliesBeforeAChangeKeepTheirTax(): void {
 		$companies = Server::get(CompanyService::class);
