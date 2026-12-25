@@ -51,16 +51,22 @@ class CashBookPdf {
 
 	/**
 	 * Takings of the day, worked out backwards: counted cash plus what went
-	 * out, minus what was there before and what came in otherwise.
+	 * out, minus what was there before and what came in otherwise. What moved
+	 * after the count is not in it and leads on to the closing balance.
 	 *
 	 * @param array<string, mixed> $day
-	 * @param ?array<string, mixed> $count
+	 * @param ?array<string, mixed> $count see CashBookService::countNow()
 	 * @return array<string, mixed>
 	 */
 	public function dayModel(Company $company, string $date, array $day, ?array $count): array {
 		$money = self::moneyFormat($company);
 		$sums = [];
+		$after = [];
 		foreach ($day['entries'] as $e) {
+			if (in_array($e['id'], $count['movedAfter'] ?? [], true)) {
+				$after[] = $e;
+				continue;
+			}
 			$key = $e['type'] === CashTypes::DIFFERENCE ? $e['type'] : $e['type'] . ':' . $e['direction'];
 			$sums[$key] = ($sums[$key] ?? 0) + $e['amount'];
 		}
@@ -92,9 +98,22 @@ class CashBookPdf {
 		if (isset($sums['difference'])) {
 			$rows[] = ['label' => 'Davon als Kassendifferenz gebucht', 'amount' => $money($sums['difference']), 'sum' => false];
 		}
+		$later = [];
+		if ($after !== []) {
+			$open = $cash - $day['closingBalance'] + array_sum(array_column($after, 'amount'));
+			$later[] = ['label' => 'Kassenbestand laut Kassensturz (gezählt)', 'amount' => $money($cash), 'sum' => true];
+			if ($open !== 0) {
+				$later[] = ['label' => 'Ausgleich der nicht gebuchten Differenz', 'amount' => $money(-$open), 'sum' => false];
+			}
+			foreach ($after as $e) {
+				$later[] = ['label' => $e['number'] . ' ' . CashTypes::label($e['type'], $e['direction']) . ', erfasst am ' . self::time($e['createdAt']), 'amount' => $money($e['amount']), 'sum' => false];
+			}
+			$later[] = ['label' => '= Kassenbestand laut Kassenbuch am Ende des Tages', 'amount' => $money($day['closingBalance']), 'sum' => true];
+		}
 		return $this->frame($company) + [
 			'title' => 'Kassenbericht ' . self::date($date),
 			'rows' => $rows,
+			'later' => $later,
 			'count' => $count === null ? null : [
 				'counted' => $money($count['counted']), 'by' => (string)$count['createdBy'], 'at' => self::time($count['createdAt']), 'note' => (string)$count['note'],
 			],

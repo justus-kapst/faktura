@@ -14,20 +14,20 @@ describe('cash book helpers', () => {
 	})
 
 	it('says what became of a cash count', () => {
-		const count = (data) => countResult({ counted: 10000 + (data.difference ?? 0), expected: 10000, difference: 0, booked: false, reversed: false, balance: 10000, ...data })
+		const count = (data) => countResult({ counted: 10000 + (data.difference ?? 0), expected: 10000, difference: 0, booked: false, reversed: false, balance: 10000, open: 0, ...data })
 		expect(count({})).toEqual({ open: 0, changed: false })
 		// Sold in the afternoon: no cash difference
 		expect(count({ balance: 15000 })).toEqual({ open: 0, changed: true })
-		expect(count({ difference: -500 })).toEqual({ open: -500, changed: false })
+		expect(count({ difference: -500, open: -500 })).toEqual({ open: -500, changed: false })
 		// The missing receipt was found and recorded, or something else was
 		expect(count({ difference: -500, balance: 9500 })).toEqual({ open: 0, changed: true })
-		expect(count({ difference: -500, balance: 12000 })).toEqual({ open: -500, changed: true })
+		expect(count({ difference: -500, open: -500, balance: 12000 })).toEqual({ open: -500, changed: true })
 		// Booked, and the booking reversed on the same or on a later day
 		const booked = { difference: -500, booked: true, balance: 9500 }
 		expect(count(booked)).toEqual({ open: 0, changed: false })
 		expect(count({ ...booked, balance: 9000 })).toEqual({ open: 0, changed: true })
-		expect(count({ ...booked, balance: 10000, reversed: true })).toEqual({ open: -500, changed: false })
-		expect(count({ ...booked, reversed: true })).toEqual({ open: -500, changed: false })
+		expect(count({ ...booked, open: -500, balance: 10000, reversed: true })).toEqual({ open: -500, changed: false })
+		expect(count({ ...booked, open: -500, reversed: true })).toEqual({ open: -500, changed: false })
 	})
 
 	it('warns by the month in which the VAT of an expense counts', () => {

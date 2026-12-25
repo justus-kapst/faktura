@@ -170,14 +170,13 @@ export function periodWarning(entry, date) {
  * before that day is no cash difference: the money may have moved after the
  * count.
  *
- * @param {object} count cash count with the current balance of its day
+ * @param {object} count cash count with the current balance of its day and the difference still open, see CashBookService::countNow()
  * @return {{open: number, changed: boolean}} difference found by the count that is not in the book, and whether the book was changed since
  */
 export function countResult(count) {
 	const booked = count.expected + (count.booked ? count.difference : 0)
 	return {
-		// Not booked, but the missing entry was made since: settled as well
-		open: (count.booked && !count.reversed) || (!count.booked && count.counted === count.balance) ? 0 : count.difference,
+		open: count.open,
 		changed: count.balance !== booked && !(count.reversed && count.balance === count.expected),
 	}
 }

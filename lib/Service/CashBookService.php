@@ -10,6 +10,7 @@ namespace OCA\Faktura\Service;
 use DateTimeImmutable;
 use DateTimeZone;
 use OCA\Faktura\CashBook\CashTypes;
+use OCA\Faktura\CashBook\CountedEntries;
 use OCA\Faktura\CashBook\VatSplit;
 use OCA\Faktura\Country\CountryRegistry;
 use OCA\Faktura\Db\CashBook;
@@ -496,7 +497,7 @@ class CashBookService {
 		$rows = $this->rows($book, $date, LocalDate::dayAfter($date));
 		$counts = $this->counts->findBetween($companyId, $date, LocalDate::dayAfter($date));
 		return [
-			'content' => $this->pdf->renderDay($this->companies->find($companyId), $date, $rows, $counts === [] ? null : self::countJson(end($counts))),
+			'content' => $this->pdf->renderDay($this->companies->find($companyId), $date, $rows, $counts === [] ? null : $this->countNow($book, end($counts))),
 			'filename' => 'Kassenbericht-' . $date . '.pdf',
 		];
 	}
@@ -908,8 +909,7 @@ class CashBookService {
 		$closing = $closings[$month] ?? null;
 		$reversed = array_flip($this->entries->reversedIds($book->getCompanyId()));
 		return $rows + [
-			// With the balance of the book at the end of that day as it is now: entries may have been added since the count
-			'counts' => array_map(fn (CashCount $c): array => self::countJson($c, isset($reversed[$c->getEntryId() ?? 0])) + ['balance' => $this->ledger->balance($book, $c->getCountedOn())],
+			'counts' => array_map(fn (CashCount $c): array => $this->countNow($book, $c, isset($reversed[$c->getEntryId() ?? 0])),
 				$this->counts->findBetween($book->getCompanyId(), $from, $to)),
 			// Closed months: do entries and carry-over still match what was closed?
 			'intact' => $rows['entriesIntact'] && ($closing === null || (
@@ -918,6 +918,56 @@ class CashBookService {
 				&& $closing->getOpeningBalance() === $rows['opening'] && $closing->getClosingBalance() === $rows['closingBalance']
 			)),
 		];
+	}
+
+	/**
+	 * A count compared with the book as it is now: entries may have been added
+	 * since. "balance" is that of the book at the end of the day, "open" the
+	 * difference that is still neither booked nor explained, "movedAfter" the
+	 * ids of the entries that moved cash after the count.
+	 *
+	 * @return array<string, mixed>
+	 */
+	private function countNow(CashBook $book, CashCount $c, bool $reversed = false): array {
+		$balance = $this->ledger->balance($book, $c->getCountedOn());
+		// An earlier day is over at the count: what is dated there was missing in the book
+		$later = array_values(array_filter($this->recordedAfter($c, $balance), static fn (CashEntry $e): bool => $e->getEntryDate() === $c->getCountedOn()));
+		// Taking back the booked difference moves no cash, it opens the difference again
+		$movements = array_values(array_filter($later, static fn (CashEntry $e): bool => $c->getEntryId() === null || $e->getReversesId() !== $c->getEntryId()));
+		$after = CountedEntries::movedAfter($c->getCounted() - $balance + CountedEntries::sum($movements), $movements);
+		$open = $c->getCounted() - $balance + CountedEntries::sum($after);
+		if ($reversed && count($movements) === count($later)) {
+			// Taken back on a later day
+			$open += $c->getDifference();
+		}
+		return self::countJson($c, $reversed) + ['balance' => $balance, 'open' => $open, 'movedAfter' => array_map(static fn (CashEntry $e): int => (int)$e->getId(), $after)];
+	}
+
+	/**
+	 * Entries up to the day of the count that were recorded after it.
+	 *
+	 * @param int $balance balance at the end of that day as it is now
+	 * @return list<CashEntry>
+	 */
+	private function recordedAfter(CashCount $c, int $balance): array {
+		$since = $this->entries->findRecordedSince($c->getCompanyId(), $c->getCountedOn(), $c->getCreatedAt());
+		if ($c->getEntryId() !== null) {
+			// The count has booked an entry itself, which marks its place
+			return array_values(array_filter($since, static fn (CashEntry $e): bool => (int)$e->getId() > $c->getEntryId()));
+		}
+		// Recorded in the same second: the count came where the book had the balance it was compared with
+		$balance -= CountedEntries::sum($since);
+		$before = 0;
+		foreach ($since as $i => $e) {
+			if ($e->getCreatedAt() !== $c->getCreatedAt()) {
+				break;
+			}
+			$balance += $e->getAmount();
+			if ($balance === $c->getExpected()) {
+				$before = $i + 1;
+			}
+		}
+		return array_slice($since, $before);
 	}
 
 	/**

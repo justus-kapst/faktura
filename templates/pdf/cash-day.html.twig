@@ -11,6 +11,15 @@
 	</tbody>
 </table>
 
+{% if later is not empty %}
+<h2>Kassenbewegungen nach dem Kassensturz</h2>
+<table class="t">
+	<tbody>
+	{% for r in later %}<tr{% if r.sum %} class="carry"{% endif %}><td>{{ r.label }}</td><td class="r nowrap">{{ r.amount }}</td></tr>{% endfor %}
+	</tbody>
+</table>
+{% endif %}
+
 {% if pieces is not empty %}
 <h2>Zählprotokoll</h2>
 <table class="t">

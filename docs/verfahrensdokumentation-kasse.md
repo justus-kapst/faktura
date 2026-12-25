@@ -27,7 +27,7 @@ nicht Zutreffendes streichen. Der Text ersetzt keine steuerliche Beratung.
    [Nur bei Verkauf von Waren an viele unbekannte Personen gegen Barzahlung: Tageseinnahme durch Zählen ermitteln, siehe Nr. 5.]
 3. **Einkauf:** am selben Tag über „Geld raus“ erfassen, Quittung fotografieren oder scannen und anhängen.
 4. **Privatentnahme, Privateinlage, Bank:** am selben Tag erfassen. Als Beleg dient der Bankbeleg oder der Eigenbeleg aus Faktura, unterschrieben von [Person].
-5. **Kassensturz:** [täglich / wöchentlich] nach Geschäftsschluss durch [Person], mit Scheinen und Münzen. Abweichungen werden geklärt; nur ungeklärte werden als Kassendifferenz gebucht. [Offene Ladenkasse: täglich Kassenbericht als PDF erzeugen und unterschreiben.]
+5. **Kassensturz:** [täglich / wöchentlich] nach Geschäftsschluss durch [Person], mit Scheinen und Münzen. Abweichungen werden geklärt; nur ungeklärte werden als Kassendifferenz gebucht. [Offene Ladenkasse: täglich Kassenbericht als PDF erzeugen und unterschreiben.] Geld, das nach dem Zählen bewegt wird (z. B. Einzahlung auf die Bank), wird danach erfasst; der Kassenbericht weist es getrennt aus.
 6. **Fehler:** nichts wird gelöscht. Falsche Buchungen werden mit Grund storniert oder über „Korrigieren“ ersetzt. Original und Storno bleiben sichtbar.
 7. **Monatsabschluss:** bis zum [Tag] des Folgemonats durch [Person], nach einem Kassensturz.
 

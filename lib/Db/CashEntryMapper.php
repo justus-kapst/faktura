@@ -40,6 +40,22 @@ class CashEntryMapper extends CompanyScopedMapper {
 		return $this->findEntities($qb);
 	}
 
+	/**
+	 * Entries dated on or before the day that were recorded at that time or later.
+	 *
+	 * @return list<CashEntry> in the order recorded
+	 */
+	public function findRecordedSince(int $companyId, string $date, int $time): array {
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($qb->expr()->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($qb->expr()->lte('entry_date', $qb->createNamedParameter($date)))
+			->andWhere($qb->expr()->gte('created_at', $qb->createNamedParameter($time, IQueryBuilder::PARAM_INT)))
+			->orderBy('id', 'ASC');
+		return $this->findEntities($qb);
+	}
+
 	/** Sum of all entries before the day, in cents. */
 	public function sumBefore(int $companyId, string $date): int {
 		$qb = $this->db->getQueryBuilder();

@@ -29,7 +29,7 @@ class CashBookTools implements ToolProvider {
 	public function tools(): array {
 		return [
 			new Tool('list_cash_entries', 'cash_book', 'List cash book entries',
-				'Entries of the cash book with the balance after each of them, opening and closing balance, totals (also per category) and the current balance ("balance"). Amounts are cents; negative = out of the cash box. Give a month or a period; default is the current month.',
+				'Entries of the cash book with the balance after each of them, opening and closing balance, totals (also per category) and the current balance ("balance"). Amounts are cents; negative = out of the cash box. Give a month or a period; default is the current month. A month also has its cash counts: "difference" as it was counted, "open" what is still neither booked nor explained by entries made since, "movedAfter" the ids of the entries that moved cash after the count.',
 				Schema::company([
 					'month' => Schema::string('Month as YYYY-MM'),
 					'from' => Schema::date('First day of a period (with until)'),
@@ -115,7 +115,7 @@ class CashBookTools implements ToolProvider {
 						'application/pdf', $pdf['content'], ['filename' => $pdf['filename']]);
 				}, readOnly: true, idempotent: true),
 			new Tool('get_cash_day_report', 'cash_book', 'Get daily cash report',
-				'Daily cash report (Kassenbericht) as PDF: takings of the day worked out backwards from the counted cash.',
+				'Daily cash report (Kassenbericht) as PDF: takings of the day worked out backwards from the counted cash. Cash moved after the count (e.g. taken to the bank) is shown separately.',
 				Schema::company(['date' => Schema::date('Day')], ['date']),
 				function (Args $a, string $u): ToolResult {
 					$companyId = $a->companyId();

@@ -127,6 +127,29 @@ each count offers the daily cash report (Kassenbericht) as PDF: counted cash
 plus expenses and withdrawals, minus the balance of the day before and
 deposits, is the takings of the day; with the notes and coins counted.
 
+**Entries made after the count.** The report uses the last count of the day.
+Money that moved after it, e.g. the takings taken to the bank, was still in the
+box when it was counted. Such entries are left out of the calculation and shown
+below it, from the counted cash to the closing balance of the book. An entry
+recorded after the count can also be one that was missing at the count, e.g. a
+forgotten receipt. Faktura decides like this, for entries dated on the day of
+the count:
+
+1. If all of them together are exactly the difference left open by the count,
+   or all except bank and private transfers are, these were missing. Nothing is
+   open if the count matched or its difference was booked; so a corrected entry
+   (reversal and new entry with the same amount) stays in the calculation.
+2. Otherwise each entry that brings the book nearer to the counted cash was
+   missing, except transfers. These then count as moved after the count.
+3. All others moved after the count, e.g. a sale in the evening when the count
+   had matched.
+
+An entry dated on an earlier day was missing in any case. Reversing the booked
+difference opens it again. "Recorded after the count" goes by the order of
+recording: a receipt added days later for that day is treated the same way. The
+amounts alone cannot always tell what happened. If a difference was left open
+and several things were recorded afterwards, check the report, or count again.
+
 ## Closing a month
 
 Owners and editors can close a month. Months are closed one after the other, once they are over. A closed month
