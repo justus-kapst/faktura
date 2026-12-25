@@ -93,6 +93,24 @@ final class InvoiceFixtures {
 		]);
 	}
 
+	/** Quantities and prices with more than two decimals, also after a discount */
+	public static function manyDecimals(array $overrides = []): InvoiceData {
+		return self::invoice('invoice', $overrides + [
+			'lines' => [
+				new InvoiceLine(1, 'Beratung', null, '0.125', 'HUR', '95', '0', 'S', '20', Money::of('11.88')),
+				new InvoiceLine(2, 'Schrauben', null, '10000', 'C62', '0.004', '0', 'S', '20', Money::of('40.00')),
+				new InvoiceLine(3, 'Kabel', null, '12.345', 'MTR', '1.2345', '0', 'S', '20', Money::of('15.24')),
+				new InvoiceLine(4, 'Etiketten', null, '1000', 'C62', '0.055', '2.5', 'S', '20', Money::of('53.63')),
+				new InvoiceLine(5, 'Dichtung', null, '3', 'C62', '1.123456', '0', 'S', '20', Money::of('3.37')),
+				new InvoiceLine(6, 'Unterlegscheiben', null, '100000', 'C62', '0.0125', '2.5', 'S', '20', Money::of('1218.75')),
+			],
+			'taxes' => [['category' => 'S', 'rate' => '20', 'base' => Money::of('1342.87'), 'tax' => Money::of('268.57'), 'exemption' => null]],
+			'netTotal' => Money::of('1342.87'),
+			'taxTotal' => Money::of('268.57'),
+			'grossTotal' => Money::of('1611.44'),
+		]);
+	}
+
 	public static function smallBusiness(): InvoiceData {
 		$note = 'Umsatzsteuerfrei aufgrund der Kleinunternehmerregelung gemäß § 6 Abs. 1 Z 27 UStG.';
 		return new InvoiceData(

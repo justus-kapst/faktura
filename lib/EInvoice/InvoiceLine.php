@@ -12,6 +12,9 @@ use OCA\Faktura\Vendor\Brick\Math\BigDecimal;
 use OCA\Faktura\Vendor\Brick\Math\RoundingMode;
 
 final class InvoiceLine {
+	/** A discounted price can have more places than the 6 of a price; with 8, 100,000 times the price is still right to the cent */
+	private const NET_PRICE_SCALE = 8;
+
 	public function __construct(
 		public readonly int $position,
 		public readonly string $name,
@@ -46,6 +49,6 @@ final class InvoiceLine {
 	/** Unit price after the line discount, as decimal string (BT-146). */
 	public function netUnitPrice(): string {
 		$factor = BigDecimal::one()->minus(BigDecimal::of($this->discountPercent)->dividedBy(100, 10, RoundingMode::UNNECESSARY));
-		return (string)BigDecimal::of($this->unitPrice)->multipliedBy($factor)->toScale(6, RoundingMode::HALF_UP)->strippedOfTrailingZeros();
+		return (string)BigDecimal::of($this->unitPrice)->multipliedBy($factor)->toScale(self::NET_PRICE_SCALE, RoundingMode::HALF_UP)->strippedOfTrailingZeros();
 	}
 }
