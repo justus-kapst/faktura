@@ -41,6 +41,13 @@ it has to be quick to read:
   to a page in `docs/`, linked with its full address (`https://…`), because
   Nextcloud drops relative links.
 
+## Security reports
+
+Please report vulnerabilities privately, not in an issue or pull request:
+[Report a vulnerability](https://github.com/k-fischer/faktura/security/advisories/new).
+Reports and proposed fixes are listed under **Security → Advisories**. Until
+they are published, only the people involved can see them.
+
 ## Releases
 
 A release moves `develop` into `main`:
