@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Backup;
 
+use OCA\Faktura\AppInfo\Application;
 use OCA\Faktura\Exception\ValidationException;
 use OCA\Faktura\Service\AuditLogService;
+use OCA\Faktura\Service\ChangedFigures;
 use OCA\Faktura\Service\CompanyAccess;
 use OCA\Faktura\Service\DesignService;
 use OCA\Faktura\Service\DocumentExportService;
@@ -20,6 +22,7 @@ use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
 use OCP\Files\NotFoundException;
+use OCP\IAppConfig;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use Psr\Log\LoggerInterface;
@@ -58,6 +61,7 @@ class BackupRestorer {
 		private PaymentService $payments,
 		private ITimeFactory $time,
 		private LoggerInterface $logger,
+		private IAppConfig $config,
 	) {
 	}
 
@@ -165,6 +169,13 @@ class BackupRestorer {
 		$company['bank_sync_settings'] = self::disableBankSync($company['bank_sync_settings'] ?? null);
 		foreach (BackupTables::REDACTED['faktura_companies'] as $column) {
 			$company[$column] = null;
+		}
+		$manifest = json_decode((string)$zip->getFromName('manifest.json'), true);
+		if (!array_key_exists('figures_changed_at', $company)) {
+			// Up to version 0.12 the reports of the backup were calculated in another way, see ChangedFigures
+			$company['figures_changed_at'] = version_compare((string)($manifest['app']['version'] ?? ''), '0.13.0', '<')
+				? (int)strtotime((string)($manifest['createdAt'] ?? '')) + 1
+				: ($this->config->getValueInt(Application::APP_ID, ChangedFigures::SINCE) ?: null);
 		}
 		$companyId = $this->insert('faktura_companies', $company, $warnings);
 		$ids['faktura_companies'][$oldCompanyId] = $companyId;
@@ -281,7 +292,6 @@ class BackupRestorer {
 				'company_id' => $companyId, 'user_id' => $userId, 'role' => CompanyAccess::ROLE_OWNER, 'created_at' => $now,
 			], $warnings);
 		}
-		$manifest = json_decode((string)$zip->getFromName('manifest.json'), true);
 		$this->audit->record($companyId, $userId, 'company', $companyId, 'restore', [
 			'sha256' => $sha256,
 			'createdAt' => (string)($manifest['createdAt'] ?? ''),

@@ -101,6 +101,8 @@ use OCP\AppFramework\Db\Entity;
  * @method void setDiscountDays(?int $discountDays)
  * @method ?string getDocumentTexts() JSON, see DocumentTexts
  * @method void setDocumentTexts(?string $documentTexts)
+ * @method ?int getFiguresChangedAt() Unix time, see Service\ChangedFigures
+ * @method void setFiguresChangedAt(?int $figuresChangedAt)
  * @method int getCreatedAt()
  * @method void setCreatedAt(int $createdAt)
  * @method int getUpdatedAt()
@@ -129,6 +131,7 @@ class Company extends Entity implements \JsonSerializable {
 	protected ?string $businessStart = null;
 	protected ?string $smallBusinessChecked = null;
 	protected ?string $taxChanges = null;
+	protected ?int $figuresChangedAt = null;
 	protected string $currency = '';
 	protected ?string $iban = null;
 	protected ?string $bic = null;
@@ -177,6 +180,7 @@ class Company extends Entity implements \JsonSerializable {
 		$this->addType('businessStart', 'string');
 		$this->addType('smallBusinessChecked', 'string');
 		$this->addType('taxChanges', 'string');
+		$this->addType('figuresChangedAt', 'integer');
 		$this->addType('currency', 'string');
 		$this->addType('iban', 'string');
 		$this->addType('bic', 'string');
@@ -207,7 +211,7 @@ class Company extends Entity implements \JsonSerializable {
 		$data = ['id' => $this->getId()];
 		foreach (array_keys($this->getFieldTypes()) as $field) {
 			// these have their own endpoints; the mail password never leaves the server
-			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState', 'bankSyncSettings', 'bankSyncSecret', 'documentTexts', 'smallBusinessChecked', 'taxChanges'], true)) {
+			if (!in_array($field, ['id', 'pdfDesign', 'dunningSettings', 'bankCsvMapping', 'accountingSettings', 'mailAccount', 'mailSecret', 'backupSettings', 'backupState', 'bankSyncSettings', 'bankSyncSecret', 'documentTexts', 'smallBusinessChecked', 'taxChanges', 'figuresChangedAt'], true)) {
 				$data[$field] = $this->$field;
 			}
 		}

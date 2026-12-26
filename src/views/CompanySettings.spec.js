@@ -84,6 +84,23 @@ it('suggests the first day with VAT, or asks for it', async () => {
 	wrapper.unmount()
 })
 
+it('says which drafts are recalculated when the limit was exceeded', async () => {
+	const texts = async (countryCode, smallBusinessSince) => {
+		vi.spyOn(api.companies, 'firstVatDay').mockResolvedValue({ day: smallBusinessSince, reason: 'limit', countsWhenPaid: countryCode === 'DE' })
+		const company = { id: 1, name: 'Muster', countryCode, smallBusiness: true, smallBusinessSince: null, role: 'owner' }
+		const wrapper = mount(CompanySettings, { props: { company }, shallow: true })
+		const form = wrapper.findComponent({ name: 'EntityForm' })
+		await form.vm.$emit('update:modelValue', { ...form.props('modelValue'), smallBusiness: false })
+		await flushPromises()
+		const text = wrapper.findAllComponents({ name: 'NcNoteCard' }).map((n) => n.props('text')).join('|')
+		wrapper.unmount()
+		return [text.includes('also drafts for supplies made before'), text.includes('keep the old one')]
+	}
+	expect(await texts('DE', '2026-08-16')).toEqual([true, false])
+	expect(await texts('DE', '2026-01-01')).toEqual([false, true])
+	expect(await texts('AT', '2026-08-16')).toEqual([false, true])
+})
+
 it('asks before company data is left that is not saved', async () => {
 	confirmAction.mockClear()
 	const company = { id: 1, name: 'Muster', countryCode: 'AT', street: 'Ring 1', postalCode: '1010', city: 'Wien', phone: null, role: 'owner' }

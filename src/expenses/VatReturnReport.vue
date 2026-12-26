@@ -97,6 +97,16 @@
 					</li>
 				</ul>
 			</NcNoteCard>
+			<NcNoteCard v-if="cutFields.length" type="info">
+				<p>
+					{{ t('faktura', 'In these fields, credit notes and discounts are higher than the turnover of the period. The form takes no negative amounts there, so enter 0. VAT that is lowered by this is in KZ 090; turnover without VAT needs no further entry:') }}
+				</p>
+				<ul>
+					<li v-for="f in cutFields" :key="f.key">
+						{{ f.label }}: {{ money(f.cut) }}
+					</li>
+				</ul>
+			</NcNoteCard>
 			<UntaxedPayments :payments="report.untaxed" :currency="report.currency" />
 			<ChangedFigures :changed="report.changed" />
 			<LateRecords :late="report.late" :currency="report.currency" />
@@ -124,10 +134,10 @@
 						<tr v-for="f in report.fields" :key="f.key" :class="{ 'vat-return__total': f.key === report.payableField }">
 							<td>{{ f.label }}</td>
 							<td class="num">
-								{{ f.base ? money(f.base) : '' }}
+								{{ f.base || f.cut !== undefined ? money(f.base) : '' }}
 							</td>
 							<td class="num">
-								{{ f.tax || !f.base ? money(f.tax) : '' }}
+								{{ f.tax || (!f.base && f.cut === undefined) ? money(f.tax) : '' }}
 							</td>
 						</tr>
 					</tbody>
@@ -273,6 +283,8 @@ const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1)
 const year = ref(previous.getFullYear())
 const period = ref(String(previous.getMonth() + 1).padStart(2, '0'))
 const report = ref(null)
+/** fields where 0 has to be entered instead of a negative amount */
+const cutFields = computed(() => (report.value?.fields ?? []).filter((f) => f.cut))
 const loading = ref(true)
 const error = ref('')
 

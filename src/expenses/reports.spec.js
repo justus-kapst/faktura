@@ -112,7 +112,17 @@ it('VAT return: names the invoices whose figures an update changed', async () =>
 	answers[0].resolve({ form: 'U 30', year: 2025, fields: [], unreported: [], currency: 'EUR', drafts: { count: 0, gross: 0 }, changed })
 	await flushPromises()
 	expect(wrapper.text()).toContain('RE-1 · GS-1 · GS-2')
-	expect(wrapper.text()).toContain('The Faktura update of')
+	expect(wrapper.text()).toContain('Since version 0.13')
+})
+
+it('VAT return: shows 0 where credit notes are higher than the turnover, and says why', async () => {
+	const wrapper = mount(VatReturnReport, { props: { companyId: 1 }, global: { stubs: { NcSelect: true, VatPayments: true } } })
+	const fields = [{ key: '000', label: 'KZ 000', base: 0, tax: 0, cut: 0 }, { key: '016', label: 'KZ 016', base: 0, tax: 0, cut: -25000 }, { key: '095', label: 'KZ 095', base: 0, tax: 0 }]
+	answers[0].resolve({ form: 'U 30', year: 2025, fields, unreported: [], currency: 'EUR', drafts: { count: 0, gross: 0 }, payableField: '095' })
+	await flushPromises()
+	expect(wrapper.text()).toMatch(/so enter 0.*KZ 016: .*250/)
+	const rows = wrapper.findAll('tbody tr').map((tr) => tr.findAll('td').map((td) => td.text().replace(/[^\d.,]/g, '')).slice(1))
+	expect(rows.map((r) => r.map((v) => v !== ''))).toEqual([[true, false], [true, false], [false, true]])
 })
 
 it('VAT return: names the assets whose input tax is corrected, and those left to the user', async () => {

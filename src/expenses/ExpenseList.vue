@@ -97,7 +97,7 @@
 						:key="row.id"
 						:class="{ 'expense-list__reversed': reversed.has(row.id) }"
 						@click="$emit('open', row.id)">
-						<td>
+						<td class="expense-list__no">
 							<a :href="'#/expenses/' + row.id" @click.prevent>{{ row.number ?? expenseStatusLabel(row.status) }}</a>
 							<span v-if="row.reversesId" class="badge">{{ t('faktura', 'Reversal') }}</span>
 							<span v-else-if="reversed.has(row.id)" class="badge">{{ t('faktura', 'Reversed') }}</span>
@@ -113,8 +113,8 @@
 						<td v-else>
 							{{ row.paidOn ? formatDate(row.paidOn) : '–' }}
 						</td>
-						<td>{{ row.supplierName || '–' }}</td>
-						<td>{{ row.receiptNumber }}</td>
+						<td class="expense-list__text">{{ row.supplierName || '–' }}</td>
+						<td class="expense-list__text">{{ row.receiptNumber }}</td>
 						<td class="num">
 							{{ formatMoney(row.grossTotal, row.currency) }}
 						</td>
@@ -390,6 +390,22 @@ onMounted(load)
 .expense-list__table td {
 	padding: 8px;
 	border-bottom: 1px solid var(--color-border);
+}
+
+/* Nextcloud keeps table cells on one line: these may wrap, so that the amounts stay in view */
+.expense-list__table .expense-list__no,
+.expense-list__table .expense-list__text {
+	white-space: normal;
+}
+
+.expense-list__table .expense-list__text {
+	min-width: 110px;
+	overflow-wrap: anywhere;
+}
+
+.expense-list__no > * {
+	display: inline-block;
+	white-space: nowrap;
 }
 
 .expense-list__table tbody tr {

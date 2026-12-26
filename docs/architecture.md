@@ -255,7 +255,7 @@ scoped libraries and validating it with Mustang.
   (`DownPaymentPeriods::countsWhenRefunded()`).
 - `ChangedFigures` compares the calculation of release 0.12.0
   (`PaidTaxesUntil012`) with the current one for periods that were over before
-  the update, whose time a migration stored, and names the invoices in the
+  the update, whose time a migration stored for each company (after a restore: the time of an older backup), and names the invoices in the
   reports. Both can go once nobody updates from 0.12.0 any more.
 - Down payments (`DownPayments`): a down payment invoice is an invoice with
   `prepayment`, whose lines are a share of the order per VAT rate. Its VAT

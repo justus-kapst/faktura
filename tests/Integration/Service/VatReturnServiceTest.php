@@ -178,8 +178,10 @@ final class VatReturnServiceTest extends TestCase {
 		$qb->update('faktura_documents')->set('issue_date', $qb->createNamedParameter(($year - 1) . '-12-01'))
 			->where($qb->expr()->eq('id', $qb->createNamedParameter($old)))->executeStatement();
 
-		$f = array_column($service->report(self::USER, $this->companyId, $year, 'year')['fields'], 'base', 'key');
-		$this->assertArrayNotHasKey('011', $f, 'credit note for an export of the year before');
+		$fields = $service->report(self::USER, $this->companyId, $year, 'year')['fields'];
+		$f = array_column($fields, 'base', 'key');
+		$this->assertSame(0, $f['011'], 'credit note for an export of the year before');
+		$this->assertSame(['000' => 0, '011' => -50000], array_column(array_filter($fields, static fn (array $f): bool => isset($f['cut'])), 'cut', 'key'));
 		$this->assertSame(120000, $f['000']);
 		$this->assertSame($f['000'], $f['022'] + $f['029']);
 	}
