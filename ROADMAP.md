@@ -56,7 +56,6 @@
 - [x] Categories mapped to Beilage E 1a Kennzahlen (AT) and Anlage EÜR labels (DE); private share and non-deductible input tax per line
 - [x] Yearly cash-basis summary: income from payments (split by the invoice's VAT ratio), expenses by payment date, CSV export
 - [x] Business trips: Kilometergeld / Tagesgeld (AT) and mileage / Verpflegungsmehraufwand (DE) from the country module, added as travel lines to an expense (own receipt)
-- [x] Advance VAT return figures: AT U 30 (UVA) and DE UStVA per month or quarter, accrual or cash basis (company setting)
 - [x] Uncollectible invoices: write off with day and reason, VAT correction by invoice date (AT § 16 Abs. 3 Z 1, DE § 17 Abs. 2 Nr. 1 UStG), and back when the customer pays after all
 - [x] Advance VAT return figures: AT U 30 (UVA) and DE UStVA per month or quarter, accrual or cash basis (company setting), with the day since when the method counts
 - [x] VAT for the whole year as help for the annual return (AT U 1, DE USt 2 A), less the recorded payments to the tax office

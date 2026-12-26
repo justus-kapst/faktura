@@ -18,6 +18,7 @@
 - **Gap-free numbering** and immutable finalized documents with an audit hash chain (GoBD / BAO)
 - **Recurring invoices** (subscriptions) as drafts, finalized or sent automatically
 - **Sending by e-mail** from Nextcloud, **dunning** with reminder levels and fees, optionally automatic (with or without approval before sending)
+- **Overpaid and uncollectible invoices:** pay back or set off what was paid too much, write off what nobody will pay, with the VAT in the right period
 - Five PDF layouts with your logo, colours and fonts, payment QR code (EPC / GiroCode)
 - Reverse charge, intra-community supplies, small business exemption (Kleinunternehmer) with threshold monitoring, EU VAT ID check (VIES)
 
@@ -27,11 +28,11 @@
 - **SEPA direct debits:** mandates, pain.008 files, pre-notification on the invoice, returned debits
 
 ### Bookkeeping
-- **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically); plain PDFs are read by rules that learn per supplier, optionally by an AI (Nextcloud Assistant or Claude API, off by default)
+- **Expenses** with receipt preview; a **receipt inbox** imports invoices from IMAP mailboxes and Nextcloud folders (e-invoices are read automatically); plain PDFs are read by rules that learn per supplier, optionally by an AI (Nextcloud Assistant or Claude API, off by default); a list shows which supplier invoices are still to be paid
 - **Fixed costs** (phone contract, rent, subscriptions): the expense is created on each due date, the arriving invoice is attached and booked, the bank debit assigned; reminders for missing receipts, invoices to fetch from a portal and notice periods
-- **Cash-basis accounting** (Einnahmen-Ausgaben-Rechnung, E1a / EÜR) and **VAT returns** (UVA U30 / UStVA) as values to transfer
+- **Cash-basis accounting** (Einnahmen-Ausgaben-Rechnung, E1a / EÜR) and **VAT returns** (UVA U30 / UStVA, whole year for U 1 / USt 2 A) as values to transfer
 - **Cash book** (Kassenbuch) with automatic entries from cash payments and expenses, cash count, monthly closing and PDF (not a cash register)
-- **Asset register** with depreciation by Austrian and German rules (low-value assets, half-year rule, declining balance)
+- **Asset register** with depreciation by Austrian and German rules (low-value assets, half-year rule, declining balance, cars, sale of assets, Austrian investment allowance)
 - **Year-end report as PDF** with the values for Beilage E 1a / Anlage EÜR, expenses by category and the asset register
 - **Accounting export** for DATEV (with receipt images) and RZL
 - **Backups** as a readable ZIP (manual or scheduled into a Nextcloud folder) and restore as a new company
@@ -51,6 +52,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **Lückenlose Nummernkreise**, festgeschriebene Belege sind unveränderbar und über eine Hash-Kette abgesichert (GoBD / BAO)
 - **Abo-Rechnungen** als Entwurf, festgeschrieben oder automatisch versendet
 - **Versand per E-Mail** aus Nextcloud, **Mahnwesen** mit Mahnstufen und Gebühren, auf Wunsch automatisch (mit oder ohne Freigabe vor dem Versand)
+- **Überzahlte und uneinbringliche Rechnungen:** zu viel Bezahltes zurückzahlen oder verrechnen, Ausfälle ausbuchen, mit der Umsatzsteuer im richtigen Zeitraum
 - Fünf PDF-Layouts mit Logo, Farben und Schrift, Zahlungs-QR-Code (EPC / GiroCode)
 - Reverse Charge, innergemeinschaftliche Lieferungen, Kleinunternehmerregelung mit Umsatzgrenzen-Überwachung, UID-Prüfung (VIES)
 
@@ -60,11 +62,11 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 - **SEPA-Lastschriften:** Mandate, pain.008-Dateien, Vorabankündigung auf der Rechnung, Rücklastschriften
 
 ### Buchhaltung
-- **Ausgaben** mit Belegvorschau; der **Belegeingang** holt Rechnungen aus IMAP-Postfächern und Nextcloud-Ordnern (E-Rechnungen werden automatisch ausgelesen); einfache PDFs liest ein Regelwerk, das je Lieferant dazulernt, auf Wunsch eine KI (Nextcloud-Assistent oder Claude-API, standardmäßig aus)
+- **Ausgaben** mit Belegvorschau; der **Belegeingang** holt Rechnungen aus IMAP-Postfächern und Nextcloud-Ordnern (E-Rechnungen werden automatisch ausgelesen); einfache PDFs liest ein Regelwerk, das je Lieferant dazulernt, auf Wunsch eine KI (Nextcloud-Assistent oder Claude-API, standardmäßig aus); eine Liste zeigt, welche Lieferantenrechnungen noch zu zahlen sind
 - **Fixkosten** (Handyvertrag, Miete, Abos): die Ausgabe entsteht zu jedem Fälligkeitstag, die eintreffende Rechnung wird angehängt und festgeschrieben, die Abbuchung zugeordnet; Erinnerungen an fehlende Belege, Rechnungen zum Abholen im Portal und Kündigungsfristen
-- **Einnahmen-Ausgaben-Rechnung** (E1a / EÜR) und **Umsatzsteuervoranmeldung** (UVA U30 / UStVA) als Werte zum Übertragen
+- **Einnahmen-Ausgaben-Rechnung** (E1a / EÜR) und **Umsatzsteuervoranmeldung** (UVA U30 / UStVA, ganzes Jahr für U 1 / USt 2 A) als Werte zum Übertragen
 - **Kassenbuch** mit automatischen Einträgen aus Barzahlungen und Ausgaben, Kassensturz, Monatsabschluss und PDF (keine Registrierkasse)
-- **Anlagenverzeichnis** mit Abschreibung nach österreichischen und deutschen Regeln (GWG, Halbjahresregel, degressive AfA)
+- **Anlagenverzeichnis** mit Abschreibung nach österreichischen und deutschen Regeln (GWG, Halbjahresregel, degressive AfA, Autos, Verkauf von Anlagen, österreichischer Investitionsfreibetrag)
 - **Jahresabschluss als PDF** mit den Werten für Beilage E 1a / Anlage EÜR, Ausgaben nach Kategorie und Anlagenverzeichnis
 - **Buchhaltungsexport** für DATEV (mit Belegbildern) und RZL
 - **Datensicherung** als lesbares ZIP (von Hand oder automatisch in einen Nextcloud-Ordner) und Wiederherstellung als neue Firma
@@ -75,7 +77,7 @@ A built-in **MCP server** lets assistants such as Claude read and draft document
 Ein eingebauter **MCP-Server** lässt Assistenten wie Claude mit einem Nextcloud-App-Passwort Belege lesen und Entwürfe anlegen. Standardmäßig aus; welche Werkzeuggruppen aktiv sind, legt der Admin fest.
 
 **Status:** Beta. Bitte mit eigenen Daten testen und Backups machen; erzeugte Rechnungen vor dem Versand prüfen. Faktura hilft bei Steuerwerten, ersetzt aber keine Steuerberatung.]]></description>
-	<version>0.12.0</version>
+	<version>0.13.0</version>
 	<licence>agpl</licence>
 	<author homepage="https://kfischer.dev">Klaus Fischer</author>
 	<namespace>Faktura</namespace>
