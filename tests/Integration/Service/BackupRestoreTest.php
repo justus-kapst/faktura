@@ -28,6 +28,7 @@ use OCA\Faktura\Service\AccountingExportService;
 use OCA\Faktura\Service\AuditLogService;
 use OCA\Faktura\Service\BackupService;
 use OCA\Faktura\Service\CashBookService;
+use OCA\Faktura\Service\ChangedFigures;
 use OCA\Faktura\Service\CompanyService;
 use OCA\Faktura\Service\CustomerService;
 use OCA\Faktura\Service\DocumentExportService;
@@ -38,6 +39,7 @@ use OCA\Faktura\Service\PaymentService;
 use OCP\Files\File;
 use OCP\Files\Folder;
 use OCP\Files\IRootFolder;
+use OCP\IAppConfig;
 use OCP\IDBConnection;
 use OCP\IUserManager;
 use OCP\Server;
@@ -273,6 +275,50 @@ final class BackupRestoreTest extends TestCase {
 		$restored = $this->restore($this->backup(), self::USER)['companyId'];
 		$new = array_values(array_filter($mapper->findAllInCompany($restored), static fn (Document $d): bool => $d->getType() === 'credit_note'));
 		self::assertSame([1710, 'partial'], [$new[0]->getPaidTotal(), $new[0]->getPaymentStatus()]);
+	}
+
+	/** The reports then name the periods whose figures are calculated in another way since 0.13. */
+	public function testABackupOfVersion012BringsItsOldFiguresAlong(): void {
+		$changedAt = fn (string $zip): ?int => Server::get(CompanyMapper::class)->find($this->restore($zip, self::USER)['companyId'])->getFiguresChangedAt();
+		self::assertNull($changedAt($this->backup()));
+
+		$old = fn (string $version): string => $this->withoutFiguresChangedAt($this->backup(), $version);
+		self::assertSame((int)strtotime('2026-12-20T10:00:00Z') + 1, $changedAt($old('0.12.0')));
+
+		$config = Server::get(IAppConfig::class);
+		$since = $config->getValueInt('faktura', ChangedFigures::SINCE);
+		try {
+			$config->deleteKey('faktura', ChangedFigures::SINCE);
+			self::assertNull($changedAt($old('0.13.0')), 'never updated');
+			$config->setValueInt('faktura', ChangedFigures::SINCE, 1000);
+			self::assertSame(1000, $changedAt($old('0.13.0')));
+		} finally {
+			$config->setValueInt('faktura', ChangedFigures::SINCE, $since);
+		}
+
+		$mapper = Server::get(CompanyMapper::class);
+		$company = $mapper->find($this->companyId);
+		$company->setFiguresChangedAt(2000);
+		$mapper->update($company);
+		self::assertSame(2000, $changedAt($this->backup()));
+	}
+
+	/** As if an earlier version had written the backup */
+	private function withoutFiguresChangedAt(string $path, string $version): string {
+		$zip = new ZipArchive();
+		$zip->open($path);
+		$manifest = json_decode((string)$zip->getFromName('manifest.json'), true);
+		$name = $manifest['tables']['faktura_companies']['json'];
+		$rows = json_decode((string)$zip->getFromName($name), true);
+		unset($rows[0]['figures_changed_at']);
+		$content = (string)json_encode($rows);
+		$zip->addFromString($name, $content);
+		$manifest['sha256'][$name] = hash('sha256', $content);
+		$manifest['app']['version'] = $version;
+		$manifest['createdAt'] = '2026-12-20T10:00:00Z';
+		$zip->addFromString('manifest.json', (string)json_encode($manifest));
+		$zip->close();
+		return $path;
 	}
 
 	public function testRestoredCashBookIsCompleteAndIntact(): void {

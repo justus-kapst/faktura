@@ -7,9 +7,8 @@ declare(strict_types=1);
 
 namespace OCA\Faktura\Service;
 
-use OCA\Faktura\AppInfo\Application;
+use OCA\Faktura\Db\CompanyMapper;
 use OCA\Faktura\Db\DocumentTaxMapper;
-use OCP\IAppConfig;
 
 /**
  * Periods that were over before the update after release 0.12.0 and show
@@ -20,12 +19,16 @@ use OCP\IAppConfig;
  * calculation are compared for the same documents and payments.
  */
 class ChangedFigures {
-	/** Unix time of the update, set by the migration */
+	/**
+	 * App config with the Unix time of the update, set by the migration. Every
+	 * company has its own copy (Company::figuresChangedAt): one restored from
+	 * a backup of version 0.12 brings its old figures along.
+	 */
 	public const SINCE = 'figures_changed_at';
 
 	public function __construct(
 		private DocumentTaxMapper $taxes,
-		private IAppConfig $config,
+		private CompanyMapper $companies,
 	) {
 	}
 
@@ -39,7 +42,7 @@ class ChangedFigures {
 	 */
 	public function find(int $companyId, string $from, string $until, ?callable $byInvoice, ?callable $whenRefunded = null, ?callable $reported = null): ?array {
 		$whenRefunded ??= static fn (array $r): bool => false;
-		$since = $this->config->getValueInt(Application::APP_ID, self::SINCE);
+		$since = $this->companies->find($companyId)->getFiguresChangedAt() ?? 0;
 		if ($since === 0 || $until >= LocalDate::ofTimestamp($since)) {
 			return null;
 		}

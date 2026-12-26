@@ -206,9 +206,12 @@ class VatReturnService {
 			// More discounts and credit notes than turnover at one rate: the field is 0 and only the VAT is corrected
 			foreach (array_keys($fields) as $key) {
 				if ((string)$key !== $form['totalField'] && $fields[$key]['base'] < 0) {
+					// Named in the return, because without VAT nothing else would show it
+					$fields[$key]['cut'] = $fields[$key]['base'];
 					$fields[$form['correctionField']]['tax'] += $fields[$key]['tax'];
 					if ($form['totalField'] !== null) {
 						$fields[$form['totalField']]['base'] -= $fields[$key]['base'];
+						$fields[$form['totalField']]['cut'] = 0;
 					}
 					$fields[$key]['base'] = $fields[$key]['tax'] = 0;
 				}
@@ -251,7 +254,8 @@ class VatReturnService {
 			// Received without VAT after the small business limit was exceeded: not taxed above
 			'untaxed' => $this->smallBusiness->untaxedAboveLimit($company, $from, $to),
 			'currency' => $company->getCurrency() ?: 'EUR',
-			'fields' => array_values(array_filter($fields, static fn (array $f): bool => $f['base'] !== 0 || $f['tax'] !== 0
+			// "cut": the form takes no negative basis, so 0 has to be entered instead of this amount
+			'fields' => array_values(array_filter($fields, static fn (array $f): bool => $f['base'] !== 0 || $f['tax'] !== 0 || isset($f['cut'])
 				|| in_array($f['key'], [$form['inputTaxField'], $form['payableField']], true))),
 			'payableField' => $form['payableField'],
 			'outputTax' => $outputTax,

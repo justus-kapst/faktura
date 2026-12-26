@@ -161,6 +161,12 @@ describe('ExpenseEditor', () => {
 		expect(wrapper.findComponent({ name: 'PayDialog' }).exists()).toBe(true)
 	})
 
+	it('says when an expense is only paid in part', async () => {
+		await open({ status: 'booked', number: 'AB-1', paidOn: null, dueOn: '2026-04-01' }, { payable: true, parts: [{ id: 5, paidOn: '2026-03-20', amount: 4000 }] })
+		expect(wrapper.text()).toContain('Booked, but not paid in full yet. Due on')
+		expect(wrapper.text()).not.toContain('Booked, but not paid yet')
+	})
+
 	it('overwrites nothing that was changed elsewhere and loads it only on request', async () => {
 		const elsewhere = 'This draft was changed in the meantime'
 		await open({ status: 'draft', number: null }, { revision: 'r1' })

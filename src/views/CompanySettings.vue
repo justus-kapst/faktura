@@ -35,7 +35,7 @@
 				<NcNoteCard v-if="firstVatDayText" type="info" :text="firstVatDayText" />
 				<NcNoteCard v-if="taxChange === 'since'" type="info" :text="t('faktura', 'Reports of earlier periods stay as they are. Those from the given day on are calculated with the new setting: please check returns that you have already filed for them.')" />
 				<NcNoteCard v-if="taxChange === 'all' && firstVatDay?.reason !== 'unknown'" type="warning" :text="t('faktura', 'This applies to all years, also in reports and exports of earlier periods. Record everything that is still missing for the old rules and save the reports of the earlier periods first (cash-basis summary, VAT return, accounting export).')" />
-				<NcNoteCard v-if="!isNew && (!!form.smallBusiness !== !!company.smallBusiness || (form.smallBusinessSince || null) !== (company.smallBusinessSince || null))" type="info" :text="t('faktura', 'Drafts and recurring invoices are recalculated with the new setting. Drafts for supplies made before the first day entered here keep the old one: the date of supply decides or, without one, the invoice date. Please check the totals afterwards.')" />
+				<NcNoteCard v-if="!isNew && (!!form.smallBusiness !== !!company.smallBusiness || (form.smallBusinessSince || null) !== (company.smallBusinessSince || null))" type="info" :text="draftsText" />
 				<div class="company-settings__actions">
 					<NcButton type="submit" variant="primary" :disabled="!canEdit || saving">
 						{{ isNew ? t('faktura', 'Create own company') : t('faktura', 'Save') }}
@@ -132,6 +132,13 @@ const firstVatDayText = computed(() => {
 			: t('faktura', 'Please enter the first day with VAT. If the limit including the tolerance of 10 % was exceeded this year, it is the day of the supply that exceeded it. Within the tolerance the scheme goes on until the end of the year. If you give it up voluntarily, it is the first day of the year: invoices issued without VAT since then have to be corrected.')
 	}
 	return null
+})
+const draftsText = computed(() => {
+	const { smallBusiness, smallBusinessSince, countryCode } = form.value
+	// Germany: a change within the year means that the limit was exceeded, see TaxHistory::smallBusinessFor()
+	return countryCode === 'DE' && !smallBusiness && smallBusinessSince && !smallBusinessSince.endsWith('-01-01')
+		? t('faktura', 'Drafts and recurring invoices are recalculated with VAT, also drafts for supplies made before the first day entered here, because they are only paid afterwards (UStAE 19.7 Abs. 1). Please check the totals afterwards.')
+		: t('faktura', 'Drafts and recurring invoices are recalculated with the new setting. Drafts for supplies made before the first day entered here keep the old one: the date of supply decides or, without one, the invoice date. Please check the totals afterwards.')
 })
 /** The data the form started with */
 let stored = {}

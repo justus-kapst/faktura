@@ -88,9 +88,7 @@
 					<a href="#" class="expense-editor__link" @click.prevent="$emit('open', expense.discountOfId)">{{ t('faktura', 'Open the expense') }}</a>
 				</template>
 				<template v-else-if="payable">
-					{{ expense.dueOn
-						? t('faktura', 'Booked, but not paid yet. Due on {date}.', { date: formatDate(expense.dueOn) })
-						: t('faktura', 'Booked, but not paid yet.') }}
+					{{ unpaidText }}
 					{{ parts.length
 						? t('faktura', 'Each payment counts in the cash-basis summary on its day.')
 						: t('faktura', 'It counts in the cash-basis summary once the payment is recorded.') }}
@@ -546,6 +544,17 @@ const reversibleFrom = ref(null)
 const turnOfYear = ref(null)
 /** booked and not paid yet */
 const payable = ref(false)
+const unpaidText = computed(() => {
+	const { dueOn } = expense.value
+	if (parts.value.length) {
+		return dueOn
+			? t('faktura', 'Booked, but not paid in full yet. Due on {date}.', { date: formatDate(dueOn) })
+			: t('faktura', 'Booked, but not paid in full yet.')
+	}
+	return dueOn
+		? t('faktura', 'Booked, but not paid yet. Due on {date}.', { date: formatDate(dueOn) })
+		: t('faktura', 'Booked, but not paid yet.')
+})
 /** whether the payment was added later and can be taken back */
 const unpayable = ref(false)
 /** cash discount taken with the payment: { id, number, amount } */
@@ -565,7 +574,7 @@ const status = computed(() => {
 	if (!expense.value) {
 		return ''
 	}
-	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : (payable.value ? t('faktura', 'Unpaid') : expenseStatusLabel(expense.value.status)))
+	return expense.value.reversesId ? t('faktura', 'Reversal') : (reversedBy.value ? t('faktura', 'Reversed') : (payable.value ? (parts.value.length ? t('faktura', 'Partly paid') : t('faktura', 'Unpaid')) : expenseStatusLabel(expense.value.status)))
 })
 const reversalWarning = computed(() => periodWarning({ type: 'expense', date: (expense.value?.paidOn ?? '').slice(0, 10), taxDate: expense.value?.receiptDate?.slice(0, 10) }, confirm.value?.date ?? ''))
 
