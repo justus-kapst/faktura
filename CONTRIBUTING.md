@@ -16,10 +16,30 @@ only through pull requests, and the test jobs (`php`, `integration`,
 
 1. Branch from `develop`: `git switch -c feature/my-change origin/develop`.
 2. Open a pull request against `develop`.
-3. Add a line to `CHANGELOG.md` under `## [Unreleased]`
-   ([Keep a Changelog](https://keepachangelog.com/en/1.1.0/) sections:
-   Added, Changed, Fixed, Removed, Security).
+3. Add a line to `CHANGELOG.md` under `## [Unreleased]`, see
+   [Changelog](#changelog).
 4. Merge with **Squash and merge** once CI is green.
+
+## Changelog
+
+The section of a version is also its text on GitHub and in the App Store, so
+it has to be quick to read:
+
+- Sections as in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/):
+  Added, Changed, Fixed, Removed, Security.
+- One short line per change (about 100 characters at most): the area, a colon,
+  what changed, and the number of the pull request, for example
+  `- Invoices: write off uncollectible invoices (#219)`. Add `(AT)` or `(DE)`
+  if it only concerns one country.
+- One line for changes that belong together. Leave out what users do not
+  notice, such as tests and refactoring.
+- No legal references, no examples, and no description of the old behaviour.
+  These belong in the pull request or in `docs/`.
+- No quotation marks around the names of buttons and fields.
+- Only if users have to do something: a list **Please note when updating** at
+  the top, with one or two short sentences per point. Longer explanations go
+  to a page in `docs/`, linked with its full address (`https://…`), because
+  Nextcloud drops relative links.
 
 ## Releases
 

@@ -7,11 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
-- Austria, VAT return: if credit notes and discounts are higher than the turnover of a field without VAT, for example KZ 016 of a small business, the field was missing. It is now shown with 0, as the tax office asks for, with a note that names the amount.
-- Restoring a backup of version 0.12 or earlier: the reports now also name the past periods whose figures are calculated in another way since 0.13. Until now they only did so after an update.
-- Germany, company settings: when you enter the day on which the small business limit was exceeded, the note now says that drafts for earlier supplies are recalculated with VAT as well.
-- Expenses paid in part are no longer called "not paid yet".
-- List of expenses: the last column is no longer cut off in windows of medium width.
+- VAT return (AT): show 0 in a field when credit notes exceed the turnover (#251)
+- Backup: note about changed past periods also after restoring a backup from 0.12 or earlier (#251)
+- Company settings (DE): correct note about drafts when the small business limit was exceeded (#251)
+- Expenses: say when an expense is only paid in part (#251)
+- Expenses: last column of the list no longer cut off (#251)
 
 ## [0.13.0] - 2026-12-26
 
