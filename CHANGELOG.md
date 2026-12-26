@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-26
+
 **Please note when updating**
 - **Germany, VAT payments:** if you have entered VAT payments to the tax office as expenses, please reverse those expenses and record the payments under "VAT return" instead. Otherwise they count twice.
 - **VAT return, down payments:** some down payments without VAT are now reported in full with the final invoice: in Germany for supplies and services to businesses in other EU countries, for exports, and for services to businesses outside the EU, in Austria for supplies to other EU countries. If you have issued such down payment invoices, compare the VAT returns with what you filed.
